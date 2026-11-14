@@ -14,6 +14,10 @@
 //   responseFormat.text {mimeType "APPLICATION_JSON", schema} o responseMimeType "application/json" +
 //   responseJsonSchema (con `sinResponseFormat`, responseFormat da el 400 'Unknown name "responseFormat"');
 //   esquema ≠ ESQUEMA_JSON o systemInstruction ≠ INSTRUCCION_SISTEMA → falta.
+//   «📥 Importar receta»: con systemInstruction = INSTRUCCION_IMPORTAR el pedido trae una imagen en línea
+//   (image/jpeg, image/png o image/webp; un audio → falta) o ningún inlineData (un texto: tiene que venir
+//   entre <texto>…</texto>); `importar` dice cuál y `texto` trae lo que venía. Con la instrucción de los
+//   audios, una imagen → falta.
 //
 // Guion: cola de acciones por modelo ("*" = cualquiera); cada generateContent toma la primera que calce.
 // Sin guion responde "ok". Acciones:
@@ -40,7 +44,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 import { ESQUEMA_JSON } from "../../servidor/receta-ia/esquema.ts";
-import { INSTRUCCION_SISTEMA } from "../../servidor/receta-ia/instruccion.ts";
+import { INSTRUCCION_IMPORTAR, INSTRUCCION_SISTEMA } from "../../servidor/receta-ia/instruccion.ts";
 import { CASOS } from "./casos.ts";
 
 export type Accion =
@@ -87,6 +91,10 @@ export interface Pedido {
   temperature?: unknown;
   ultimoTextoNoVacio?: boolean;
   contexto?: string; // texto del primer part (<contexto>…)
+  /** Pedido de «Importar receta» (instrucción de importar): qué traía. */
+  importar?: "foto" | "texto";
+  /** El texto importado (lo que venía entre <texto> y </texto>). */
+  texto?: string;
   accion?: string;
 }
 
@@ -227,8 +235,10 @@ export async function simuladorGemini(op: OpcionesSimulador) {
     p.temperature = gc.temperature;
     p.contexto = typeof parts[0]?.text === "string" ? parts[0].text : undefined;
     p.ultimoTextoNoVacio = typeof parts.at(-1)?.text === "string" && parts.at(-1).text.trim().length > 0;
-    p.instruccionExacta = j.systemInstruction?.parts?.[0]?.text === INSTRUCCION_SISTEMA;
-    if (!p.instruccionExacta) faltas.push("la instrucción de sistema no es INSTRUCCION_SISTEMA");
+    const instruccion = j.systemInstruction?.parts?.[0]?.text;
+    const esImportar = instruccion === INSTRUCCION_IMPORTAR;
+    p.instruccionExacta = instruccion === INSTRUCCION_SISTEMA || esImportar;
+    if (!p.instruccionExacta) faltas.push("la instrucción de sistema no es INSTRUCCION_SISTEMA ni INSTRUCCION_IMPORTAR");
     if ("temperature" in gc || "topP" in gc || "topK" in gc) faltas.push("mandó temperature/topP/topK (se ignoran desde 3.6)");
     if (turno?.role !== "user") faltas.push("el turno no es de role user");
 
@@ -258,7 +268,17 @@ export async function simuladorGemini(op: OpcionesSimulador) {
       return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", "You can only set either thinking_budget or thinking_level, not both."));
     if (p.thinkingLevel !== undefined && !NIVELES[modelo]?.includes(String(p.thinkingLevel)))
       return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", `Thinking level ${p.thinkingLevel} is not supported for this model.`));
-    if (!audio) return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", "Request contains an invalid argument."));
+    if (esImportar) p.importar = audio ? "foto" : "texto";
+    if (esImportar && !audio) {
+      const m = /<texto>\n([\s\S]*)\n<\/texto>/.exec(String(parts[0]?.text ?? ""));
+      if (!m || parts.length !== 1) faltas.push("importar un texto: tiene que venir en un solo part, entre <texto> y </texto>");
+      p.texto = m?.[1];
+    }
+    if (!audio && !esImportar) return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", "Request contains an invalid argument."));
+    const IMAGENES = ["image/jpeg", "image/png", "image/webp"];
+    if (audio && esImportar && !IMAGENES.includes(String(audio.mimeType))) faltas.push(`importar: llegó ${audio.mimeType} en vez de una imagen`);
+    if (audio && !esImportar && IMAGENES.includes(String(audio.mimeType))) faltas.push("llegó una imagen con la instrucción de los audios");
+    if (audio) {
     p.mime = audio.mimeType;
     const datos = String(audio.data ?? "");
     if (!BASE64.test(datos) || datos.length % 4 !== 0)
@@ -266,7 +286,9 @@ export async function simuladorGemini(op: OpcionesSimulador) {
     const bytesAudio = Buffer.from(datos, "base64");
     p.bytesAudio = bytesAudio.length;
     p.sha256Audio = createHash("sha256").update(bytesAudio).digest("hex");
-    if (!mimes.has(String(audio.mimeType))) return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", `Unsupported MIME type: ${audio.mimeType}`));
+    if (!mimes.has(String(audio.mimeType)) && !(esImportar && IMAGENES.includes(String(audio.mimeType))))
+      return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", `Unsupported MIME type: ${audio.mimeType}`));
+    }
 
     const i = cola.findIndex((g) => g.modelo === "*" || g.modelo === modelo);
     let accion: Accion = i >= 0 ? cola.splice(i, 1)[0].accion : "ok";
@@ -280,7 +302,7 @@ export async function simuladorGemini(op: OpcionesSimulador) {
       return; // el cliente ya cortó (plazo)
     }
 
-    const segundos = Math.max(1, Math.round(bytesAudio.length / 4000)); // ≈ 32 kbps
+    const segundos = Math.max(1, Math.round((p.bytesAudio ?? 0) / 4000)); // ≈ 32 kbps
     const uso = {
       promptTokenCount: 4300 + segundos * 32,
       candidatesTokenCount: 1200,

@@ -4,7 +4,7 @@
 // guardan (en la nube, de toda la familia) y de los audios que siguen sólo en este equipo. Lo que la app
 // hace sola (mirar la lista, subir, reintentar) vive en lib/dictados/useDictados.ts.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCandado } from "@/lib/candado";
 import * as cliente from "@/lib/dictados/cliente";
 import type { EstadoDictados, LocalVista } from "@/lib/dictados/useDictados";
@@ -13,6 +13,7 @@ import {
   botonesDictado,
   chip,
   chipLocal,
+  emojiFuente,
   mensajeError,
   otraVersionDaLoMismo,
   otraVersionFallo,
@@ -21,7 +22,9 @@ import {
   situacion,
   textoAviso,
   textoOtraVersionFallo,
+  textosDe,
   tituloDictado,
+  verPagina,
 } from "@/lib/dictados/textos";
 import type { DictadoPublico } from "@/lib/dictados/tipos";
 import { BotonEscuchar, mensajeNube } from "./Escuchar";
@@ -42,9 +45,21 @@ export function AvisoDictados({ d, alAbrir }: { d: EstadoDictados; alAbrir: () =
   );
 }
 
-/** La lista «🎙️ Dictadas». `alRevisar` recibe el dictado completo (con su borrador). */
+/** Cada cuánto se mira la lista mientras está abierta y hay algo en camino. */
+const CADA_A_LA_VISTA_MS = 4_000;
+
+/** La lista «🎙️ Dictadas e importadas». `alRevisar` recibe el dictado completo (con su borrador). */
 export function ModalDictados({ d, alCerrar, alRevisar }: { d: EstadoDictados; alCerrar: () => void; alRevisar: (x: DictadoPublico) => void }) {
   const vacio = d.dictados.length === 0 && d.locales.length === 0;
+  // Con la lista a la vista y algo en cola o con Gemini, se mira seguido (el motor, que corre siempre, lo
+  // hace cada 20 s): una receta importada suele estar lista en pocos segundos y se espera mirando esta lista.
+  const enCamino = d.dictados.some((x) => x.estado === "subido" || x.estado === "procesando");
+  const { refrescar } = d;
+  useEffect(() => {
+    if (!enCamino) return;
+    const t = setInterval(() => void refrescar(), CADA_A_LA_VISTA_MS);
+    return () => clearInterval(t);
+  }, [enCamino, refrescar]);
   return (
     <Modal titulo={TEXTOS.tituloDictadas} alCerrar={alCerrar} ancho="max-w-3xl">
       {d.sinConexion && (
@@ -69,10 +84,10 @@ export function ModalDictados({ d, alCerrar, alRevisar }: { d: EstadoDictados; a
 }
 
 /** Confirmación de «Descartar» dentro de la fila. */
-function ConfirmarDescartar({ alSi, alNo, ocupado }: { alSi: () => void; alNo: () => void; ocupado: boolean }) {
+function ConfirmarDescartar({ alSi, alNo, ocupado, texto = TEXTOS.confirmarDescartar }: { alSi: () => void; alNo: () => void; ocupado: boolean; texto?: string }) {
   return (
     <div className="w-full rounded-2xl bg-red-600/10 p-3">
-      <p className="mb-2 text-lg font-bold">{TEXTOS.confirmarDescartar}</p>
+      <p className="mb-2 text-lg font-bold">{texto}</p>
       <div className="flex flex-wrap gap-2">
         <Boton variante="peligro" disabled={ocupado} onClick={alSi}>
           {TEXTOS.siDescartar}
@@ -110,6 +125,7 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
   const [confirmarOtra, setConfirmarOtra] = useState(false);
   const s = situacion(x);
   const botones = botonesDictado(x);
+  const T = textosDe(x.fuente); // una receta importada habla de «la foto» o «el texto», no del audio
   // La pregunta de «va a dar lo mismo» corre mientras la última otra versión siga fallida por el audio.
   const pidiendoIgual = confirmarOtra && otraVersionDaLoMismo(x);
 
@@ -128,12 +144,12 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
     hacer(async () => {
       const completo = await cliente.leerDictado(x.id);
       if (!completo) {
-        setMsg(TEXTOS.yaNoExiste);
+        setMsg(T.yaNoExiste);
         void d.refrescar();
         return;
       }
       if (!sePuedeRevisar(completo)) {
-        setMsg(TEXTOS.yaCambio);
+        setMsg(T.yaCambio);
         void d.refrescar();
         return;
       }
@@ -143,21 +159,21 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
     hacer(async () => {
       setConfirmarOtra(false);
       const r = await d.procesar(x.id, otraVez);
-      if (!r) setMsg(TEXTOS.yaNoExiste);
+      if (!r) setMsg(T.yaNoExiste);
       // Falló al tiro (p. ej. sin la clave de Gemini): la nube no lo anota, así que el aviso queda en la fila.
       else if (otraVez && otraVersionFallo(r)) setMsg(textoOtraVersionFallo(r));
     });
   /** «Pedir otra versión»: si la anterior falló por el audio mismo, primero se advierte que va a dar lo mismo. */
   const pedirOtra = () => (otraVersionDaLoMismo(x) ? proteger(() => setConfirmarOtra(true)) : procesar(true));
 
-  const detalle = x.estado === "error" ? mensajeError(x) : s === "no_receta" ? TEXTOS.noReceta(x.motivo) : s === "lista" && x.rescate ? TEXTOS.rescate : null;
+  const detalle = x.estado === "error" ? mensajeError(x) : s === "no_receta" ? T.noReceta(x.motivo) : s === "lista" && x.rescate ? T.rescate : null;
   // «Pedir otra versión» falló y quedó el borrador de antes: se dice por qué (sin repetirlo si ya está en `msg`).
   const fallo = textoOtraVersionFallo(x);
   return (
     <li className="rounded-2xl bg-superficie-2 p-3">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-4xl" aria-hidden>
-          {x.emoji || "🎙️"}
+          {x.emoji || emojiFuente(x)}
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-xl font-extrabold leading-tight">{tituloDictado(x)}</div>
@@ -189,8 +205,13 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
             {TEXTOS.intentar}
           </Boton>
         )}
-        {x.error?.codigo !== "audio_perdido" ? (
-          <BotonEscuchar dictadoId={x.id} etiqueta="▶️" titulo={TEXTOS.escucharAudio} claseBoton="bg-superficie" enLinea />
+        {x.error?.codigo !== "audio_perdido" && x.fuente !== "texto" ? (
+          <BotonEscuchar dictadoId={x.id} fuente={x.fuente} etiqueta={x.fuente === "foto" ? "📷" : "▶️"} titulo={T.escucharAudio} claseBoton="bg-superficie" enLinea />
+        ) : null}
+        {x.fuente === "texto" && x.enlace ? (
+          <a href={x.enlace} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center px-2 text-base font-bold underline cel:min-h-11">
+            {verPagina(x.enlace)}
+          </a>
         ) : null}
         {!confirmar && (
           <Boton variante="peligro" disabled={ocupado} onClick={() => proteger(() => setConfirmar(true))} className="ml-auto">
@@ -207,6 +228,7 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
         <div className="mt-3">
           <ConfirmarDescartar
             ocupado={ocupado}
+            texto={T.confirmarDescartar}
             alNo={() => setConfirmar(false)}
             alSi={() =>
               hacer(async () => {

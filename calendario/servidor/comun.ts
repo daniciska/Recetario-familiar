@@ -8,7 +8,8 @@
 //   invitaciones/<huella>      → códigos de un uso (24 h)
 //   dictados/<familia>/<id>    → receta dictada pendiente (servidor/dictados.ts): existe hasta que se guarda o descarta
 // Almacén "fotos": las fotos de las recetas.
-// Almacén "audios" (servidor/dictados.ts): <familia>/<id> → el audio dictado; <familia>/<id>.texto → lo que se dijo.
+// Almacén "audios" (servidor/dictados.ts): <familia>/<id> → el audio dictado (o la foto o el texto de una receta
+// importada); <familia>/<id>.texto → lo que se dijo (o lo que se leyó).
 
 import { getStore } from "@netlify/blobs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";

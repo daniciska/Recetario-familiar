@@ -10,7 +10,7 @@ Next.js + TypeScript + Tailwind. Todo en español de Chile: 24 h, zona `America/
 |---|---|
 | 📅 Calendario | Semana (por defecto), mes y día. Cada persona tiene su color; los eventos compartidos se ven con franjas de varios colores. Filtro por persona. Eventos de uno o **varios días** (vacaciones, viajes), con lugar, repetición diaria / semanal / mensual / anual (cumpleaños) **cada N** (p. ej. “cada 2 semanas”) y, en la semanal, **varios días** (lu y mi), fecha de término opcional, y borrar “sólo este día”. **Conectado al Calendario de los iPhone** (Google Calendar en ambos sentidos; también sirve iCloud: ver más abajo). **Cuenta regresiva**: un evento marcado así se ve arriba, bajo la fecha (“⏳ En 5 días · Cumple de la Tía Ana”). Clima de cada día y, al pie de cada columna, el almuerzo y la cena con todos sus ítems. |
 | 🍽️ Menú | Grilla lunes–domingo × desayuno / colación / almuerzo / once / cena. **Cada comida tiene espacios** (como los pidió la familia): desayuno 4 libres, colación 3 libres (p. ej. 2 frutas y 1 carbohidrato), almuerzo *proteína, carbohidrato, verduras y postre*, cena *proteína, carbohidrato y verduras*, once 1 (se cambian en `ESPACIOS_COMIDA`, `lib/comidas.ts`). Cada espacio lleva una receta o un texto libre, con atajos (arroz, ensalada, fruta…); las porciones son por comida. Un plato que lo trae todo (“Cazuela”) va en el primero y los demás pueden quedar vacíos; “Comemos fuera” o “Sin colación” son para la comida entera. “Repetir semana” copia la anterior. **Generar lista de compras** junta los ingredientes de las recetas de todos los espacios de la semana, escala por porciones, suma iguales (g+kg, ml+l), y los manda a Compras agrupados por categoría (la vista previa marca con «≈» lo que suma cantidades estimadas de recetas dictadas). |
-| 📖 Recetas | CRUD completo: nombre, foto (se reduce sola) o ícono, porciones, minutos, ingredientes (cantidad + unidad + ingrediente + categoría, que se adivina por el nombre) y pasos. Vista de cocina con porciones ajustables y pasos que se tachan al tocarlos. **🎙️ Dictar receta**: se cuenta la receta en voz alta (o se sube una nota de voz de WhatsApp) y Gemini la deja como borrador para revisar, con las cantidades «al ojo» marcadas ≈ y sus dudas (ver *Dictar receta (Gemini)*). |
+| 📖 Recetas | CRUD completo: nombre, foto (se reduce sola) o ícono, porciones, minutos, ingredientes (cantidad + unidad + ingrediente + categoría, que se adivina por el nombre) y pasos. Vista de cocina con porciones ajustables y pasos que se tachan al tocarlos. **🎙️ Dictar receta**: se cuenta la receta en voz alta (o se sube una nota de voz de WhatsApp) y Gemini la deja como borrador para revisar, con las cantidades «al ojo» marcadas ≈ y sus dudas (ver *Dictar receta (Gemini)*). **📥 Importar receta**: una receta que ya está escrita entra con una foto (el cuaderno, una captura de Instagram), el enlace de una página o un texto pegado, y queda igual, como borrador para revisar (ver *Importar receta*). |
 | 🛒 Compras | Agrupada por categoría (Verduras y frutas, Carnes y pescados, Lácteos y huevos…). Agregar a mano (“2 kg papas” entiende la cantidad). Marcar comprado, sacar comprados. Regenerar la lista de la semana reemplaza sólo lo que vino del menú y aún no se compra. |
 | ✅ Tareas | Quehaceres de hoy: en el tablet, una columna por persona. Pueden ser de una vez, de todos los días o de algunos días, con momento (mañana / tarde / noche). Cada uno puede dar **estrellas** ⭐ a quien lo hace (si es “Quien pueda”, se elige quién lo hizo); con las estrellas se **canjean premios** (🏆 Premios). |
 | ⚙️ Familia | Integrantes (nombre, color, emoji), nombre de la familia, ciudad del clima, tema claro / noche / automático por horario, **“Este equipo: pantalla de la pared / teléfono”**, **PIN para hacer cambios**, respaldo (descargar / cargar), volver a los datos de ejemplo, **🎙️ Recetas por audio (Gemini)** (*Probar conexión*) y **📅 Calendario del iPhone** (conectar Google Calendar o iCloud; con Google, quién es el dueño del calendario y a quién se invita). |
@@ -86,13 +86,15 @@ servidor/google/transporte.ts Calendar API v3 con el mismo contrato que CalDAV
 servidor/google/compartir.ts  con quién se comparte «Familia» (ACL): invitar, permiso, quitar
 servidor/google/prueba.ts     autoprueba «Probar»
 servidor/dictados.ts          «Dictar receta»: API de los dictados y la corrida en segundo plano (Blobs: registro, audio, texto)
+servidor/importar.ts          «Importar receta»: tipo de la foto, texto pegado y lector de páginas (enlace → texto, sólo direcciones públicas)
 servidor/gemini.ts            Gemini por REST: clave, modelos, tipo de audio, errores y reintentos
 servidor/receta-ia/           instrucción y esquema JSON para Gemini; normalizar-receta.ts pasa su respuesta a una Receta
 servidor/conservar.ts         repone lo que borraría un equipo con la versión anterior (se quita en enero de 2027)
 lib/dictados/                 lado de la app: grabadora, copia en IndexedDB, subida, reglas, textos, motor.ts (lo automático, en cualquier pestaña) y useDictados
 components/DictarReceta.tsx   grabar o subir un audio y seguir el avance hasta «✅ ¡Lista!»
-components/Dictados.tsx       aviso en Recetas y la lista «🎙️ Dictadas»
-components/Escuchar.tsx       escuchar el audio y «Ver lo que se dijo»
+components/ImportarReceta.tsx elegir una foto (se reduce en el equipo), un enlace o un texto, y subirlo
+components/Dictados.tsx       aviso en Recetas y la lista «🎙️ Dictadas e importadas»
+components/Escuchar.tsx       escuchar el audio (o ver la foto o el texto original) y «Ver lo que se dijo»
 components/GeminiAjustes.tsx  Familia → 🎙️ Recetas por audio (Gemini): «Probar conexión»
 pruebas/                      pruebas del servidor y simuladores de Google y de Gemini (ver pruebas/README.md)
 lib/datos/normalizar.ts       revisa y repara datos guardados o respaldos
@@ -200,7 +202,7 @@ En el panel, el ID es `c_familia@group.calendar.google.com`. `SIM_ROL=writer` lo
 **Cómo se usa:**
 1. El equipo tiene que estar en la nube (*Familia → ☁️ Compartir entre equipos*). En la pared con PIN, *Dictar* pide el PIN.
 2. **⏺ Empezar a grabar** (el iPhone pide permiso para el micrófono; en la app de la pantalla de inicio lo pide cada vez que se abre) → *⏸ Pausa / ▶️ Seguir* → **⏹ Terminar**. Máximo 15 minutos: avisa cuando quedan 2 y si no se escucha nada; si entra una llamada o se sale de la app, se pausa y lo grabado queda a salvo. O **📎 Subir un audio**: en WhatsApp, mantener apretada la nota → *Reenviar* → *Compartir (↑)* → *Guardar en Archivos*, y elegirla desde Archivos.
-3. Se ve el avance: *Guardado en este equipo → Guardado en la nube → Gemini está escribiendo… → ✅ ¡Lista!* (suele tardar menos de un minuto). Se puede cerrar la ventana: sigue sola, y el aviso de Recetas («🎙️ 1 lista para revisar →») abre la lista **🎙️ Dictadas**, en cualquier equipo de la familia.
+3. Se ve el avance: *Guardado en este equipo → Guardado en la nube → Gemini está escribiendo… → ✅ ¡Lista!* (suele tardar menos de un minuto). Se puede cerrar la ventana: sigue sola, y el aviso de Recetas («🎙️ 1 lista para revisar →») abre la lista **🎙️ Dictadas e importadas**, en cualquier equipo de la familia.
 4. **Revisar receta**: corregir lo marcado con ≈, responder las dudas (*✓ Resuelta*; las que queden se guardan con la receta) → **Guardar receta**. *Después* deja la revisión a medias en ese equipo y la retoma donde quedó. Si Gemini dice que no parece una receta: *Revisar igual* o *Pedir otra versión*. *🗑 Descartar* borra el audio y lo que escribió Gemini.
 
 **Reglas:**
@@ -240,6 +242,33 @@ GEMINI_API_KEY=clave-de-prueba GEMINI_API_URL=http://127.0.0.1:8787 NODE_OPTIONS
 ```
 
 `GEMINI_API_URL` es sólo para pruebas: el código la ignora si no es `http://127.0.0.1` o `http://localhost` (una variable mal puesta no puede mandar la clave a otro sitio), y sólo entonces vale `GEMINI_TIMEOUT_MS`. Al simulador se le piden errores con `POST /__guion` (p. ej. `[{"modelo":"*","accion":"429dia"}]`, o por modelo: `[{"modelo":"gemini-3.8-flash","accion":"503"}]`; las acciones están al comienzo del archivo); `--mimes-extra audio/mp4` y `--sin-response-format` imitan otras respuestas de Google. Las pruebas automáticas (formatos de audio, Gemini con el simulador, la API y la corrida con un reloj falso, datos con equipos viejos y nuevos, cliente y lo automático, grabadora con un navegador falso) se corren con `bash pruebas/correr.sh recetas`. La prueba en el navegador es manual: `npm run build && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/recetas/navegador.e2e.mjs --puerto 8900` (Chrome con micrófono falso, un tablet y un iPhone de la misma familia, `netlify dev` con las funciones reales; necesita Chrome, Playwright, ffmpeg y netlify-cli; usa los puertos N y N+1; `--capturas <carpeta> --prefijo r2-` guarda ahí las capturas con ese prefijo).
+
+## Importar receta
+
+**Qué hace:** en *📖 Recetas → 📥 Importar receta* entra una receta que **ya está escrita**, de tres maneras:
+- **📷 Una foto o captura** (*Sacar una foto* o *Elegir de las fotos*): la hoja del cuaderno de la abuela, una captura de Instagram, la página de un libro. El equipo la reduce a un JPEG de a lo más 2.000 px por lado antes de subirla.
+- **🔗 Un enlace**: la dirección de una página de recetas. La nube lee la página **una vez** y se queda con el texto: la receta marcada para buscadores (JSON-LD `schema.org/Recipe`, lo que traen casi todos los sitios de recetas) o, si no viene, el texto del artículo.
+- **📋 Un texto**: copiado de WhatsApp, de un correo o de una página (botón *📋 Pegar*).
+
+Desde que sube es una más de la lista **🎙️ Dictadas e importadas**: la misma cola, los mismos reintentos y la misma revisión que una receta dictada (ver *Dictar receta (Gemini)*), con sus palabras: *Revisar receta importada*, «Decía: «1 cup»», *📷 Ver la foto* / *📄 Ver el texto original*. Guardada, la receta lleva la marca 📥, conserva el original (la foto o el texto, y el enlace a la página) y se puede borrar igual que el audio de una dictada.
+
+**Lo que hace Gemini distinto que con un audio** (`INSTRUCCION_IMPORTAR` en `servidor/receta-ia/instruccion.ts`; el esquema y las reglas de ingredientes, cantidades y pasos son los mismos):
+- ignora lo que no es la receta (menús, publicidad, la historia de quien escribe, los botones de una captura);
+- si está en otro idioma la traduce, y pasa onzas, libras, *cups*, *sticks* y °F a las medidas de la app;
+- lo que no se alcanza a leer en una foto queda `[ilegible]` y como duda, nunca adivinado;
+- un ingrediente que no aparece en el original queda marcado para revisar (si la receta venía en otro idioma, un solo aviso: «Gemini la tradujo»).
+
+**Reglas y límites:**
+- Una receta por foto, texto o enlace. Foto hasta 4 MB (ya reducida), texto hasta 20.000 caracteres, y los mismos 20 pendientes por familia que los dictados.
+- **De YouTube, Instagram, TikTok, Facebook y otras redes no se lee el enlace** (la receta va en un video o detrás de un inicio de sesión): la app lo dice al tiro y propone sacar una captura o pegar el texto. Lo mismo si una página no responde o no deja que la lean.
+- No queda copia en el equipo antes de subir (a diferencia de un audio): si no hay internet, la ventana ofrece *Reintentar ahora* con lo mismo, sin duplicar.
+- **Privacidad:** igual que los audios, con el plan gratis Google puede usar la foto o el texto para mejorar sus productos. La app lo avisa en la ventana.
+
+**Seguridad del lector de páginas** (`servidor/importar.ts`): sólo `http(s)` en los puertos normales, sin usuario ni clave; el nombre tiene que resolver **sólo a direcciones públicas** (nada de `127.0.0.1`, `10.x`, `169.254.x`, `fc00::/7`…), también en cada redirección (se siguen a mano, hasta 4); lee a lo más 2,5 MB y en 8 segundos; no manda cookies ni ningún dato de la familia. A Gemini le llega el texto de la página, nunca la dirección para que la abra; la dirección va sólo como dato. La foto y el texto originales se entregan con `nosniff` y una CSP cerrada, para que el navegador nunca los trate como una página.
+
+**Falta medir con la clave real** (no se pudo desde aquí: las pruebas usan el simulador): qué tan bien lee Gemini la letra manuscrita y las capturas, y cuánto tarda. **Queda para después:** varias fotos de una misma receta (el servidor ya arma el pedido con varias; falta la pantalla), enlaces de YouTube (falta verificar con la clave real si Gemini lee un video público desde su enlace, y medir el costo, que sería bastante mayor que el de un texto) y el tope mensual de importaciones del plan gratis del negocio.
+
+**Probar:** `bash pruebas/correr.sh importar` (servidor, sin red) y, en un navegador de verdad, `npm run build && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/recetas/importar.e2e.mjs` (tablet y iPhone, con capturas).
 
 ## Celular y pared
 

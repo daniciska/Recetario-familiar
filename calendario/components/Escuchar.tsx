@@ -7,9 +7,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AccesoRevocado, SinConexion } from "@/lib/datos/nube";
-import { RechazoDictado, bajarAudio, leerTexto } from "@/lib/dictados/cliente";
+import { RechazoDictado, bajarOriginal, leerTexto } from "@/lib/dictados/cliente";
 import * as pendientes from "@/lib/dictados/pendientes";
-import { TEXTOS } from "@/lib/dictados/textos";
+import { TEXTOS, textosDe, verPagina } from "@/lib/dictados/textos";
+import type { Fuente } from "@/lib/dictados/tipos";
 import { Boton, cx } from "./ui";
 
 /** Mensaje para mostrar de un error al hablar con la nube por un dictado. */
@@ -31,7 +32,10 @@ export function BotonEscuchar({
   className,
   claseBoton,
   enLinea = false,
+  fuente,
 }: {
+  /** Receta importada de una foto: los textos hablan de «la foto» y lo que se baja se muestra como imagen. */
+  fuente?: Fuente;
   dictadoId: string;
   etiqueta?: string;
   /** Nombre accesible cuando `etiqueta` es sólo un ícono («▶️»). */
@@ -43,7 +47,9 @@ export function BotonEscuchar({
   /** Va dentro de una fila flex-wrap: sin contenedor propio (el reproductor ocupa una línea entera). */
   enLinea?: boolean;
 }) {
+  const T = textosDe(fuente);
   const [url, setUrl] = useState<string | null>(null);
+  const [esImagen, setEsImagen] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const vivo = useRef(true);
@@ -65,16 +71,29 @@ export function BotonEscuchar({
     setCargando(true);
     try {
       let u: string | "borrado";
+      let tipo = "";
       if (enEquipo) {
         const p = await pendientes.leer(dictadoId);
         u = p ? URL.createObjectURL(p.blob) : "borrado";
-      } else u = await bajarAudio(dictadoId);
+      } else {
+        const r = await bajarOriginal(dictadoId);
+        u = r === "borrado" ? r : r.url;
+        tipo = r === "borrado" ? "" : r.tipo;
+      }
       if (!vivo.current) {
         if (u !== "borrado") URL.revokeObjectURL(u);
         return;
       }
-      if (u === "borrado") setError(TEXTOS.audioBorrado);
-      else setUrl(u);
+      if (u === "borrado") setError(T.audioBorrado);
+      else if (tipo.startsWith("text/")) {
+        // El original es un texto (una receta importada que perdió su marca): se lee con «Ver el texto original».
+        URL.revokeObjectURL(u);
+        setError(T.noReproduce);
+      } else {
+        // Lo que manda es lo que llegó: una foto se muestra aunque la receta no diga que es importada.
+        setEsImagen(tipo.startsWith("image/"));
+        setUrl(u);
+      }
     } catch (e) {
       if (vivo.current) setError(mensajeNube(e));
     } finally {
@@ -82,6 +101,21 @@ export function BotonEscuchar({
     }
   };
 
+  if (url && esImagen)
+    return (
+      <div className={cx("w-full min-w-0", enLinea && "order-last", className)}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt={titulo ?? etiqueta}
+          className="max-h-[75vh] w-full rounded-2xl bg-superficie object-contain"
+          onError={() => {
+            setUrl(null);
+            setError(T.noReproduce);
+          }}
+        />
+      </div>
+    );
   if (url)
     return (
       <div className={cx("w-full min-w-0", enLinea && "order-last", className)}>
@@ -94,14 +128,14 @@ export function BotonEscuchar({
           className="w-full"
           onError={() => {
             setUrl(null);
-            setError(TEXTOS.noReproduce);
+            setError(T.noReproduce);
           }}
         />
       </div>
     );
   const boton = (
     <Boton onClick={escuchar} disabled={cargando} aria-label={titulo} title={titulo} className={claseBoton}>
-      {cargando ? TEXTOS.cargandoAudio : etiqueta}
+      {cargando ? T.cargandoAudio : etiqueta}
     </Boton>
   );
   const aviso = error && (
@@ -133,7 +167,10 @@ export function VerLoQueSeDijo({
   texto,
   titulo = TEXTOS.verLoQueSeDijo,
   className,
+  noEsta = TEXTOS.textoNoEsta,
 }: {
+  /** Lo que se dice si el texto ya no está en la nube. */
+  noEsta?: string;
   dictadoId?: string;
   texto?: string;
   titulo?: string;
@@ -150,7 +187,7 @@ export function VerLoQueSeDijo({
     try {
       const t = await leerTexto(dictadoId);
       setLeido(t?.transcripcion.trim() ? t.transcripcion : null);
-      if (!t?.transcripcion.trim()) setError(TEXTOS.textoNoEsta);
+      if (!t?.transcripcion.trim()) setError(noEsta);
       setEstado("listo");
     } catch (e) {
       setError(mensajeNube(e));
@@ -170,5 +207,48 @@ export function VerLoQueSeDijo({
       {error && <p className="mt-2 font-bold text-tinta-suave">{error}</p>}
       {leido && <p className="mt-2 whitespace-pre-wrap text-lg leading-relaxed">{leido}</p>}
     </details>
+  );
+}
+
+/**
+ * El original de una receta, según de dónde salió: el audio y lo que se dijo (dictada); la foto y lo que se
+ * leyó (importada de una foto); o el texto original y, si vino de un enlace, la página (importada de un texto).
+ * `etiqueta`: el texto del botón del audio o la foto. `children`: algo más para la misma fila (p. ej. «Borrar»).
+ */
+export function OriginalReceta({
+  dictadoId,
+  fuente,
+  enlace,
+  etiqueta,
+  texto,
+  children,
+}: {
+  dictadoId: string;
+  fuente?: Fuente;
+  enlace?: string;
+  etiqueta?: string;
+  /** La transcripción, si ya se tiene (si no, se pide al abrir). */
+  texto?: string;
+  children?: React.ReactNode;
+}) {
+  const T = textosDe(fuente);
+  return (
+    <>
+      <div className="flex flex-wrap items-start gap-2">
+        {fuente !== "texto" && <BotonEscuchar dictadoId={dictadoId} fuente={fuente} etiqueta={etiqueta ?? T.escucharAudio} enLinea />}
+        {fuente === "texto" && enlace && (
+          <a
+            href={enlace}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-12 items-center rounded-2xl bg-superficie px-4 text-lg font-bold underline cel:min-h-11 cel:text-[0.9375rem]"
+          >
+            {verPagina(enlace)}
+          </a>
+        )}
+        {children}
+      </div>
+      <VerLoQueSeDijo dictadoId={dictadoId} texto={texto} titulo={T.verLoQueSeDijo} noEsta={T.textoNoEsta} className="bg-superficie" />
+    </>
   );
 }

@@ -214,6 +214,46 @@ async function subirUnaVez(p: PendienteLocal, esperas: number[]): Promise<Result
   }
 }
 
+// ---------- «📥 Importar receta» ----------
+
+/** Lo que se importa: una foto (ya reducida a JPEG), un texto pegado o la dirección de una página. */
+export type Importacion = { fuente: "foto"; foto: Blob } | { fuente: "texto"; texto: string } | { fuente: "enlace"; enlace: string };
+
+export type ResultadoImportar =
+  | { ok: true; dictado: DictadoPublico }
+  /** `sinConexion`: no llegó a la nube (se puede reintentar con el mismo `id`). Si no, la nube dijo que no y `mensaje` dice por qué. */
+  | { ok: false; sinConexion: boolean; mensaje: string };
+
+/**
+ * Sube una receta para importar (PUT /api/dictados/:id?fuente=…). Desde ahí sigue como un dictado: aparece en
+ * la lista y Gemini la pasa en limpio. No deja copia en el equipo (una foto o un enlace se vuelven a elegir).
+ * `id`: para reintentar la misma subida sin duplicarla. AccesoRevocado pasa tal cual.
+ */
+export async function importarReceta(que: Importacion, id: string = nuevoIdDictado()): Promise<ResultadoImportar> {
+  const sesion = leerSesion();
+  if (!sesion) return { ok: false, sinConexion: true, mensaje: "" };
+  const cuerpo = que.fuente === "foto" ? que.foto : new Blob([que.fuente === "texto" ? que.texto : que.enlace], { type: "text/plain" });
+  for (let intento = 0; ; intento++) {
+    try {
+      const { status, datos } = await api<{ dictado?: DictadoPublico; error?: string }>(`/api/dictados/${id}?fuente=${que.fuente}`, {
+        metodo: "PUT",
+        cuerpo,
+        tipo: "application/octet-stream",
+        token: sesion.token,
+        espera: que.fuente === "foto" ? 90_000 : 40_000,
+      });
+      if ((status === 200 || status === 201) && datos.dictado) return { ok: true, dictado: datos.dictado };
+      if (status >= 400 && status < 500)
+        return { ok: false, sinConexion: false, mensaje: typeof datos.error === "string" && datos.error ? datos.error : "La nube no aceptó esta receta." };
+      throw new SinConexion();
+    } catch (e) {
+      if (e instanceof AccesoRevocado || !(e instanceof SinConexion)) throw e;
+      if (intento >= 1) return { ok: false, sinConexion: true, mensaje: "" };
+      await dormir(2000);
+    }
+  }
+}
+
 // ---------- Lo demás de la API ----------
 
 type ConDictado = { dictado?: DictadoPublico; error?: string };
@@ -328,6 +368,15 @@ export async function salud(espera = 10_000): Promise<Salud | null> {
  * puede mandar la clave del equipo, que un <audio src> no manda. "borrado": ya no está en la nube.
  */
 export async function bajarAudio(id: string, espera = 60_000): Promise<string | "borrado"> {
+  const r = await bajarOriginal(id, espera);
+  return r === "borrado" ? r : r.url;
+}
+
+/**
+ * Lo mismo, con el tipo de lo que se bajó: "audio/…" de una receta dictada, "image/…" de una importada de una
+ * foto (va en un <img>) o "text/plain" de una importada de un texto.
+ */
+export async function bajarOriginal(id: string, espera = 60_000): Promise<{ url: string; tipo: string } | "borrado"> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), espera);
   let r: Response;
@@ -344,7 +393,7 @@ export async function bajarAudio(id: string, espera = 60_000): Promise<string | 
     if (r.status === 401) throw new AccesoRevocado(((await r.json().catch(() => ({}))) as { error?: string }).error);
     if (!r.ok) return rechazo(r.status, (await r.json().catch(() => ({}))) as { error?: string }, "No se encontró el audio.");
     const b = await r.blob();
-    return URL.createObjectURL(b);
+    return { url: URL.createObjectURL(b), tipo: (b.type || r.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() };
   } catch (e) {
     if (e instanceof SinConexion || e instanceof AccesoRevocado || e instanceof RechazoDictado) throw e;
     throw new SinConexion(); // se cortó a medio bajar

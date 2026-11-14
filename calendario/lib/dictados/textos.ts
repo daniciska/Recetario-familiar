@@ -5,7 +5,7 @@
 import { SinConexion } from "../datos/nube";
 import { ahoraEnSantiago, diaSemana, DIAS_CORTOS, MESES, partes } from "../fechas";
 import { MAX_INTENTOS_SOLOS } from "./reglas";
-import type { CodigoError, DictadoPublico, RespuestaProbar } from "./tipos";
+import type { CodigoError, DictadoPublico, Fuente, RespuestaProbar } from "./tipos";
 
 // ---------- Fechas y duraciones ----------
 
@@ -42,9 +42,23 @@ export function fechaDictado(iso: string, hoy = ahoraEnSantiago().fecha): string
   return `${dia} de ${MESES[mes - 1]}${anio === partes(hoy).anio ? "" : ` de ${anio}`}`;
 }
 
-/** Cómo se llama un dictado en la lista: el nombre de la receta, o «Audio del lun 9 nov, 14:05 · 2:34», o el archivo. */
-export function tituloDictado(d: { nombre?: string; archivo?: string; creado: string; segundos?: number }): string {
+/** "www.ejemplo.cl" (sin el www) de una dirección; "" si no se entiende. */
+export function sitioDe(enlace: string | undefined): string {
+  try {
+    return enlace ? new URL(enlace).hostname.replace(/^www\./, "") : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Cómo se llama un dictado en la lista: el nombre de la receta, o «Audio del lun 9 nov, 14:05 · 2:34», o el
+ * archivo. De una importada: «Foto del…», «Receta de ejemplo.cl» o «Texto del…».
+ */
+export function tituloDictado(d: { nombre?: string; archivo?: string; creado: string; segundos?: number; fuente?: Fuente; enlace?: string }): string {
   if (d.nombre?.trim()) return d.nombre.trim();
+  if (d.fuente === "foto") return `Foto del ${momentoCorto(d.creado)}`;
+  if (d.fuente === "texto") return sitioDe(d.enlace) ? `Receta de ${sitioDe(d.enlace)}` : `Texto del ${momentoCorto(d.creado)}`;
   if (d.archivo?.trim()) return d.archivo.trim();
   const largo = d.segundos ? ` · ${duracion(d.segundos)}` : "";
   return `Audio del ${momentoCorto(d.creado)}${largo}`;
@@ -83,10 +97,53 @@ export const MENSAJES: Record<CodigoError, (proximo?: number) => string> = {
 export const OCUPADO_SIN_REINTENTO =
   "Gemini (Google) siguió saturado todas las veces que se intentó: no es un error del panel. El audio está guardado: toca «Intentar de nuevo» más tarde.";
 
+// Lo mismo para una receta importada: en vez de «el audio», «la foto» o «el texto» (con su género).
+interface Nombre {
+  La: string; // "La foto"
+  la: string; // "la foto"
+  esta: string; // "esta foto"
+  guardada: string;
+  sola: string;
+}
+const NOMBRES: Record<Fuente, Nombre> = {
+  foto: { La: "La foto", la: "la foto", esta: "esta foto", guardada: "guardada", sola: "sola" },
+  texto: { La: "El texto", la: "el texto", esta: "este texto", guardada: "guardado", sola: "solo" },
+};
+const otraForma = (f: Fuente) => (f === "foto" ? "Prueba con otra foto, más nítida y derecha, o pega el texto." : "Prueba pegando sólo los ingredientes y la preparación.");
+
+export const MENSAJES_IMPORTADA: Record<CodigoError, (f: Fuente, proximo?: number) => string> = {
+  sin_clave: (f) => `${NOMBRES[f].La} quedó ${NOMBRES[f].guardada} en la nube. Falta conectar Gemini (la clave GEMINI_API_KEY en Netlify): apenas esté, se pasa a receta ${NOMBRES[f].sola}.`,
+  solo_ai_gateway: (f) =>
+    `${NOMBRES[f].La} quedó ${NOMBRES[f].guardada}. Netlify ofrece su propia IA, pero cobra créditos y el panel no la usa sin permiso: falta poner la clave de Gemini de la familia en Netlify.`,
+  clave_invalida: (f) =>
+    `La clave de Gemini no sirve (mal copiada, borrada o bloqueada por Google). Crea otra en aistudio.google.com → Get API key y cámbiala en Netlify. ${NOMBRES[f].La} sigue ${NOMBRES[f].guardada}.`,
+  verificacion: (f) =>
+    `Google pide verificar la cuenta con un teléfono antes de usar el plan gratis. Entra a aistudio.google.com con la cuenta de la clave y sigue los pasos. ${NOMBRES[f].La} sigue ${NOMBRES[f].guardada}.`,
+  region: (f) => `Google no ofrece el plan gratis de Gemini para esta cuenta o país. Hay que activar la facturación en AI Studio. ${NOMBRES[f].La} sigue ${NOMBRES[f].guardada}.`,
+  sin_saldo: (f) => `Se acabó el saldo prepagado de Gemini. Hay que cargar saldo en AI Studio. ${NOMBRES[f].La} sigue ${NOMBRES[f].guardada}.`,
+  permiso: (f) => `Google no dejó usar Gemini con esta clave (permiso denegado). Revisa la cuenta en aistudio.google.com. ${NOMBRES[f].La} sigue ${NOMBRES[f].guardada}.`,
+  cuota_dia: (f, p) => `Se usó la cuota gratis de Gemini de hoy. ${NOMBRES[f].La} está ${NOMBRES[f].guardada} y se procesa ${NOMBRES[f].sola} ${despuesDe(p)}.`,
+  ocupado: (f, p) =>
+    `Gemini (Google) está saturado en este momento: no es un error del panel. ${NOMBRES[f].La} está ${NOMBRES[f].guardada} y se vuelve a intentar ${NOMBRES[f].sola} ${cercaDe(p)}, o toca «Intentar de nuevo».`,
+  se_corto: (f) => `Se cortó mientras Gemini leía. ${NOMBRES[f].La} quedó ${NOMBRES[f].guardada}: toca «Intentar de nuevo».`,
+  formato: (f) => `Gemini no pudo leer ${NOMBRES[f].esta}. ${otraForma(f)}`,
+  bloqueado: (f) => `Gemini no quiso procesar ${NOMBRES[f].esta}. Puedes intentar de nuevo o escribir la receta a mano.`,
+  incompleta: (f) => `La respuesta de Gemini llegó incompleta. Toca «Intentar de nuevo»; si vuelve a pasar: ${otraForma(f).charAt(0).toLowerCase()}${otraForma(f).slice(1)}`,
+  audio_perdido: (f) => `${NOMBRES[f].La} ya no está en la nube (la descartaron desde otro equipo).`,
+  interno: (f) => `Algo falló en el panel al pedir la receta. ${NOMBRES[f].La} sigue ${NOMBRES[f].guardada}: toca «Intentar de nuevo».`,
+};
+
 /** El mensaje del error de un dictado (o "" si no tiene). Con `intentos`, un «ocupado» sin más reintentos solos no los promete. */
-export function mensajeError(d: Pick<DictadoPublico, "error"> & { intentos?: number }): string {
+export function mensajeError(d: Pick<DictadoPublico, "error"> & { intentos?: number; fuente?: Fuente }): string {
   if (!d.error) return "";
-  if (d.error.codigo === "ocupado" && (d.intentos ?? 0) >= MAX_INTENTOS_SOLOS.ocupado) return OCUPADO_SIN_REINTENTO;
+  const sinMas = d.error.codigo === "ocupado" && (d.intentos ?? 0) >= MAX_INTENTOS_SOLOS.ocupado;
+  if (d.fuente) {
+    const n = NOMBRES[d.fuente];
+    if (sinMas)
+      return `Gemini (Google) siguió saturado todas las veces que se intentó: no es un error del panel. ${n.La} está ${n.guardada}: toca «Intentar de nuevo» más tarde.`;
+    return MENSAJES_IMPORTADA[d.error.codigo](d.fuente, d.error.proximo);
+  }
+  if (sinMas) return OCUPADO_SIN_REINTENTO;
   return MENSAJES[d.error.codigo](d.error.proximo);
 }
 
@@ -123,11 +180,22 @@ const OTRA_VERSION: Partial<Record<CodigoError, (proximo?: number) => string>> =
   bloqueado: () => "Gemini no quiso procesar este audio: si la pides de nuevo, va a pasar lo mismo.",
 };
 
+const OTRA_VERSION_IMPORTADA: Partial<Record<CodigoError, (f: Fuente, proximo?: number) => string>> = {
+  se_corto: () => "Se cortó mientras Gemini leía. Puedes pedirla de nuevo.",
+  incompleta: () => "La respuesta de Gemini llegó incompleta. Puedes pedirla de nuevo.",
+  formato: (f) => `Gemini no pudo leer ${NOMBRES[f].esta}: si la pides de nuevo, va a pasar lo mismo.`,
+  bloqueado: (f) => `Gemini no quiso procesar ${NOMBRES[f].esta}: si la pides de nuevo, va a pasar lo mismo.`,
+};
+
 /** «No se pudo hacer otra versión: …» para la ventana de dictar, la fila de 🎙️ Dictadas y la revisión (null: no falló). */
-export function textoOtraVersionFallo(d: Pick<DictadoPublico, "estado" | "error"> | null | undefined): string | null {
+export function textoOtraVersionFallo(d: (Pick<DictadoPublico, "estado" | "error"> & { fuente?: Fuente }) | null | undefined): string | null {
   if (!d?.error || !otraVersionFallo(d)) return null;
   const { codigo, proximo } = d.error;
-  return `No se pudo hacer otra versión: ${(OTRA_VERSION[codigo] ?? MENSAJES[codigo])(proximo)} Quedó la versión de antes.`;
+  const f = d.fuente;
+  const motivo = f
+    ? (OTRA_VERSION_IMPORTADA[codigo]?.(f, proximo) ?? OTRA_VERSION[codigo]?.(proximo) ?? MENSAJES_IMPORTADA[codigo](f, proximo))
+    : (OTRA_VERSION[codigo] ?? MENSAJES[codigo])(proximo);
+  return `No se pudo hacer otra versión: ${motivo} Quedó la versión de antes.`;
 }
 
 // ---------- Situación de cada dictado (chip, aviso y botones) ----------
@@ -325,7 +393,7 @@ export const TEXTOS = {
   botonDictar: "🎙️ Dictar receta",
   botonDictarCorto: "🎙️ Dictar",
   vacio: "Todavía no hay recetas. ¿Dictas una? Toca 🎙️ Dictar receta.",
-  tituloDictadas: "🎙️ Dictadas",
+  tituloDictadas: "🎙️ Dictadas e importadas",
   // Inicio
   tituloDictar: "🎙️ Dictar receta",
   inicio:
@@ -382,7 +450,7 @@ export const TEXTOS = {
   escribiendo: "🧑‍🍳 Gemini está escribiendo la receta… (suele tardar menos de un minuto)",
   lista: "✅ ¡Lista!",
   revisarReceta: "Revisar receta",
-  pieAvance: "Puedes cerrar esta ventana: sigue sola y la encuentras en Recetas → 🎙️ Dictadas.",
+  pieAvance: "Puedes cerrar esta ventana: sigue sola y la encuentras en Recetas → 🎙️ Dictadas e importadas.",
   sinConexion: "Sin conexión: el audio está a salvo en este equipo y se sube solo cuando vuelva internet.",
   reintentarAhora: "Reintentar ahora",
   // Sin copia en el equipo (IndexedDB falló): el audio sólo está en esta ventana hasta que llegue a la nube.
@@ -464,3 +532,107 @@ export const TEXTOS = {
 
 /** «≈ 125 g»: la cantidad de un ingrediente estimado lleva «≈» delante. */
 export const conAprox = (texto: string, estimado?: boolean) => (estimado && texto ? `≈ ${texto}` : texto);
+
+// ---------- «📥 Importar receta» ----------
+
+/** Textos de la ventana de importar (components/ImportarReceta.tsx). */
+export const TEXTOS_IMPORTAR = {
+  boton: "📥 Importar receta",
+  botonCorto: "📥 Importar",
+  titulo: "📥 Importar receta",
+  inicio: "Trae una receta que ya está escrita: Gemini la lee, la pasa en limpio y tú la revisas antes de guardarla.",
+  foto: "📷 Una foto o captura",
+  fotoLinea: "La hoja del cuaderno, una captura de Instagram, la página de un libro…",
+  tomarFoto: "📸 Sacar una foto",
+  elegirFoto: "🖼 Elegir de las fotos",
+  enlace: "🔗 Un enlace",
+  enlaceLinea: "La dirección de una página de recetas.",
+  enlacePista: "https://www.ejemplo.cl/receta",
+  enlaceNota: "De YouTube, Instagram, TikTok y Facebook no se puede leer el enlace: sácale una captura o pega el texto.",
+  texto: "📋 Un texto",
+  textoLinea: "Copiada de WhatsApp, de un correo o de una página.",
+  textoPista: "Pega aquí la receta: los ingredientes y la preparación.",
+  importar: "Importar",
+  volver: "← Volver",
+  preparando: "Preparando la foto…",
+  subiendo: "⬆️ Subiendo a la nube…",
+  leyendoPagina: "🔗 Leyendo la página…",
+  fotoNoSirve: "No se pudo abrir esa foto en este equipo. Prueba con una captura de pantalla.",
+  fotoGrande: "La foto quedó muy pesada. Prueba con una captura de pantalla o recórtala.",
+  textoCorto: "El texto es muy corto para ser una receta.",
+  textoLargo: "El texto es muy largo: pega sólo la receta.",
+  sinConexion: "Sin conexión: no se pudo subir. Revisa el wifi e inténtalo de nuevo.",
+  sinNube: "Para importar recetas, este equipo tiene que estar conectado a la familia: Familia → ☁️ Compartir entre equipos. Gemini lee la receta desde la nube.",
+  geminiNoConectado:
+    "Gemini todavía no está conectado (falta la clave en Netlify). Puedes importar igual: queda guardada en la nube y se pasa a receta sola cuando esté la clave.",
+  privacidad:
+    "🔒 Con el plan gratis de Gemini, Google puede guardar lo que se le manda y personas de Google pueden verlo para mejorar sus productos. No subas fotos ni textos con datos personales.",
+  limites: "Una receta por foto, texto o enlace. Puede haber hasta 20 recetas sin revisar.",
+};
+
+/** Emoji de la fila de un dictado sin borrador todavía. */
+export const emojiFuente = (d: { fuente?: Fuente; enlace?: string }) => (d.fuente === "foto" ? "📷" : d.fuente === "texto" ? (d.enlace ? "🔗" : "📋") : "🎙️");
+
+/** Lo que cambia en las pantallas compartidas con los dictados cuando la receta es importada. */
+const DE_IMPORTADA = {
+  foto: {
+    tituloRevisar: "Revisar receta importada",
+    recuadroRevisar: "Gemini leyó la foto y la pasó en limpio. Revisa sobre todo lo marcado con ≈ y las dudas: en una foto, un número se puede leer mal.",
+    escucharAudio: "📷 Ver la foto",
+    verLoQueSeDijo: "📝 Ver lo que se leyó",
+    loQueSeEscucho: "📝 Lo que se leyó",
+    dijo: (como: string) => `Decía: «${como}»`,
+    dijoDetalle: (como: string) => `decía «${como}»`,
+    dictadaEl: (fecha: string) => `📷 Importada de una foto el ${fecha}`,
+    escucharComo: "📷 Ver la foto original",
+    borrarAudio: "🗑 Borrar la foto original (la receta queda)",
+    borrarTambienAudio: "Borrar también la foto original y lo que se leyó",
+    confirmarBorrarAudio: "¿Borrar la foto original? La receta queda como está; se borran la foto y lo que se leyó.",
+    siBorrarAudio: "Sí, borrar la foto",
+    audioBorrado: "La foto ya se borró; queda lo que se leyó.",
+    noReproduce: "Este equipo no puede mostrar esta foto.",
+    cargandoAudio: "⏳ Bajando la foto…",
+    textoNoEsta: "Lo que se leyó ya no está en la nube.",
+    confirmarDescartar: "¿Descartar esta foto? Se borra la foto y lo que escribió Gemini. No se puede deshacer.",
+    confirmarOtraVersion: "¿Pedir otra versión? Gemini vuelve a leer la foto; lo que corregiste aquí se reemplaza por la versión nueva.",
+    rescate: "Gemini no alcanzó a ordenar esta receta: quedó sólo lo que se leyó, sin ingredientes ni pasos. Toca «Pedir otra versión» o complétala a mano.",
+    noReceta: (motivo?: string) =>
+      `🤔 Gemini no encontró una receta en esta foto${motivo?.trim() ? `: «${motivo.trim()}»` : ""}. Puedes revisarla igual, pedir otra versión o descartarla.`,
+    yaNoExiste: "Esta receta importada ya no existe (la guardaron o la descartaron desde otro equipo).",
+    yaCambio: "Esta receta importada cambió en otro equipo (por ejemplo, pidieron otra versión). Aquí se ve cómo va ahora.",
+  },
+  texto: {
+    tituloRevisar: "Revisar receta importada",
+    recuadroRevisar: "Gemini leyó el texto y lo pasó en limpio. Revisa sobre todo lo marcado con ≈ y las dudas.",
+    escucharAudio: "📄 Ver el texto original",
+    verLoQueSeDijo: "📄 Ver el texto original",
+    loQueSeEscucho: "📄 El texto original",
+    dijo: (como: string) => `Decía: «${como}»`,
+    dijoDetalle: (como: string) => `decía «${como}»`,
+    dictadaEl: (fecha: string) => `📥 Importada el ${fecha}`,
+    escucharComo: "📄 Ver el texto original",
+    borrarAudio: "🗑 Borrar el texto original (la receta queda)",
+    borrarTambienAudio: "Borrar también el texto original",
+    confirmarBorrarAudio: "¿Borrar el texto original? La receta queda como está; se borra el texto de donde salió.",
+    siBorrarAudio: "Sí, borrar el texto",
+    audioBorrado: "El texto original ya se borró.",
+    noReproduce: "Este equipo no puede mostrar este texto.",
+    cargandoAudio: "⏳ Bajando el texto…",
+    textoNoEsta: "El texto original ya no está en la nube.",
+    confirmarDescartar: "¿Descartar este texto? Se borra el texto y lo que escribió Gemini. No se puede deshacer.",
+    confirmarOtraVersion: "¿Pedir otra versión? Gemini vuelve a leer el texto; lo que corregiste aquí se reemplaza por la versión nueva.",
+    rescate: "Gemini no alcanzó a ordenar esta receta: quedó sólo el texto original, sin ingredientes ni pasos. Toca «Pedir otra versión» o complétala a mano.",
+    noReceta: (motivo?: string) =>
+      `🤔 Gemini no encontró una receta en este texto${motivo?.trim() ? `: «${motivo.trim()}»` : ""}. Puedes revisarla igual, pedir otra versión o descartarla.`,
+    yaNoExiste: "Esta receta importada ya no existe (la guardaron o la descartaron desde otro equipo).",
+    yaCambio: "Esta receta importada cambió en otro equipo (por ejemplo, pidieron otra versión). Aquí se ve cómo va ahora.",
+  },
+} satisfies Record<Fuente, Partial<typeof TEXTOS>>;
+
+/** TEXTOS para una receta dictada (sin `fuente`) o importada: mismas claves, con las palabras que tocan. */
+export function textosDe(fuente?: Fuente): typeof TEXTOS {
+  return fuente ? { ...TEXTOS, ...DE_IMPORTADA[fuente] } : TEXTOS;
+}
+
+/** «Ver en ejemplo.cl ↗»: el enlace a la página de donde salió la receta. */
+export const verPagina = (enlace: string) => `🔗 Ver en ${sitioDe(enlace) || "la página original"} ↗`;

@@ -151,7 +151,15 @@ function ingrediente(x: unknown): Ingrediente | null {
 function enlaceDictado(x: unknown): Receta["dictado"] {
   if (!esObj(x) || typeof x.id !== "string" || !ID_DICTADO.test(x.id)) return undefined;
   const segundos = num(x.segundos);
-  return { id: x.id, fecha: txt(x.fecha).slice(0, 40), ...(segundos && segundos > 0 ? { segundos: Math.round(segundos) } : {}) };
+  const fuente = x.fuente === "foto" || x.fuente === "texto" ? x.fuente : undefined;
+  const enlace = typeof x.enlace === "string" && /^https?:\/\/[^\s<>"']{4,2000}$/.test(x.enlace) ? x.enlace : undefined;
+  return {
+    id: x.id,
+    fecha: txt(x.fecha).slice(0, 40),
+    ...(segundos && segundos > 0 ? { segundos: Math.round(segundos) } : {}),
+    ...(fuente ? { fuente } : {}),
+    ...(fuente && enlace ? { enlace } : {}),
+  };
 }
 
 function receta(x: unknown): Receta | null {

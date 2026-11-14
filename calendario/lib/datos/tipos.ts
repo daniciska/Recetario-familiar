@@ -99,8 +99,12 @@ export interface Receta {
   pasos: string[];
   nota?: string;
   dudas?: string[]; // preguntas pendientes de Gemini (≤ 20, de ≤ 300)
-  /** Receta dictada: el audio y lo que se dijo quedan en Blobs (almacén "audios"), no en la receta. */
-  dictado?: { id: string; fecha: string; segundos?: number };
+  /**
+   * Receta dictada: el audio y lo que se dijo quedan en Blobs (almacén "audios"), no en la receta.
+   * Receta importada (`fuente`): lo que queda en Blobs es la foto o el texto original; `enlace`, la página de
+   * donde salió.
+   */
+  dictado?: { id: string; fecha: string; segundos?: number; fuente?: "foto" | "texto"; enlace?: string };
 }
 
 export type TipoComida = "desayuno" | "colacion" | "almuerzo" | "once" | "cena";

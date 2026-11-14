@@ -14,6 +14,23 @@ export const MAX_AUDIO = 4_000_000;
 export const MAX_SEGUNDOS = 900;
 /** Sin ninguna duración conocida: 15 minutos a 16 kbps (una nota de voz bien comprimida), ≈ 1,8 MB. */
 export const MAX_AUDIO_SIN_DURACION = MAX_SEGUNDOS * 2_000;
+/**
+ * «📥 Importar receta»: una receta que ya está escrita entra por el mismo camino que un dictado (misma cola,
+ * mismos reintentos, misma revisión), pero en vez de un audio lleva una foto (captura de Instagram, hoja del
+ * cuaderno) o un texto (pegado, o sacado de la página de un enlace). Sin `fuente`: un audio.
+ */
+export type Fuente = "foto" | "texto";
+/** Cómo sube el equipo lo que importa (`?fuente=` del PUT). "enlace": el cuerpo es la dirección y el servidor lee la página. */
+export type FuenteSubida = Fuente | "enlace";
+/** Caracteres de un texto importado (pegado o leído de una página). */
+export const MAX_TEXTO = 20_000;
+/** Menos que esto no alcanza a ser una receta. */
+export const MIN_TEXTO = 30;
+/** Largo de la dirección de un enlace. */
+export const MAX_ENLACE = 2_000;
+/** Lado más largo, en píxeles, de la foto que sube el equipo (se reduce antes de subir). */
+export const FOTO_LADO_MAX = 2_000;
+
 /** Dictados sin guardar ni descartar por familia. */
 export const MAX_PENDIENTES = 20;
 /** Lo genera el equipo (subida idempotente): 24 caracteres del alfabeto de idAzar() de servidor/comun.ts. */
@@ -51,7 +68,7 @@ export type CodigoError =
   | "formato" // Gemini no pudo leer el audio
   | "bloqueado" // filtros de seguridad de Gemini
   | "incompleta" // respuesta cortada o dañada sin nada que rescatar
-  | "audio_perdido" // el audio ya no está en Blobs (lo descartaron)
+  | "audio_perdido" // el audio (o la foto o el texto importado) ya no está en Blobs (lo descartaron)
   | "interno"; // error del panel (pedido mal armado, modelos mal escritos…)
 
 /** Los que se arreglan solos o reintentando (la app vuelve a pedir `procesar`); el resto necesita a la familia. */
@@ -90,6 +107,10 @@ export interface DictadoPublico {
   segundos?: number;
   archivo?: string; // nombre del archivo, si se subió uno
   origen: "grabacion" | "archivo";
+  /** Receta importada (no dictada): qué se guardó en vez del audio. Sin valor: un audio. */
+  fuente?: Fuente;
+  /** Importada desde un enlace: la dirección de la página (el texto guardado es lo que se leyó de ella). */
+  enlace?: string;
   intentos: number; // corridas de Gemini
   modelo?: string;
   ms?: number; // lo que tardó Gemini

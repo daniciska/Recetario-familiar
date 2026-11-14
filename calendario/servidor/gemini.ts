@@ -19,9 +19,9 @@
 //   "low" no sirve sólo en 3.1 Flash-Lite Image, que no se usa), así que el cuerpo es el mismo para todos. Si
 //   un modelo igual rechaza algo (400), se pasa al siguiente (ver pedirReceta).
 
-import { esReintentable, esperaOcupadoMs, type CodigoError, type EstadoGemini } from "../lib/dictados/tipos";
+import { esReintentable, esperaOcupadoMs, type CodigoError, type EstadoGemini, type Fuente } from "../lib/dictados/tipos";
 import { ESQUEMA_JSON } from "./receta-ia/esquema";
-import { INSTRUCCION_SISTEMA, partesGenerateContent } from "./receta-ia/instruccion";
+import { INSTRUCCION_IMPORTAR, INSTRUCCION_SISTEMA, partesGenerateContent, partesImportarFoto, partesImportarTexto } from "./receta-ia/instruccion";
 import { interpretar } from "./receta-ia/normalizar-receta";
 
 export const URL_GOOGLE = "https://generativelanguage.googleapis.com";
@@ -711,9 +711,9 @@ export type FormaSalida = "responseFormat" | "responseJsonSchema";
  * salida estructurada es responseFormat.text; si la API no la conoce (400 "Unknown name"), se usa
  * responseMimeType + responseJsonSchema.
  */
-export function cuerpoPedido(parts: Record<string, unknown>[], forma: FormaSalida, maxTokens: number) {
+export function cuerpoPedido(parts: Record<string, unknown>[], forma: FormaSalida, maxTokens: number, instruccion: string = INSTRUCCION_SISTEMA) {
   return {
-    systemInstruction: { parts: [{ text: INSTRUCCION_SISTEMA }] },
+    systemInstruction: { parts: [{ text: instruccion }] },
     contents: [{ role: "user", parts }],
     generationConfig: {
       maxOutputTokens: maxTokens,
@@ -810,11 +810,16 @@ async function intento(cfg: ConfigLista, modelo: string, cuerpo: unknown, plazoM
 }
 
 export interface AudioPedido {
+  /** El audio; en una receta importada (`fuente`), la foto o el texto en UTF-8. */
   datos: Uint8Array;
-  mime: string; // de detectarAudio
+  mime: string; // de detectarAudio (o de detectarFoto; "text/plain" en un texto)
   mimeAlterno?: string;
   archivo?: string; // nombre del archivo (pista para Gemini)
   fecha?: string; // "9 de noviembre de 2026"
+  /** «📥 Importar receta»: va con INSTRUCCION_IMPORTAR; la foto en línea como el audio, y el texto como texto. */
+  fuente?: Fuente;
+  /** La página de donde salió el texto (pista para Gemini). */
+  enlace?: string;
 }
 
 export interface OpcionesPedido {
@@ -864,7 +869,16 @@ const etiqueta = (f: Fallo) =>
 export async function pedirReceta(cfg: ConfigLista, audio: AudioPedido, op: OpcionesPedido): Promise<ResultadoPedido> {
   const reloj = op.reloj ?? relojReal;
   const log = op.log ?? (() => {});
-  const base64 = Buffer.from(audio.datos.buffer, audio.datos.byteOffset, audio.datos.byteLength).toString("base64");
+  const bufer = Buffer.from(audio.datos.buffer, audio.datos.byteOffset, audio.datos.byteLength);
+  const base64 = audio.fuente === "texto" ? "" : bufer.toString("base64");
+  const textoImportado = audio.fuente === "texto" ? bufer.toString("utf8") : "";
+  const instruccion = audio.fuente ? INSTRUCCION_IMPORTAR : INSTRUCCION_SISTEMA;
+  const armarPartes = (mimeAhora: string) =>
+    audio.fuente === "texto"
+      ? partesImportarTexto(textoImportado, { fecha: audio.fecha, enlace: audio.enlace })
+      : audio.fuente === "foto"
+        ? partesImportarFoto([{ datos: base64, mime: mimeAhora }], { fecha: audio.fecha })
+        : partesGenerateContent([{ datos: base64, mime: mimeAhora, nombreArchivo: audio.archivo }], { fecha: audio.fecha });
   let mime = audio.mime;
   let forma: FormaSalida = "responseFormat";
   let maxTokens = MAX_TOKENS;
@@ -906,9 +920,8 @@ export async function pedirReceta(cfg: ConfigLista, audio: AudioPedido, op: Opci
           }
           pedidos++;
           const t0 = reloj.ahora();
-          const parts = partesGenerateContent([{ datos: base64, mime, nombreArchivo: audio.archivo }], { fecha: audio.fecha });
           const plazo = Math.min(cfg.timeoutMs, Math.max(1_000, op.hasta - t0));
-          const r = await intento(cfg, modelo, cuerpoPedido(parts, forma, maxTokens), plazo);
+          const r = await intento(cfg, modelo, cuerpoPedido(armarPartes(mime), forma, maxTokens, instruccion), plazo);
           if (r.tipo === "ok") {
             m.pasos.push("ok");
             return terminar({ tipo: "ok", modelo, ms: reloj.ahora() - t0, datos: r.datos, tokens: r.tokens, pedidos, mime });

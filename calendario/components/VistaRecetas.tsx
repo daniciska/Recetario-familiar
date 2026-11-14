@@ -9,13 +9,24 @@ import { quitarRecetaDelPlan } from "@/lib/comidas";
 import { nuevoId } from "@/lib/ejemplo";
 import { subirFoto } from "@/lib/datos/nube";
 import * as cliente from "@/lib/dictados/cliente";
-import { TEXTOS, conAprox, fechaDictado, otraVersionDaLoMismo, otraVersionFallo, sePuedeRevisar, textoOtraVersionFallo } from "@/lib/dictados/textos";
+import {
+  TEXTOS,
+  TEXTOS_IMPORTAR,
+  conAprox,
+  fechaDictado,
+  otraVersionDaLoMismo,
+  otraVersionFallo,
+  sePuedeRevisar,
+  textoOtraVersionFallo,
+  textosDe,
+} from "@/lib/dictados/textos";
 import type { DictadoPublico } from "@/lib/dictados/tipos";
 import { borradorVacio, borrarRevision, guardarRevision, leerRevision, limpiarReceta } from "@/lib/dictados/revision";
 import { useDictados } from "@/lib/dictados/useDictados";
 import DictarReceta from "./DictarReceta";
+import ImportarReceta from "./ImportarReceta";
 import { AvisoDictados, ModalDictados } from "./Dictados";
-import { BotonEscuchar, VerLoQueSeDijo, mensajeNube } from "./Escuchar";
+import { OriginalReceta, mensajeNube } from "./Escuchar";
 import { AreaTexto, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Selector, Vacio, cx } from "./ui";
 
 export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" | "emoji" | "nombre">; className?: string }) {
@@ -40,6 +51,7 @@ export default function VistaRecetas() {
   const [viendo, setViendo] = useState<Receta | null>(null);
   const [editando, setEditando] = useState<Editando | null>(null);
   const [dictando, setDictando] = useState(false);
+  const [importando, setImportando] = useState(false);
   const [verDictados, setVerDictados] = useState(false);
 
   const q = sinTildes(busqueda);
@@ -81,6 +93,10 @@ export default function VistaRecetas() {
             <span className="sm:hidden">{TEXTOS.botonDictarCorto}</span>
             <span className="hidden sm:inline">{TEXTOS.botonDictar}</span>
           </Boton>
+          <Boton onClick={() => proteger(() => setImportando(true))} aria-label={TEXTOS_IMPORTAR.boton} title={TEXTOS_IMPORTAR.boton}>
+            <span className="lg:hidden">{TEXTOS_IMPORTAR.botonCorto}</span>
+            <span className="hidden lg:inline">{TEXTOS_IMPORTAR.boton}</span>
+          </Boton>
           <Boton variante="primario" onClick={() => proteger(() => setEditando("nueva"))}>
             ＋ Receta
           </Boton>
@@ -109,7 +125,7 @@ export default function VistaRecetas() {
                   <div className="mt-1 text-base font-bold text-tinta-suave cel:mt-0.5 cel:text-[0.8125rem]">
                     👥 {r.porciones}
                     {r.tiempoMin ? ` · ⏱ ${r.tiempoMin} min` : ""} · {r.ingredientes.length} ingr.
-                    {r.dictado ? " · 🎙️" : ""}
+                    {r.dictado ? (r.dictado.fuente ? " · 📥" : " · 🎙️") : ""}
                   </div>
                 </div>
               </button>
@@ -141,6 +157,18 @@ export default function VistaRecetas() {
         />
       )}
       {dictando && <DictarReceta alCerrar={() => setDictando(false)} alRevisar={revisar} alCambiar={() => void dictados.refrescar()} />}
+      {importando && (
+        <ImportarReceta
+          gemini={dictados.gemini}
+          alCerrar={() => setImportando(false)}
+          alListo={() => {
+            // Desde aquí es una más de la lista: ahí se ve cómo va y se revisa cuando esté.
+            setImportando(false);
+            setVerDictados(true);
+            void dictados.refrescar();
+          }}
+        />
+      )}
       {verDictados && <ModalDictados d={dictados} alCerrar={() => setVerDictados(false)} alRevisar={revisar} />}
     </section>
   );
@@ -207,7 +235,7 @@ export function RecetaDetalle({
                   <span className="min-w-0">
                     {i.nombre}
                     {i.nota && <span className="text-tinta-suave"> — {i.nota}</span>}
-                    {i.comoLoDijo && <span className="block text-base text-tinta-suave">{TEXTOS.dijoDetalle(i.comoLoDijo)}</span>}
+                    {i.comoLoDijo && <span className="block text-base text-tinta-suave">{textosDe(receta.dictado?.fuente).dijoDetalle(i.comoLoDijo)}</span>}
                   </span>
                 </li>
               );
@@ -215,9 +243,13 @@ export function RecetaDetalle({
           </ul>
           {receta.dictado && nube && (
             <div className="mt-4 space-y-2 rounded-2xl bg-superficie-2 p-3">
-              <p className="text-lg font-bold">{TEXTOS.dictadaEl(fechaDictado(receta.dictado.fecha))}</p>
-              <BotonEscuchar dictadoId={receta.dictado.id} etiqueta={TEXTOS.escucharComo} />
-              <VerLoQueSeDijo dictadoId={receta.dictado.id} className="bg-superficie" />
+              <p className="text-lg font-bold">{textosDe(receta.dictado.fuente).dictadaEl(fechaDictado(receta.dictado.fecha))}</p>
+              <OriginalReceta
+                dictadoId={receta.dictado.id}
+                fuente={receta.dictado.fuente}
+                enlace={receta.dictado.enlace}
+                etiqueta={textosDe(receta.dictado.fuente).escucharComo}
+              />
             </div>
           )}
         </div>
@@ -342,6 +374,8 @@ function EditorReceta({
   const [guardando, setGuardando] = useState(false);
   const [confirmarOtra, setConfirmarOtra] = useState(false);
   const revisar = dictado?.revisar ?? {};
+  // Dictada o importada (de una foto o de un texto): mismas pantallas, con las palabras que tocan.
+  const T = textosDe(dictado?.fuente ?? r.dictado?.fuente);
 
   // Cada cambio del borrador queda guardado en este equipo (no el primer dibujo: eso es lo que trajo Gemini).
   const primera = useRef(true);
@@ -422,7 +456,7 @@ function EditorReceta({
       alCambiarDictados?.();
       if (res === "guardada") {
         setConfirmar(false);
-        return setError(TEXTOS.yaGuardadaOtro);
+        return setError(T.yaGuardadaOtro);
       }
       alCerrar();
     } catch (e) {
@@ -463,7 +497,7 @@ function EditorReceta({
     setError(null);
     try {
       const d = await alOtraVersion(dictado.id);
-      if (!d) setError(TEXTOS.yaNoExiste);
+      if (!d) setError(T.yaNoExiste);
       // Falló al tiro: no se pidió nada y lo corregido aquí sigue.
       else if (otraVersionFallo(d)) setError(textoOtraVersionFallo(d));
       else borrarRevision(dictado.id);
@@ -474,7 +508,7 @@ function EditorReceta({
     }
   };
 
-  const titulo = dictado ? TEXTOS.tituloRevisar : receta ? "Editar receta" : "Nueva receta";
+  const titulo = dictado ? T.tituloRevisar : receta ? "Editar receta" : "Nueva receta";
   // El error va en el pie, junto a los botones: arriba quedaba fuera de la vista en una receta larga.
   const avisoError = error && (
     <p key="error" role="alert" className="basis-full rounded-2xl bg-red-600/15 px-4 py-2 text-lg font-bold text-red-700 noche:text-red-300">
@@ -487,42 +521,42 @@ function EditorReceta({
       {confirmarOtra && (
         <div className="flex basis-full flex-wrap items-center gap-2 rounded-2xl bg-acento-suave p-3">
           <span className="text-base font-bold">
-            {daLoMismo ? (corregido ? TEXTOS.confirmarOtraIgualCorregida : TEXTOS.confirmarOtraIgual) : TEXTOS.confirmarOtraVersion}
+            {daLoMismo ? (corregido ? T.confirmarOtraIgualCorregida : T.confirmarOtraIgual) : T.confirmarOtraVersion}
           </span>
           {/* Si va a dar lo mismo, el botón destacado es «No». */}
           <Boton variante={daLoMismo ? "suave" : "primario"} disabled={ocupado} onClick={() => void pedirOtraVersion(true)}>
-            {daLoMismo ? TEXTOS.siOtraIgual : TEXTOS.siOtraVersion}
+            {daLoMismo ? T.siOtraIgual : T.siOtraVersion}
           </Boton>
           <Boton variante={daLoMismo ? "primario" : "fantasma"} onClick={() => setConfirmarOtra(false)}>
-            {TEXTOS.no}
+            {T.no}
           </Boton>
         </div>
       )}
       {confirmar ? (
         <div className="mr-auto flex flex-wrap items-center gap-2">
-          <span className="text-base font-bold">{TEXTOS.confirmarDescartar}</span>
+          <span className="text-base font-bold">{T.confirmarDescartar}</span>
           <Boton variante="peligro" disabled={ocupado} onClick={() => proteger(() => void descartar())}>
-            {TEXTOS.siDescartar}
+            {T.siDescartar}
           </Boton>
           <Boton variante="fantasma" onClick={() => setConfirmar(false)}>
-            {TEXTOS.no}
+            {T.no}
           </Boton>
         </div>
       ) : (
         <Boton variante="peligro" className="mr-auto" onClick={() => setConfirmar(true)}>
-          {TEXTOS.descartar}
+          {T.descartar}
         </Boton>
       )}
       {dictado.rescate && alOtraVersion && !confirmarOtra && (
         <Boton disabled={ocupado || guardando} onClick={() => void pedirOtraVersion()}>
-          {TEXTOS.otraVersion}
+          {T.otraVersion}
         </Boton>
       )}
       <Boton variante="fantasma" onClick={alCerrar}>
-        {TEXTOS.despues}
+        {T.despues}
       </Boton>
       <Boton variante="primario" disabled={!r.nombre.trim() || ocupado || guardando} onClick={() => void guardar()}>
-        {guardando ? TEXTOS.guardando : TEXTOS.guardarReceta}
+        {guardando ? T.guardando : T.guardarReceta}
       </Boton>
     </>
   ) : (
@@ -541,7 +575,7 @@ function EditorReceta({
                 className="inline-flex min-h-12 items-center gap-2 rounded-2xl px-2 text-base font-bold"
               >
                 <Casilla marcada={borrarAudio} />
-                {TEXTOS.borrarTambienAudio}
+                {T.borrarTambienAudio}
               </button>
             )}
             <Boton variante="peligro" onClick={borrar}>
@@ -560,7 +594,7 @@ function EditorReceta({
         Cancelar
       </Boton>
       <Boton variante="primario" disabled={!r.nombre.trim() || guardando} onClick={() => void guardar()}>
-        {guardando ? TEXTOS.guardando : "Guardar"}
+        {guardando ? T.guardando : "Guardar"}
       </Boton>
     </>
   );
@@ -570,13 +604,13 @@ function EditorReceta({
       <div className="space-y-6">
         {dictado && (
           <div className="space-y-3 rounded-2xl bg-acento-suave p-4 text-lg">
-            {inicio.seguiste && <p className="font-bold">{TEXTOS.seguisteDondeQuedaste}</p>}
+            {inicio.seguiste && <p className="font-bold">{T.seguisteDondeQuedaste}</p>}
             {otraVersionFallo(dictado) && (
               <p role="alert" className="rounded-2xl bg-superficie px-3 py-2 font-bold">
                 {textoOtraVersionFallo(dictado)}
               </p>
             )}
-            <p>{TEXTOS.recuadroRevisar}</p>
+            <p>{T.recuadroRevisar}</p>
             {!!dictado.avisos?.length && (
               <ul className="list-disc space-y-1 pl-6">
                 {dictado.avisos.map((a, n) => (
@@ -584,33 +618,30 @@ function EditorReceta({
                 ))}
               </ul>
             )}
-            <BotonEscuchar dictadoId={dictado.id} etiqueta={TEXTOS.escucharAudio} />
-            <VerLoQueSeDijo dictadoId={dictado.id} texto={dictado.transcripcion} className="bg-superficie" />
+            <OriginalReceta dictadoId={dictado.id} fuente={dictado.fuente} enlace={dictado.enlace} texto={dictado.transcripcion} />
           </div>
         )}
         {!dictado && r.dictado && nube && (
           <div className="space-y-3 rounded-2xl bg-superficie-2 p-4 text-lg">
-            <p className="font-bold">{TEXTOS.dictadaEl(fechaDictado(r.dictado.fecha))}</p>
-            <div className="flex flex-wrap items-start gap-2">
-              <BotonEscuchar dictadoId={r.dictado.id} etiqueta={TEXTOS.escucharComo} />
-              {!confirmarAudio && (
-                <Boton variante="peligro" onClick={() => setConfirmarAudio(true)}>
-                  {TEXTOS.borrarAudio}
-                </Boton>
-              )}
-            </div>
+            <p className="font-bold">{T.dictadaEl(fechaDictado(r.dictado.fecha))}</p>
             {confirmarAudio && (
               <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-red-600/10 p-3">
-                <span className="font-bold">{TEXTOS.confirmarBorrarAudio}</span>
+                <span className="font-bold">{T.confirmarBorrarAudio}</span>
                 <Boton variante="peligro" disabled={ocupado} onClick={() => void quitarAudio()}>
-                  {TEXTOS.siBorrarAudio}
+                  {T.siBorrarAudio}
                 </Boton>
                 <Boton variante="fantasma" onClick={() => setConfirmarAudio(false)}>
-                  {TEXTOS.no}
+                  {T.no}
                 </Boton>
               </div>
             )}
-            <VerLoQueSeDijo dictadoId={r.dictado.id} className="bg-superficie" />
+            <OriginalReceta dictadoId={r.dictado.id} fuente={r.dictado.fuente} enlace={r.dictado.enlace} etiqueta={T.escucharComo}>
+              {!confirmarAudio && (
+                <Boton variante="peligro" onClick={() => setConfirmarAudio(true)}>
+                  {T.borrarAudio}
+                </Boton>
+              )}
+            </OriginalReceta>
           </div>
         )}
 
@@ -685,13 +716,13 @@ function EditorReceta({
 
         {!!r.dudas?.length && (
           <div className="rounded-2xl bg-acento-suave p-4">
-            <h3 className="mb-1 text-lg font-extrabold uppercase">{TEXTOS.dudasTitulo}</h3>
-            <p className="mb-3 text-base">{TEXTOS.dudasAyuda}</p>
+            <h3 className="mb-1 text-lg font-extrabold uppercase">{T.dudasTitulo}</h3>
+            <p className="mb-3 text-base">{T.dudasAyuda}</p>
             <ul className="space-y-2">
               {r.dudas.map((q, n) => (
                 <li key={`${n}:${q}`} className="flex flex-wrap items-center gap-3 rounded-2xl bg-superficie p-3">
                   <span className="min-w-0 flex-1 text-lg">{q}</span>
-                  <Boton onClick={() => set("dudas", r.dudas!.filter((_, k) => k !== n))}>{TEXTOS.resuelta}</Boton>
+                  <Boton onClick={() => set("dudas", r.dudas!.filter((_, k) => k !== n))}>{T.resuelta}</Boton>
                 </li>
               ))}
             </ul>
@@ -779,16 +810,16 @@ function EditorReceta({
                           i.estimado ? "bg-acento text-acento-tinta" : "bg-superficie text-tinta-suave",
                         )}
                       >
-                        {TEXTOS.estimada}
+                        {T.estimada}
                       </button>
                       <Entrada
                         aria-label="Nota del ingrediente"
-                        placeholder={TEXTOS.notaIngrediente}
+                        placeholder={T.notaIngrediente}
                         className="min-w-40 flex-1"
                         value={i.nota ?? ""}
                         onChange={(e) => setIng(i.id, { nota: e.target.value || undefined })}
                       />
-                      {i.comoLoDijo && <span className="basis-full text-base text-tinta-suave md:basis-auto">{TEXTOS.dijo(i.comoLoDijo)}</span>}
+                      {i.comoLoDijo && <span className="basis-full text-base text-tinta-suave md:basis-auto">{T.dijo(i.comoLoDijo)}</span>}
                       {revisar[i.id] && <span className="basis-full text-base font-bold text-red-700 noche:text-red-300">⚠ {revisar[i.id]}</span>}
                     </div>
                   )}

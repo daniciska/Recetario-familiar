@@ -247,6 +247,20 @@ varios días, lugar, "cada N" y varios días de la semana. Falta que la familia 
   Apple como Mela, Paprika o Crouton la importan desde el enlace), archivo `.json` (schema.org/Recipe), PDF/imprimir,
   e importar con un toque si otra familia usa la app.
 
+### Hecho (sin publicar) · Importar receta desde una foto, un enlace o un texto (14 nov 2026)
+Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall importan recetas; ver
+`negocio/notas/competencia_05_alimentacion.md`): era lo que más se repetía y lo que al panel le faltaba.
+- *📖 Recetas → 📥 Importar receta*: foto o captura, enlace de una página, o texto pegado. Entra por el mismo
+  camino que un dictado (cola, reintentos, lista «🎙️ Dictadas e importadas», revisión) y la receta guarda su
+  original (ver README → Importar receta).
+- Probado sin red (`pruebas/recetas/importar.test.ts`), en un navegador con el simulador de Gemini
+  (`importar.e2e.mjs`, tablet y iPhone) y el lector de páginas contra sitios chilenos de verdad.
+- **Falta:** publicarlo y que la familia lo pruebe con la clave real (letra manuscrita, capturas de Instagram).
+- **Después** (en este orden, según el plan de comidas del 14 nov): la foto del menú del casino del colegio
+  que llena el almuerzo de la semana (reutiliza esto), mandar la lista al carro de Jumbo, «Proponme la semana»
+  con las recetas propias, modo compra en el celular y «ya lo tengo» en la vista previa de la lista. Y de
+  importar: varias fotos por receta y enlaces de YouTube (medir el costo antes).
+
 ### Fase 5 · Fotos en la pared
 - Álbum en Supabase Storage; se suben desde el iPhone (app web en la pantalla de inicio). Opcional: leer un álbum
   compartido de iCloud con "sitio web público" (no oficial, puede romperse).

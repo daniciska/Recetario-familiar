@@ -44,7 +44,19 @@ export interface BorradorReceta {
 export interface OpcionesNormalizar {
   adivinarCategoria?: (nombre: string) => CategoriaIA; // la de lib/compras.ts
   nuevoId?: (prefijo: string) => string;
+  /** De dónde salió la receta (por omisión "audio"): cambia el texto de algunos avisos. */
+  fuente?: "audio" | "foto" | "texto";
 }
+
+/** Lo que cambia en los avisos cuando la receta es importada (escrita) y no dictada. */
+const TEXTOS_FUENTE = {
+  audio: { noAparece: "No aparece en la transcripción: ¿lo dijo?", sinReceta: "No se encontró una receta en el audio." },
+  foto: { noAparece: "No aparece en lo que se leyó de la foto: revísalo", sinReceta: "No se encontró una receta en la foto." },
+  texto: { noAparece: "No aparece en el texto original: revísalo", sinReceta: "No se encontró una receta en el texto." },
+} as const;
+/** Si a esta parte de los ingredientes de una receta importada no se los encuentra en el original, es que venía en otro idioma. */
+const PARTE_TRADUCIDA = 0.6;
+export const AVISO_TRADUCIDA = "La receta venía en otro idioma y Gemini la tradujo: revisa los ingredientes.";
 
 const UNIDADES_OK = new Set<string>(UNIDADES);
 const CATEGORIAS_OK = new Set<string>(CATEGORIAS);
@@ -223,7 +235,7 @@ function ingrediente(x: unknown, op: Required<OpcionesNormalizar>, transcripcion
   const categoria: CategoriaIA =
     categoriaApp !== "Otros" ? categoriaApp : CATEGORIAS_OK.has(x.categoria as string) ? (x.categoria as CategoriaIA) : "Otros";
 
-  if (transcripcion && !apareceEn(nombre, transcripcion)) avisos.push("No aparece en la transcripción: ¿lo dijo?");
+  if (transcripcion && !apareceEn(nombre, transcripcion)) avisos.push(TEXTOS_FUENTE[op.fuente].noAparece);
 
   return {
     id: op.nuevoId("ing"),
@@ -305,6 +317,7 @@ export function normalizar(x: unknown, opciones: OpcionesNormalizar = {}): Borra
   const op: Required<OpcionesNormalizar> = {
     adivinarCategoria: opciones.adivinarCategoria ?? (() => "Otros"),
     nuevoId: opciones.nuevoId ?? idPorDefecto,
+    fuente: opciones.fuente ?? "audio",
   };
   const d: Obj = esObj(x) ? x : {};
   const avisos: string[] = [];
@@ -314,7 +327,21 @@ export function normalizar(x: unknown, opciones: OpcionesNormalizar = {}): Borra
   const transcripcion = transcripcionCruda.slice(0, LIMITES.transcripcion);
 
   const ingCrudos = Array.isArray(d.ingredientes) ? d.ingredientes : [];
-  let ingredientes = juntar(ingCrudos.map((i) => ingrediente(i, op, transcripcion)).filter((i): i is IngredienteBorrador => i !== null));
+  let ingredientes = ingCrudos.map((i) => ingrediente(i, op, transcripcion)).filter((i): i is IngredienteBorrador => i !== null);
+  // Una receta importada en otro idioma: los nombres (ya en español) no están en el original. Marcar cada
+  // ingrediente no ayuda: se quita esa marca y queda un solo aviso.
+  if (op.fuente !== "audio" && ingredientes.length >= 3) {
+    const marca = TEXTOS_FUENTE[op.fuente].noAparece;
+    const sinAparecer = ingredientes.filter((i) => i.revisar?.includes(marca)).length;
+    if (sinAparecer / ingredientes.length >= PARTE_TRADUCIDA) {
+      ingredientes = ingredientes.map((i) => {
+        const resto = (i.revisar ?? "").split(" · ").filter((a) => a && a !== marca);
+        return { ...i, revisar: resto.length ? resto.join(" · ") : undefined };
+      });
+      avisos.push(AVISO_TRADUCIDA);
+    }
+  }
+  ingredientes = juntar(ingredientes);
   if (ingredientes.length > LIMITES.ingredientes) {
     ingredientes = ingredientes.slice(0, LIMITES.ingredientes);
     avisos.push(`Se dejaron los primeros ${LIMITES.ingredientes} ingredientes.`);
@@ -362,7 +389,7 @@ export function normalizar(x: unknown, opciones: OpcionesNormalizar = {}): Borra
 
   return {
     esReceta,
-    motivo: esReceta ? undefined : opcional(d.motivo) ?? (hayContenido ? undefined : "No se encontró una receta en el audio."),
+    motivo: esReceta ? undefined : opcional(d.motivo) ?? (hayContenido ? undefined : TEXTOS_FUENTE[op.fuente].sinReceta),
     nombre,
     emoji: emoji(d.emoji, nombre),
     porciones,
@@ -386,6 +413,9 @@ export interface EnlaceDictado {
   id: string;
   fecha: string; // ISO: cuándo se subió el audio
   segundos?: number;
+  /** Receta importada: qué quedó guardado en vez del audio, y la página de donde salió. */
+  fuente?: "foto" | "texto";
+  enlace?: string;
 }
 
 const corto = (x: string | undefined, max: number) => (x && x.trim() ? x.trim().slice(0, max) : undefined);
@@ -428,7 +458,13 @@ export function aRecetaApp(b: BorradorReceta, dictado: EnlaceDictado): Receta {
     pasos: [...b.pasos],
     ...(nota ? { nota } : {}),
     ...(listaDudas.length ? { dudas: listaDudas } : {}),
-    dictado: { id: dictado.id, fecha: dictado.fecha, ...(segundos ? { segundos } : {}) },
+    dictado: {
+      id: dictado.id,
+      fecha: dictado.fecha,
+      ...(segundos ? { segundos } : {}),
+      ...(dictado.fuente ? { fuente: dictado.fuente } : {}),
+      ...(dictado.fuente && dictado.enlace ? { enlace: dictado.enlace } : {}),
+    },
   };
 }
 
@@ -438,10 +474,12 @@ export function aRecetaApp(b: BorradorReceta, dictado: EnlaceDictado): Receta {
  */
 export const AVISO_RESCATE =
   "Gemini no alcanzó a ordenar la receta: abajo está lo que se dijo. Toca «Pedir otra versión» o complétala a mano.";
-export function borradorRescate(transcripcion: string): BorradorReceta {
+export const AVISO_RESCATE_IMPORTADA =
+  "Gemini no alcanzó a ordenar la receta: abajo está lo que se leyó. Toca «Pedir otra versión» o complétala a mano.";
+export function borradorRescate(transcripcion: string, importada = false): BorradorReceta {
   return {
     esReceta: true,
-    nombre: "Receta dictada",
+    nombre: importada ? "Receta importada" : "Receta dictada",
     emoji: "🍲",
     porciones: 4,
     porcionesEstimadas: true,
@@ -451,6 +489,6 @@ export function borradorRescate(transcripcion: string): BorradorReceta {
     secretos: [],
     dudas: [],
     transcripcion: transcripcion.normalize("NFC").replace(CONTROL, "").trim().slice(0, LIMITES.transcripcion),
-    avisos: [AVISO_RESCATE],
+    avisos: [importada ? AVISO_RESCATE_IMPORTADA : AVISO_RESCATE],
   };
 }

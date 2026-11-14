@@ -23,6 +23,12 @@
 // "toma" el dictado con un turno y un plazo (cerca): sólo el dueño del turno escribe el resultado, así que dos
 // disparos a la vez hacen un solo pedido, y un dictado descartado mientras Gemini escucha no revive.
 //
+// «📥 Importar receta» (`?fuente=foto|texto|enlace` en la subida): una receta que ya está escrita entra por
+// este mismo camino. En vez del audio se guarda la foto o el texto (de un enlace, el texto que se leyó de la
+// página, con servidor/importar.ts: la página se lee una sola vez, al subir, y si no se puede se dice al tiro),
+// y la corrida le pide la receta a Gemini con la instrucción de importar. Lo demás (cola, reintentos,
+// revisión, guardado) es igual; `fuente` y `enlace` viajan en el dictado y en la receta.
+//
 // Errores: los problemas de Gemini nunca salen como 401 (desconectaría el equipo) ni 5xx (la app lo toma
 // como "sin conexión"): quedan en `dictado.error`. "No existe" es 410 (en netlify dev un 404 cae a index.html).
 
@@ -33,6 +39,7 @@ import {
   ID_DICTADO,
   MAX_AUDIO,
   MAX_AUDIO_SIN_DURACION,
+  MAX_ENLACE,
   MAX_PENDIENTES,
   MAX_SEGUNDOS,
   RECETA_NO_GUARDADA,
@@ -42,11 +49,13 @@ import {
   type ListaDictados,
   type MotivoRechazo,
   type RespuestaDescartar,
+  type Fuente,
   type RespuestaProbar,
   type TextoDictado,
 } from "../lib/dictados/tipos";
 import { almacen, autenticar, conCandado, error, idAzar, json, leerColeccion, leerJSON, type Sesion } from "./comun";
 import { configGemini, detectarAudio, duracionAudio, estadoGemini, pedirReceta, probarClave, relojReal, sanear, type Reloj } from "./gemini";
+import { crearTraerPagina, detectarFoto, leerTextoSubido, validarEnlace, type TraerPagina } from "./importar";
 import { aRecetaApp, borradorRescate, normalizar, type BorradorReceta } from "./receta-ia/normalizar-receta";
 
 export { ID_DICTADO, MAX_AUDIO, MAX_AUDIO_SIN_DURACION, MAX_PENDIENTES, MAX_SEGUNDOS };
@@ -101,6 +110,8 @@ export interface DepsDictados {
   env: Record<string, string | undefined>;
   /** Dispara la función en segundo plano (POST {base}/api/dictados-proceso con el mismo token). true si respondió 202. */
   disparar: (base: string, auth: string, id: string) => Promise<boolean>;
+  /** Lee la página de un enlace (importar receta). Por omisión, la de servidor/importar.ts con la red de verdad. */
+  traerPagina?: TraerPagina;
   log?: (linea: string) => void;
 }
 
@@ -174,6 +185,8 @@ export function vista(d: Dictado, ahora: number, completo: boolean): DictadoPubl
     segundos: d.segundos,
     archivo: d.archivo,
     origen: d.origen,
+    fuente: d.fuente,
+    enlace: d.enlace,
     intentos: d.intentos,
     modelo: d.modelo,
     ms: d.ms,
@@ -201,6 +214,8 @@ const noExiste = () => json({ error: "Esta receta dictada ya no existe.", existe
 /** 409 de la subida, con `motivo` para que el equipo sepa qué hacer con su copia (ver MotivoRechazo). */
 const rechazo = (mensaje: string, motivo: MotivoRechazo) => json({ error: mensaje, motivo }, 409);
 const OTRO_AUDIO = "Ese identificador ya se usó para otro audio.";
+const OTRA_IMPORTACION = "Ese identificador ya se usó para otra receta.";
+const MENSAJE_FOTO_GRANDE = "La foto es muy grande: el máximo son 4 MB. Sácale una captura de pantalla o recórtala.";
 const MENSAJE_GRANDE = "El audio es muy grande: el máximo son 4 MB (unos 15 minutos grabando aquí). Graba uno más corto o divídelo en dos.";
 const MENSAJE_LARGO = "El audio dura más de 15 minutos. Graba uno más corto o divídelo en dos.";
 const MENSAJE_SIN_DURACION =
@@ -224,10 +239,12 @@ function fechaLarga(isoFecha: string): string | undefined {
 
 /**
  * PUT    /api/dictados/:id?segundos=&archivo=&origen=   cuerpo = bytes del audio      → 201 {dictado} (200 si ya estaba; 409 {error, motivo})
+ * PUT    /api/dictados/:id?fuente=foto|texto|enlace     importar: cuerpo = la foto, el texto (UTF-8) o la dirección de la página
+ *                                                       → lo mismo; 422 {error} si la página del enlace no se pudo leer
  * POST   /api/dictados/:id/procesar {otraVez?}          "Intentar de nuevo" / "Pedir otra versión" → 202 {dictado}
  * GET    /api/dictados                                  → {dictados, gemini}
  * GET    /api/dictados/:id                              → {dictado} completo
- * GET    /api/dictados/:id/audio                        → los bytes (content-type para reproducir)
+ * GET    /api/dictados/:id/audio                        → los bytes (content-type para reproducir; de una importada, la foto o el texto)
  * GET    /api/dictados/:id/texto                        → {transcripcion, modelo, fecha, segundos}
  * POST   /api/dictados/:id/guardado {recetaId}          ya se guardó la receta: queda el texto y el audio
  *                                                       (409 {codigo: RECETA_NO_GUARDADA} si la colección «recetas» no la tiene aún)
@@ -305,6 +322,9 @@ async function listar(f: string, ahora: number, deps: DepsDictados) {
 async function subir(req: Request, s: Sesion, id: string, ahora: number, deps: DepsDictados, disparar: (id: string) => Promise<boolean>) {
   const f = s.familiaId;
   const q = new URL(req.url).searchParams;
+  const fuente = q.get("fuente");
+  if (fuente === "foto" || fuente === "texto" || fuente === "enlace") return importar(req, s, id, fuente, ahora, deps, disparar);
+  if (fuente) return error("Pedido inválido", 400);
   const seg = Number(q.get("segundos"));
   const segundosEquipo = Number.isFinite(seg) && seg > 0 ? Math.round(seg) : undefined;
   if (Number(req.headers.get("content-length")) > MAX_AUDIO) return error(MENSAJE_GRANDE, 413);
@@ -369,6 +389,105 @@ async function subir(req: Request, s: Sesion, id: string, ahora: number, deps: D
   return json({ dictado: vista(nuevo, ahora, false) }, 201);
 }
 
+/**
+ * La subida de «📥 Importar receta». Igual que la de un audio (idempotente por id, primero los bytes y después
+ * el registro, cupo de MAX_PENDIENTES), pero lo que se guarda es la foto o el texto. De un enlace se guarda
+ * el texto que se leyó de la página; un reintento con la misma dirección no la vuelve a leer.
+ */
+async function importar(
+  req: Request,
+  s: Sesion,
+  id: string,
+  fuente: "foto" | "texto" | "enlace",
+  ahora: number,
+  deps: DepsDictados,
+  disparar: (id: string) => Promise<boolean>,
+) {
+  const f = s.familiaId;
+  if (Number(req.headers.get("content-length")) > MAX_AUDIO) return error(fuente === "foto" ? MENSAJE_FOTO_GRANDE : "El texto es muy largo.", 413);
+  const subido = new Uint8Array(await req.arrayBuffer());
+  if (!subido.byteLength) return error(fuente === "foto" ? "Llegó una foto vacía" : "Llegó un texto vacío", 400);
+  if (subido.byteLength > MAX_AUDIO) return error(fuente === "foto" ? MENSAJE_FOTO_GRANDE : "El texto es muy largo.", 413);
+
+  let enlace: string | undefined;
+  if (fuente === "enlace") {
+    if (subido.byteLength > MAX_ENLACE * 4) return error("Esa dirección es demasiado larga.", 400);
+    const v = validarEnlace(new TextDecoder().decode(subido));
+    if (!v.ok) return error(v.mensaje, 400);
+    enlace = v.url;
+  }
+  const yaGuardada = () => rechazo("Esta receta ya se guardó en Recetas.", "ya_guardada");
+  const lleno = () => rechazo(`Hay ${MAX_PENDIENTES} recetas sin revisar. Revisa o descarta algunas en Recetas → 🎙️ Dictadas e importadas.`, "lleno");
+  const hayCupo = async () => (await almacen().list({ prefix: prefijoDictados(f) })).blobs.length < MAX_PENDIENTES;
+
+  // Un enlace se reconoce por su dirección (lo guardado es el texto de la página, que puede cambiar entre un
+  // intento y otro); la foto y el texto, por sus bytes.
+  const previo = await leerDictado(f, id);
+  if (previo && enlace) return previo.d.enlace === enlace ? json({ dictado: vista(previo.d, ahora, false) }) : rechazo(OTRA_IMPORTACION, "otro_audio");
+  if (!previo && enlace) {
+    // Antes de leer la página: lo que haría rechazar la subida igual.
+    if (await almacenAudios().getMetadata(claveTexto(f, id))) return yaGuardada();
+    if (!(await hayCupo())) return lleno();
+  }
+
+  let bytes = subido;
+  let mime: string;
+  if (fuente === "foto") {
+    const tipo = detectarFoto(subido.subarray(0, 64));
+    if (!tipo.ok) return error(tipo.mensaje, 415);
+    mime = tipo.mime;
+  } else {
+    let texto: string;
+    if (enlace) {
+      const pagina = await (deps.traerPagina ?? crearTraerPagina())(enlace);
+      if (!pagina.ok) return error(pagina.mensaje, 422);
+      texto = pagina.texto;
+    } else {
+      const leido = leerTextoSubido(subido);
+      if (!leido.ok) return error(leido.mensaje, leido.status);
+      texto = leido.texto;
+    }
+    bytes = new TextEncoder().encode(texto);
+    mime = "text/plain";
+  }
+  const huella = sha256(bytes);
+  const mismo = (d: Dictado) => (enlace ? d.enlace === enlace : !d.enlace && d.sha256 === huella && d.bytes === bytes.byteLength);
+  if (previo) return mismo(previo.d) ? json({ dictado: vista(previo.d, ahora, false) }) : rechazo(OTRA_IMPORTACION, "otro_audio");
+  if (!enlace) {
+    if (await almacenAudios().getMetadata(claveTexto(f, id))) return yaGuardada();
+    if (!(await hayCupo())) return lleno();
+  }
+
+  const cuando = iso(ahora);
+  const guardar: Fuente = fuente === "foto" ? "foto" : "texto";
+  const mimeVer = guardar === "texto" ? "text/plain; charset=utf-8" : mime;
+  await almacenAudios().set(claveAudio(f, id), bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, {
+    metadata: { mime, mimeReproducir: mimeVer, sha256: huella, segundos: 0, equipo: s.equipoId, subido: cuando },
+  });
+  const cfg = configGemini(deps.env);
+  const nuevo: Dictado = {
+    id,
+    familiaId: f,
+    estado: cfg.ok ? "subido" : "error",
+    creado: cuando,
+    actualizado: cuando,
+    equipoId: s.equipoId,
+    mime,
+    mimeReproducir: mimeVer,
+    bytes: bytes.byteLength,
+    sha256: huella,
+    origen: "archivo",
+    fuente: guardar,
+    ...(enlace ? { enlace } : {}),
+    intentos: 0,
+    ...(cfg.ok ? {} : { error: { codigo: cfg.motivo, reintentable: true } }),
+  };
+  const r = await cambiarDictado(f, id, (d) => (d ? null : nuevo));
+  if (!r.escrito) return r.d && mismo(r.d) ? json({ dictado: vista(r.d, ahora, false) }) : rechazo(OTRA_IMPORTACION, "otro_audio");
+  if (nuevo.estado === "subido") await disparar(id);
+  return json({ dictado: vista(nuevo, ahora, false) }, 201);
+}
+
 async function procesar(req: Request, f: string, id: string, ahora: number, deps: DepsDictados, disparar: (id: string) => Promise<boolean>) {
   const otraVez = (await leerJSON(req))?.otraVez === true;
   const leido = await leerDictado(f, id);
@@ -406,7 +525,10 @@ async function audio(f: string, id: string) {
   return new Response(a.data, {
     status: 200,
     headers: {
-      "content-type": /^audio\/[a-z0-9.+-]+$/.test(tipo) ? tipo : "application/octet-stream",
+      "content-type": /^(audio\/[a-z0-9.+-]+|image\/(jpeg|png|webp)|text\/plain; charset=utf-8)$/.test(tipo) ? tipo : "application/octet-stream",
+      // Lo que subió la familia se entrega tal cual: que el navegador nunca lo trate como una página.
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
       "content-length": String(a.data.byteLength),
       "cache-control": "private, max-age=86400",
     },
@@ -549,10 +671,12 @@ async function pedirYOrdenar(d: Dictado, deps: DepsDictados, log: (l: string) =>
   }
   const r = await pedirReceta(
     cfg,
-    { datos, mime: d.mime, mimeAlterno: d.mimeAlterno, archivo: d.archivo, fecha: fechaLarga(d.creado) },
+    { datos, mime: d.mime, mimeAlterno: d.mimeAlterno, archivo: d.archivo, fecha: fechaLarga(d.creado), fuente: d.fuente, enlace: d.enlace },
     { hasta: deps.reloj.ahora() + PRESUPUESTO_MS, corrida: d.intentos, reloj: deps.reloj, log: (l) => log(`dictado ${d.id}: ${l}`) },
   );
-  const enlace = { id: d.id, fecha: d.creado, segundos: d.segundos };
+  const enlace = { id: d.id, fecha: d.creado, segundos: d.segundos, fuente: d.fuente, enlace: d.enlace };
+  // De un texto importado, «lo que se leyó» es el texto mismo (a Gemini no se le pide que lo repita).
+  const textoOriginal = d.fuente === "texto" ? new TextDecoder().decode(datos) : undefined;
   const listo = (b: BorradorReceta, modelo: string, ms?: number, rescate?: true): Cambios => {
     const revisar = Object.fromEntries(b.ingredientes.filter((i) => i.revisar).map((i) => [i.id, i.revisar as string]));
     return {
@@ -569,8 +693,11 @@ async function pedirYOrdenar(d: Dictado, deps: DepsDictados, log: (l: string) =>
       error: undefined,
     };
   };
-  if (r.tipo === "ok") return listo(normalizar(r.datos, { adivinarCategoria, nuevoId: (p) => `${p}_${idAzar(10)}` }), r.modelo, r.ms);
-  if (r.tipo === "rescate") return listo(borradorRescate(r.transcripcion), r.modelo, undefined, true);
+  if (r.tipo === "ok") {
+    const crudo = textoOriginal != null ? { ...r.datos, transcripcion: textoOriginal } : r.datos;
+    return listo(normalizar(crudo, { adivinarCategoria, nuevoId: (p) => `${p}_${idAzar(10)}`, fuente: d.fuente ?? "audio" }), r.modelo, r.ms);
+  }
+  if (r.tipo === "rescate") return listo(borradorRescate(textoOriginal ?? r.transcripcion, !!d.fuente), r.modelo, undefined, true);
   return { estado: "error", error: { codigo: r.codigo, reintentable: r.reintentable, ...(r.proximo ? { proximo: r.proximo } : {}) } };
 }
 
