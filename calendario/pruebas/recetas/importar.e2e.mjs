@@ -222,7 +222,13 @@ await caso("texto", async () => {
   const rev = p.getByRole("dialog", { name: "Revisar receta importada" });
   ok("la revisión se llama «Revisar receta importada»", await ver(rev));
   ok("…dice que Gemini leyó el texto (no «la escuchó»)", (await ver(rev.getByText(/Gemini leyó el texto y lo pasó en limpio/))) && (await rev.getByText(/la escuchó/).count()) === 0);
-  ok("…y «Decía: «1 taza»» en el ingrediente", await ver(rev.getByText("Decía: «1 taza»")));
+  // «Decía:» es una etiqueta con un campo que se puede corregir (VistaRecetas.tsx): se mira el valor del campo.
+  const decia = rev.locator("label", { hasText: "Decía:" }).locator("input");
+  ok(
+    "…y «Decía: «1 taza»» en el ingrediente",
+    (await ver(decia.first())) && (await decia.evaluateAll((xs) => xs.map((x) => x.value))).includes("1 taza"),
+    await decia.evaluateAll((xs) => xs.map((x) => x.value)).catch(() => []),
+  );
   await rev.getByText("📄 Ver el texto original").click();
   ok("«Ver el texto original» muestra lo que se pegó", await ver(rev.getByText(/Queque de plátano de la tía Meche/)));
   await captura(p, "tablet-4-revisar");
@@ -331,7 +337,13 @@ await caso("dictada", async () => {
   const rev = p.getByRole("dialog", { name: "Revisar receta dictada" });
   ok("la revisión sigue llamándose «Revisar receta dictada»", await ver(rev));
   ok("…con «▶️ Escuchar el audio» y «📝 Ver lo que se dijo»", (await ver(rev.getByRole("button", { name: "▶️ Escuchar el audio" }))) && (await ver(rev.getByText("📝 Ver lo que se dijo"))));
-  ok("…y «Dijo: «…»» en los ingredientes (no «Decía»)", (await ver(rev.getByText(/^Dijo: «/))) && (await rev.getByText(/^Decía: «/).count()) === 0);
+  // «Dijo:» es una etiqueta con un campo que se puede corregir: se mira que haya alguno con algo escrito.
+  const dijo = rev.locator("label", { hasText: "Dijo:" }).locator("input");
+  ok(
+    "…y «Dijo: «…»» en los ingredientes (no «Decía»)",
+    (await ver(dijo.first())) && (await dijo.evaluateAll((xs) => xs.some((x) => x.value.trim()))) && (await rev.locator("label", { hasText: "Decía:" }).count()) === 0,
+    await dijo.evaluateAll((xs) => xs.map((x) => x.value)).catch(() => []),
+  );
   await rev.getByRole("button", { name: "▶️ Escuchar el audio" }).click();
   ok("el audio se toca en un reproductor (no como imagen)", (await ver(rev.locator("audio"))) && (await rev.locator("img[alt='▶️ Escuchar el audio']").count()) === 0);
   await rev.getByRole("button", { name: "Guardar receta" }).click();

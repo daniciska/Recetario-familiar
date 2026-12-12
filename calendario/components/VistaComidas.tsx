@@ -952,7 +952,8 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
                           <span className="num font-bold text-acento">{conAprox(textoCantidad(l.cantidad, l.unidad), l.estimado && l.cantidad != null)}</span>
                         )}
                       </div>
-                      <div className="truncate text-sm text-tinta-suave">
+                      {/* En el teléfono, en dos líneas: la marca «(sin cantidad)» va al final y no se puede cortar. */}
+                      <div className="truncate text-sm text-tinta-suave cel:line-clamp-2 cel:whitespace-normal">
                         {l.deLaLlave && "🚰 márcala sólo si la compras · "}
                         {aMano.has(l.clave) && `${aMano.get(l.clave)} · `}
                         {l.descontado && !todoComprado && `ya compraste ${l.descontado} · `}

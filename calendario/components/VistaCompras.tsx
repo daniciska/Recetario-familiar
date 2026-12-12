@@ -310,7 +310,8 @@ function Fila({
             )}
           </div>
           {item.origen === "menu" && item.detalle && (
-            <div className="truncate text-sm font-bold text-tinta-suave cel:font-semibold">
+            // En el teléfono, en dos líneas: la marca «(sin cantidad)» de una receta va al final y no se puede cortar.
+            <div className="truncate text-sm font-bold text-tinta-suave cel:line-clamp-2 cel:whitespace-normal cel:font-semibold">
               🍽️ {conSemana && item.semana ? `${semanaCorta(item.semana)} · ` : ""}
               {item.detalle}
             </div>

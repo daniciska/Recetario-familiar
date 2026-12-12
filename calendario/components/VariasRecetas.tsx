@@ -432,6 +432,9 @@ function TarjetaVarias({
   alError: (id: string, hay: boolean) => void;
 }) {
   const guarda = seGuarda(t);
+  // Sin nombre (vacío o sólo un emoji) no se guarda: la casilla se ve sin marcar (cuadra con «Guardar N») y el
+  // aviso viejo de la nube no se muestra (su «Reintentar» no la puede completar sin nombre).
+  const conNombre = !!nombreParaPedir(t.nombre);
   const setFila = (id: string, cambios: Partial<FilaVarias>) =>
     alCambiar((x) => ({ ...x, ingredientes: x.ingredientes.map((f) => (f.id === id ? { ...f, ...cambios } : f)) }));
   const quitarFila = (id: string) => {
@@ -464,13 +467,16 @@ function TarjetaVarias({
           <button
             type="button"
             role="checkbox"
-            aria-checked={t.incluir}
+            aria-checked={t.incluir && conNombre}
             aria-label={`${T.incluir}: ${t.nombre}`}
-            // Marcar una que la app creyó que no era un plato: queda para escribir sus ingredientes a mano.
-            onClick={() => alCambiar((x) => ({ ...x, incluir: !x.incluir, ...(!x.incluir && x.aviso === MOTIVO_NO_PLATO ? { aviso: MOTIVO_NO_CONOCIDO } : {}) }))}
+            // Marcar una que la app creyó que no era un plato: queda para escribir sus ingredientes a mano. Sin
+            // nombre, la casilla abre el nombre para escribirlo.
+            onClick={() =>
+              conNombre ? alCambiar((x) => ({ ...x, incluir: !x.incluir, ...(!x.incluir && x.aviso === MOTIVO_NO_PLATO ? { aviso: MOTIVO_NO_CONOCIDO } : {}) })) : !editando && alEditar()
+            }
             className="-m-1 inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-xl cel:min-h-11 cel:min-w-11"
           >
-            <Casilla marcada={t.incluir} />
+            <Casilla marcada={t.incluir && conNombre} />
           </button>
         )}
         <span className="text-3xl cel:text-2xl" aria-hidden>
@@ -566,7 +572,7 @@ function TarjetaVarias({
               {T.buscando}
             </p>
           )}
-          {t.aviso && t.aviso !== MOTIVO_SIN_NOMBRE && t.estado !== "completando" && (
+          {conNombre && t.aviso && t.aviso !== MOTIVO_SIN_NOMBRE && t.estado !== "completando" && (
             <div className={cx("flex flex-wrap items-center gap-2 rounded-xl px-3 py-2", t.estado === "fallo" ? "bg-red-600/10" : "bg-superficie")}>
               <span className={cx("min-w-0 flex-1 text-base cel:text-sm", t.estado === "fallo" && "font-bold text-red-700 noche:text-red-300")}>{t.aviso}</span>
               {t.estado === "fallo" && conNube && t.aviso !== MOTIVO_NO_CONOCIDO && (
