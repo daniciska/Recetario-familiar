@@ -248,6 +248,7 @@ await caso("pegar y revisar", async () => {
   ok("…la línea que no se entendió se mandó a leer", pedidas.some((x) => x.nombre === "Ensalada chilena" && x.pedido.includes("leer") && x.lineas?.length === 1));
   ok("…y nunca se le pidió «Cazuela» ni «Charquicán»", !pedidas.some((x) => /Cazuela|Charquic/.test(x.nombre)));
   ok("«Cosa rica de la Meche»: avisa que no la reconoció", await ver(tarjeta(p, "Cosa rica de la Meche").getByText("La app no reconoció este plato: escribe sus ingredientes a mano.")));
+  ok("…sin ofrecer «Reintentar» (daría lo mismo), ni «✨ Completar» arriba", (await tarjeta(p, "Cosa rica de la Meche").getByRole("button", { name: "↻ Reintentar" }).count()) === 0 && (await d.getByRole("button", { name: /✨ Completar/ }).count()) === 0);
   const charq = tarjeta(p, "Charquicán");
   ok("«Charquicán» ya existe: «No agregar» viene elegido", (await ver(charq.getByText("Ya tienes una receta «Charquicán».") )) && (await charq.getByRole("radio", { name: "No agregar" }).getAttribute("aria-checked")) === "true");
   await captura(p, "pared-3-revisar", { fullPage: true });
@@ -278,7 +279,13 @@ await caso("pegar y revisar", async () => {
   const proponer = d.getByRole("button", { name: /✨ Proponer cantidades/ });
   ok("ofrece «✨ Proponer cantidades (10 ingredientes)»", (await proponer.innerText()).includes("10 ingredientes"), await proponer.innerText());
   await proponer.click();
-  ok("las propone (Cazuela: «≈ 1» pollo)", await ver(tarjeta(p, "Cazuela").locator("li").filter({ hasText: "Pollo" }).getByText(/≈/), 15_000), await tarjeta(p, "Cazuela").innerText());
+  const cz = tarjeta(p, "Cazuela");
+  ok("las propone (Cazuela: «≈ 1» pollo)", await ver(cz.locator("li").filter({ hasText: "Pollo" }).getByText(/≈/), 15_000), await cz.innerText());
+  ok("…marcadas «sugerido» (los ingredientes son los escritos)", (await cz.getByText("sugerido", { exact: true }).count()) === 5 && (await cz.locator("li").count()) === 5);
+  await cz.getByRole("button", { name: "Quitar la cantidad: Arroz" }).click();
+  ok("«Quitar la cantidad» deja el arroz como estaba escrito (sin cantidad)", /^—/.test((await cz.locator("li").filter({ hasText: "Arroz" }).innerText()).trim()) && (await cz.locator("li").count()) === 5, await cz.locator("li").filter({ hasText: "Arroz" }).innerText());
+  await cz.getByRole("button", { name: "✓ Aceptar lo sugerido" }).click();
+  ok("«✓ Aceptar lo sugerido» deja las cantidades con «≈»", (await cz.getByText("sugerido", { exact: true }).count()) === 0 && (await ver(cz.locator("li").filter({ hasText: "Pollo" }).getByText(/≈/))));
   const ultimo = sim.generar().at(-1)?.varias ?? [];
   ok("…pidiendo sólo cantidades, con los nombres tal cual", ultimo.length === 3 && ultimo.every((x) => x.pedido.join() === "cantidades" && x.sin_cantidad?.length), ultimo);
   await captura(p, "pared-5-cantidades", { fullPage: true });
@@ -307,6 +314,9 @@ await caso("guardar y deshacer", async () => {
   ok("«Ensalada chilena» guardó «Aceite» y «Sal» al gusto, como estaba escrito", ens?.ingredientes.some((i) => i.nombre === "Aceite" && i.unidad === "al gusto") && ens.ingredientes.some((i) => i.nombre === "Sal"), ens?.ingredientes);
   ok("…y la línea que se leyó con la app queda (no se pierde)", ens?.ingredientes.length === 5, ens?.ingredientes.map((i) => i.nombre));
   ok("«Charquicán» (saltado) sigue siendo una sola", nube?.datos?.filter((r) => r.nombre === "Charquicán").length === 1);
+  const cazN = nube?.datos?.find((r) => r.nombre === "Cazuela");
+  const ingN = (n) => cazN?.ingredientes.find((i) => i.nombre === n);
+  ok("«Cazuela»: la cantidad aceptada con «≈», la quitada sin cantidad", ingN("Pollo")?.cantidad === 1 && ingN("Pollo")?.estimado === true && ingN("Arroz")?.cantidad === null && !ingN("Arroz")?.estimado, cazN?.ingredientes);
   await p.getByRole("button", { name: "Deshacer" }).click();
   ok("«Deshacer» las quita y lo dice", await ver(p.getByRole("status").filter({ hasText: "Listo: se quitaron 8 recetas." })));
   ok("ya no están en el recetario", (await p.getByRole("button", { name: /Porotos granados/ }).count()) === 0);

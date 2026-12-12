@@ -18,14 +18,18 @@ import { leerCantidad, textoParaEditar } from "@/lib/cantidades";
 import { conAprox } from "@/lib/dictados/textos";
 import { nuevoId } from "@/lib/ejemplo";
 import {
+  MOTIVO_NO_CONOCIDO,
   MOTIVO_SIN_RESPUESTA,
+  aceptarFila,
   aplicarGuardado,
   aplicarSugerencias,
   leerVarias,
   marcarFallo,
   necesitaGemini,
   pedidoDe,
+  porAceptar,
   porcionesDe,
+  quitarCantidadSugerida,
   porcionesFamilia,
   recetasAGuardar,
   sinCantidad,
@@ -395,8 +399,9 @@ function TarjetaVarias({
     alError(id, false);
     alCambiar((x) => ({ ...x, ingredientes: x.ingredientes.filter((f) => f.id !== id) }));
   };
-  const aceptar = (id: string) => setFila(id, { sugerido: undefined });
-  const haySugeridos = t.ingredientes.some((f) => f.sugerido);
+  const cambiarFila = (id: string, fn: (f: FilaVarias) => FilaVarias) =>
+    alCambiar((x) => ({ ...x, ingredientes: x.ingredientes.map((f) => (f.id === id ? fn(f) : f)) }));
+  const haySugeridos = t.ingredientes.some(porAceptar);
   const opciones: [SiExiste, string][] = [
     ["saltar", T.saltar],
     ["nueva", T.nueva],
@@ -483,7 +488,7 @@ function TarjetaVarias({
           {t.aviso && t.estado !== "completando" && (
             <div className={cx("flex flex-wrap items-center gap-2 rounded-xl px-3 py-2", t.estado === "fallo" ? "bg-red-600/10" : "bg-superficie")}>
               <span className={cx("min-w-0 flex-1 text-base cel:text-sm", t.estado === "fallo" && "font-bold text-red-700 noche:text-red-300")}>{t.aviso}</span>
-              {t.estado === "fallo" && conNube && (
+              {t.estado === "fallo" && conNube && t.aviso !== MOTIVO_NO_CONOCIDO && (
                 <Boton onClick={alReintentar} disabled={ocupado}>
                   {T.reintentar}
                 </Boton>
@@ -517,7 +522,14 @@ function TarjetaVarias({
           {editando ? (
             <div className="space-y-2">
               {t.ingredientes.map((f) => (
-                <FilaEditable key={f.id} f={f} alCambiar={(c) => setFila(f.id, c)} alQuitar={() => quitarFila(f.id)} alError={(hay) => alError(f.id, hay)} />
+                <FilaEditable
+                  key={f.id}
+                  f={f}
+                  alCambiar={(c) => setFila(f.id, c)}
+                  alAceptar={() => cambiarFila(f.id, aceptarFila)}
+                  alQuitar={() => quitarFila(f.id)}
+                  alError={(hay) => alError(f.id, hay)}
+                />
               ))}
               <Boton
                 onClick={() =>
@@ -531,7 +543,12 @@ function TarjetaVarias({
             t.ingredientes.length > 0 && (
               <ul className="space-y-1">
                 {t.ingredientes.map((f) => (
-                  <FilaLeida key={f.id} f={f} alAceptar={() => aceptar(f.id)} alQuitar={() => quitarFila(f.id)} />
+                  <FilaLeida
+                    key={f.id}
+                    f={f}
+                    alAceptar={() => cambiarFila(f.id, aceptarFila)}
+                    alQuitar={() => (f.sugerido ? quitarFila(f.id) : cambiarFila(f.id, quitarCantidadSugerida))}
+                  />
                 ))}
               </ul>
             )
@@ -543,7 +560,7 @@ function TarjetaVarias({
             </div>
           )}
           {haySugeridos && !editando && t.estado !== "completando" && (
-            <Boton onClick={() => alCambiar((x) => ({ ...x, ingredientes: x.ingredientes.map((f) => (f.sugerido ? { ...f, sugerido: undefined } : f)) }))}>
+            <Boton onClick={() => alCambiar((x) => ({ ...x, ingredientes: x.ingredientes.map((f) => (porAceptar(f) ? aceptarFila(f) : f)) }))}>
               {T.aceptarTodo}
             </Boton>
           )}
@@ -554,31 +571,42 @@ function TarjetaVarias({
   );
 }
 
-/** Un ingrediente para mirar: cantidad, nombre y categoría; lo sugerido, en gris, para aceptar o quitar. */
+/**
+ * Un ingrediente para mirar: cantidad, categoría y nombre. Lo que propuso la app se ve con borde punteado y
+ * «sugerido», para aceptarlo (✓) o quitarlo (✕): el ingrediente entero si lo propuso la app, o sólo la cantidad
+ * si el ingrediente estaba escrito sin cantidad. En el teléfono, «sugerido ✓ ✕» pasa a la línea de abajo.
+ */
 function FilaLeida({ f, alAceptar, alQuitar }: { f: FilaVarias; alAceptar: () => void; alQuitar: () => void }) {
   const cant = f.unidad !== "al gusto" && f.cantidad == null ? "" : conAprox(textoCantidad(f.cantidad, f.unidad), (f.estimado || f.cantidadSugerida) && f.cantidad != null);
+  const soloCantidad = !f.sugerido && !!f.cantidadSugerida;
   return (
-    <li className={cx("flex min-h-11 items-center gap-2 rounded-xl px-2", f.sugerido ? "border-2 border-dashed border-borde text-tinta-suave" : "bg-superficie")}>
-      <span className="num w-24 shrink-0 font-extrabold cel:w-[4.75rem] cel:text-[0.9375rem]">{cant || <span className="font-normal text-tinta-suave">—</span>}</span>
+    <li
+      className={cx(
+        "flex min-h-11 flex-wrap items-center gap-x-2 rounded-xl px-2",
+        f.sugerido ? "border-2 border-dashed border-borde text-tinta-suave" : "bg-superficie",
+        porAceptar(f) && "py-0.5",
+      )}
+    >
+      <span className={cx("num w-24 shrink-0 font-extrabold cel:w-[4.75rem] cel:text-[0.9375rem]", soloCantidad && "rounded-lg border-2 border-dashed border-borde px-1 text-tinta-suave")}>
+        {cant || <span className="font-normal text-tinta-suave">—</span>}
+      </span>
       <span className="shrink-0" title={f.categoria} aria-label={f.categoria}>
         {emojiCategoria(f.categoria)}
       </span>
-      <span className="min-w-0 flex-1 break-words">
+      <span className="min-w-0 flex-1 basis-32 break-words py-1">
         {f.nombre}
         {f.nota && <span className="text-tinta-suave"> — {f.nota}</span>}
       </span>
-      {f.sugerido && (
-        <>
-          <span className="shrink-0 rounded-full bg-superficie-2 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-tinta-suave cel:text-[0.8125rem]">
-            {T.sugerido}
-          </span>
-          <BotonIcono etiqueta={`${T.aceptar}: ${f.nombre}`} onClick={alAceptar} className="cel:size-11">
+      {porAceptar(f) && (
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <span className="rounded-full bg-superficie-2 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-tinta-suave cel:text-[0.8125rem]">{T.sugerido}</span>
+          <BotonIcono etiqueta={`${soloCantidad ? T.aceptarCantidad : T.aceptar}: ${f.nombre}`} onClick={alAceptar} className="cel:size-11">
             ✓
           </BotonIcono>
-          <BotonIcono etiqueta={`${T.quitar}: ${f.nombre}`} onClick={alQuitar} className="cel:size-11">
+          <BotonIcono etiqueta={`${soloCantidad ? T.quitarCantidad : T.quitar}: ${f.nombre}`} onClick={alQuitar} className="cel:size-11">
             ✕
           </BotonIcono>
-        </>
+        </span>
       )}
     </li>
   );
@@ -588,11 +616,13 @@ function FilaLeida({ f, alAceptar, alQuitar }: { f: FilaVarias; alAceptar: () =>
 function FilaEditable({
   f,
   alCambiar,
+  alAceptar,
   alQuitar,
   alError,
 }: {
   f: FilaVarias;
   alCambiar: (c: Partial<FilaVarias>) => void;
+  alAceptar: () => void;
   alQuitar: () => void;
   alError: (hay: boolean) => void;
 }) {
@@ -600,8 +630,8 @@ function FilaEditable({
   const [error, setError] = useState<string | null>(null);
   const [fracciones, setFracciones] = useState(false);
   const idCant = `vcant-${f.id}`;
-  // Cambiar algo de lo sugerido es aceptarlo.
-  const acepta = f.sugerido ? { sugerido: undefined } : {};
+  // Cambiar algo de lo sugerido es aceptarlo (la cantidad propuesta queda con «≈» si no se cambió).
+  const acepta: Partial<FilaVarias> = porAceptar(f) ? { sugerido: undefined, cantidadSugerida: undefined, ...(f.cantidadSugerida && f.cantidad != null ? { estimado: true } : {}) } : {};
 
   const escribir = (t: string, unidad: Unidad = f.unidad) => {
     setTextoCant(t);
@@ -613,7 +643,7 @@ function FilaEditable({
     }
     setError(null);
     alError(false);
-    if (l.valor !== f.cantidad) alCambiar({ cantidad: l.valor, estimado: undefined, cantidadSugerida: undefined, ...acepta });
+    if (l.valor !== f.cantidad) alCambiar({ ...acepta, cantidad: l.valor, estimado: undefined, cantidadSugerida: undefined });
   };
   const ponerFraccion = (g: string) => {
     const l = leerCantidad(textoCant, { unidad: f.unidad, cero: true });
@@ -629,12 +659,13 @@ function FilaEditable({
     }, 300);
   const alGusto = f.unidad === "al gusto";
   const ayuda = (fracciones && !alGusto) || (!!error && !alGusto);
+  const sugerida = porAceptar(f);
 
   return (
     <div
       className={cx(
         "grid grid-cols-[5.5rem_minmax(0,1fr)_auto] gap-2 rounded-2xl p-2 md:grid-cols-[minmax(0,1fr)_6rem_9rem_13rem_auto]",
-        f.sugerido ? "border-2 border-dashed border-borde bg-superficie/60" : "bg-superficie",
+        sugerida ? "border-2 border-dashed border-borde bg-superficie/60" : "bg-superficie",
       )}
     >
       <Entrada
@@ -670,7 +701,7 @@ function FilaEditable({
         value={f.unidad}
         onChange={(e) => {
           const u = e.target.value as Unidad;
-          alCambiar({ unidad: u, cantidad: u === "al gusto" ? null : f.cantidad, estimado: undefined, cantidadSugerida: undefined, ...acepta });
+          alCambiar({ ...acepta, unidad: u, cantidad: u === "al gusto" ? null : f.cantidad, estimado: undefined, cantidadSugerida: undefined });
           if (u === "al gusto") {
             setTextoCant("");
             setError(null);
@@ -701,12 +732,12 @@ function FilaEditable({
       <BotonIcono etiqueta={`${T.quitar}: ${f.nombre || "ingrediente"}`} className="col-start-3 row-start-1 md:col-start-5" onClick={alQuitar}>
         ✕
       </BotonIcono>
-      {(ayuda || f.sugerido) && (
+      {(ayuda || sugerida) && (
         <div className="col-span-3 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:row-start-2">
-          {f.sugerido && (
+          {sugerida && (
             <>
               <span className="rounded-full bg-superficie-2 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-tinta-suave">{T.sugerido}</span>
-              <Boton onClick={() => alCambiar({ sugerido: undefined })}>✓ {T.aceptar}</Boton>
+              <Boton onClick={alAceptar}>✓ {f.sugerido ? T.aceptar : T.aceptarCantidad}</Boton>
             </>
           )}
           {fracciones && !alGusto && (

@@ -933,6 +933,8 @@ export function tarjetasDe(lectura: Lectura, existentes: Pick<Receta, "id" | "no
 export function necesitaGemini(t: Tarjeta): boolean {
   if (!t.incluir || t.falta === "nada") return false;
   if (t.existente && t.siExiste === "saltar") return false;
+  // Un plato que la app no reconoció: pedirlo otra vez daría lo mismo (se completa a mano).
+  if (t.estado === "fallo" && t.aviso === MOTIVO_NO_CONOCIDO) return false;
   return t.estado === "pendiente" || t.estado === "fallo";
 }
 
@@ -1054,6 +1056,21 @@ export function aplicarSugerencias(t: Tarjeta, r: RespuestaReceta, nuevoId: (p: 
     estado: "lista",
     aviso: undefined,
   };
+}
+
+/** ¿Tiene algo que propuso la app y falta aceptar (el ingrediente entero, o sólo su cantidad)? */
+export const porAceptar = (f: FilaVarias) => !!(f.sugerido || f.cantidadSugerida);
+
+/** Aceptar lo que propuso la app: deja de verse «sugerido»; la cantidad propuesta queda con «≈». */
+export function aceptarFila(f: FilaVarias): FilaVarias {
+  const { sugerido: _s, cantidadSugerida, ...resto } = f;
+  return cantidadSugerida && f.cantidad != null ? { ...resto, estimado: true } : resto;
+}
+
+/** Quitar la cantidad que propuso la app a un ingrediente escrito sin cantidad (vuelve a como estaba escrito). */
+export function quitarCantidadSugerida(f: FilaVarias): FilaVarias {
+  const { cantidadSugerida: _c, estimado: _e, ...resto } = f;
+  return { ...resto, cantidad: null, unidad: "unidad" };
 }
 
 /** La app no pudo completar: queda «sin ingredientes» (o con las líneas sin entender) para completar a mano. */

@@ -136,6 +136,8 @@ export const TEXTOS_VARIAS = {
   sugerido: "sugerido",
   aceptar: "Aceptar",
   aceptarTodo: "✓ Aceptar lo sugerido",
+  aceptarCantidad: "Aceptar la cantidad",
+  quitarCantidad: "Quitar la cantidad",
   quitar: "Quitar",
   incluir: "Agregar esta receta",
   existe: (nombre: string) => `Ya tienes una receta «${nombre}».`,

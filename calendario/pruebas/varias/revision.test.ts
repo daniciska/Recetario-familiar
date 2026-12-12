@@ -6,7 +6,9 @@ import { normalizarReceta } from "@/lib/datos/normalizar";
 import type { Receta } from "@/lib/datos/tipos";
 import { generarLista } from "@/lib/compras";
 import {
+  MOTIVO_NO_CONOCIDO,
   TANDA_GEMINI,
+  aceptarFila,
   aplicarGuardado,
   aplicarSugerencias,
   deshacerVarias,
@@ -15,7 +17,9 @@ import {
   marcarFallo,
   necesitaGemini,
   pedidoDe,
+  porAceptar,
   porcionesFamilia,
+  quitarCantidadSugerida,
   recetasAGuardar,
   sinCantidad,
   tandas,
@@ -134,6 +138,20 @@ await caso("lo escrito nunca cambia", () => {
   ok("sal sigue al gusto", sal.unidad === "al gusto" && sal.cantidad == null, sal);
   ok("choclo agregado como sugerido", cho?.nombre === "Choclo" && cho.sugerido, cho);
   ok("la tarjeta original no se tocó", JSON.stringify(base.ingredientes) === antes);
+  ok("papas y choclo quedan por aceptar; osobuco y sal no", porAceptar(pap) && porAceptar(cho) && !porAceptar(oso) && !porAceptar(sal));
+  const papA = aceptarFila(pap);
+  ok("aceptar la cantidad: queda 6 con «≈» y sin marcas", papA.cantidad === 6 && papA.estimado === true && !porAceptar(papA) && papA.nombre === "Papas", papA);
+  const choA = aceptarFila(cho);
+  ok("aceptar un sugerido: queda como ingrediente, la cantidad con «≈»", choA.nombre === "Choclo" && choA.cantidad === 2 && choA.estimado === true && !porAceptar(choA), choA);
+  const papQ = quitarCantidadSugerida(pap);
+  ok("quitar la cantidad propuesta: vuelve a como estaba escrito", papQ.nombre === "Papas" && papQ.cantidad === null && papQ.unidad === "unidad" && !porAceptar(papQ) && !papQ.estimado, papQ);
+  ok("…y se puede volver a pedir la cantidad", sinCantidad({ ...t, ingredientes: [papQ] }).length === 1);
+});
+await caso("un plato que la app no reconoció no se vuelve a pedir", () => {
+  const sola = tarjetasDe(leerVarias("Cosa rica de la Meche"), [], nuevoId)[0];
+  const t = marcarFallo(sola, MOTIVO_NO_CONOCIDO);
+  ok("no necesita Gemini", !necesitaGemini(t));
+  ok("…pero otro fallo (sin conexión) sí", necesitaGemini(marcarFallo(sola, "Sin conexión")));
 });
 await caso("líneas dudosas: se reemplazan por lo leído", () => {
   const peb = tarjetas[3];
