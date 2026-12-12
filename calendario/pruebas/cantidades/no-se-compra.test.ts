@@ -205,7 +205,10 @@ ok(
   "estado" in respNuevo && respNuevo.estado.alimentos?.[0]?.nombre === "Arroz" && Array.isArray(respNuevo.estado.glosario) && respNuevo.estado.recetas[0].ingredientes[1].categoria === NO_SE_COMPRA,
   respNuevo,
 );
-ok("3.20 alimentos y glosario son claves de datos (nube y equipo) y opcionales", ["alimentos", "glosario"].every((c) => (CLAVES as readonly string[]).includes(c)) && COLECCIONES_OPCIONALES.join() === "alimentos,glosario");
+ok(
+  "3.20 alimentos y glosario son claves de datos (nube y equipo) y opcionales (con los 🐾 regalones y su energía, ver pruebas/regalones)",
+  ["alimentos", "glosario"].every((c) => (CLAVES as readonly string[]).includes(c)) && COLECCIONES_OPCIONALES.join() === "alimentos,glosario,regalones,energia",
+);
 
 // ---------------------------------------------------------------------------------------------
 seccion("4. Reponer lo que borra un equipo con el esquema 2");

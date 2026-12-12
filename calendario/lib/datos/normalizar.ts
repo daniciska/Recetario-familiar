@@ -6,6 +6,7 @@ import { MAXIMO } from "../cantidades";
 import { colorPastel } from "../colores";
 import { canonico } from "../eventos";
 import { ID_DICTADO } from "../dictados/tipos";
+import { ANIMAL_POR_OMISION, compactarEnergia, esAnimal, nombreRegalon } from "../regalones";
 import type {
   Ajustes,
   Alimento,
@@ -19,11 +20,13 @@ import type {
   ItemCompra,
   Miembro,
   Momento,
+  MovimientoEnergia,
   MovimientoEstrellas,
   PalabraFamilia,
   PlanComidas,
   Premio,
   Receta,
+  Regalon,
   Repeticion,
   Tarea,
   Unidad,
@@ -403,11 +406,81 @@ function palabraFamilia(x: unknown): PalabraFamilia | null {
   };
 }
 
-/** Las colecciones previstas, sólo si vienen (sin la clave si no). */
-function colPrevistas(crudo: Obj | Partial<Record<keyof EstadoApp, unknown>>): Pick<EstadoApp, "alimentos" | "glosario"> {
+// ---------- 🐾 Regalones (opcionales, apagados por omisión) ----------
+//
+// `regalones`: animal desconocido → el pudú; nombre limpio, de 24 letras como mucho y nunca vacío; ids únicos; uno
+// por persona (gana el primero). `energia`: fecha ISO válida, `ref` corta, sin repetir la misma tarea de la misma
+// persona, y compactada (lib/regalones.ts: lo de hace más de 90 días y lo que pase del tope se junta en un resumen
+// por persona). Los de alguien que ya no está en la familia se quitan cuando vienen los integrantes (al cargar todo o
+// un respaldo); al leer una sola colección (el reintento de un guardado que chocó) no se sabe quiénes están, así
+// que se dejan: las pantallas igual los ignoran (regalonesActivos).
+
+const MAX_REGALONES = 50;
+const ISO = /^\d{4}-\d{2}-\d{2}T/;
+const iso = (x: unknown): string | undefined => (typeof x === "string" && ISO.test(x) && Number.isFinite(Date.parse(x)) ? x.slice(0, 40) : undefined);
+/** Para un regalón sin fecha (un respaldo editado a mano): siempre la misma, así leer dos veces da lo mismo. */
+const DESDE_SIN_FECHA = "2026-01-01T03:00:00.000Z";
+
+function regalon(x: unknown): Regalon | null {
+  if (!esObj(x) || typeof x.miembroId !== "string" || !x.miembroId) return null;
+  const animal = esAnimal(x.animal) ? x.animal : ANIMAL_POR_OMISION;
+  return {
+    id: id(x.id, "reg"),
+    miembroId: x.miembroId,
+    animal,
+    nombre: nombreRegalon(x.nombre, animal),
+    desde: iso(x.desde) ?? DESDE_SIN_FECHA,
+  };
+}
+
+function regalones(x: unknown, miembros: Set<string> | null): Regalon[] {
+  const personas = new Set<string>();
+  return idsUnicos(
+    lista(x, regalon).filter((r) => (!miembros || miembros.has(r.miembroId)) && !personas.has(r.miembroId) && !!personas.add(r.miembroId)),
+  ).slice(0, MAX_REGALONES);
+}
+
+function movEnergia(x: unknown): MovimientoEnergia | null {
+  if (!esObj(x) || typeof x.miembroId !== "string" || !x.miembroId) return null;
+  const fecha = iso(x.fecha);
+  if (!fecha) return null;
+  const ref = corto(x.ref, 200);
+  const n = num(x.n);
+  return {
+    id: id(x.id, "ene"),
+    miembroId: x.miembroId,
+    fecha,
+    ...(ref ? { ref } : {}),
+    // Sólo el resumen (sin ref) junta varias tareas.
+    ...(!ref && n != null && n > 1 ? { n: Math.min(1_000_000, Math.round(n)) } : {}),
+  };
+}
+
+function energia(x: unknown, miembros: Set<string> | null, ahora: number): MovimientoEnergia[] {
+  const vistas = new Set<string>();
+  const l = lista(x, movEnergia).filter((m) => {
+    if (miembros && !miembros.has(m.miembroId)) return false;
+    if (!m.ref) return true;
+    const k = `${m.miembroId}\u0000${m.ref}`;
+    return !vistas.has(k) && !!vistas.add(k);
+  });
+  return idsUnicos(compactarEnergia(l, ahora));
+}
+
+/**
+ * Las colecciones previstas, sólo si vienen (sin la clave si no). `miembros`: los ids de la familia, si vienen
+ * (para quitar los regalones de quien ya no está); null si no se sabe.
+ */
+function colPrevistas(
+  crudo: Obj | Partial<Record<keyof EstadoApp, unknown>>,
+  miembros: Set<string> | null = null,
+  ahora: number = Date.now(),
+): Pick<EstadoApp, "alimentos" | "glosario" | "regalones" | "energia"> {
   return {
     ...(crudo.alimentos !== undefined ? { alimentos: previstas(crudo.alimentos, alimento) } : {}),
     ...(crudo.glosario !== undefined ? { glosario: previstas(crudo.glosario, palabraFamilia) } : {}),
+    ...(crudo.regalones !== undefined ? { regalones: regalones(crudo.regalones, miembros) } : {}),
+    ...(crudo.energia !== undefined ? { energia: energia(crudo.energia, miembros, ahora) } : {}),
   };
 }
 
@@ -416,11 +489,12 @@ function colPrevistas(crudo: Obj | Partial<Record<keyof EstadoApp, unknown>>): P
  * esté dañada queda vacía (nunca se mezcla con los datos de ejemplo); los ajustes toman los valores
  * por defecto que falten.
  */
-export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknown>>, ajustesBase: Ajustes): EstadoApp {
+export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknown>>, ajustesBase: Ajustes, ahora: number = Date.now()): EstadoApp {
+  const miembros = lista(crudo.miembros, miembro);
   return {
     version: 1,
     ajustes: ajustes(crudo.ajustes, ajustesBase),
-    miembros: lista(crudo.miembros, miembro),
+    miembros,
     eventos: idsUnicos(lista(crudo.eventos, evento)),
     recetas: idsUnicos(lista(crudo.recetas, receta)),
     plan: plan(crudo.plan),
@@ -428,7 +502,7 @@ export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknow
     tareas: idsUnicos(lista(crudo.tareas, tarea)),
     premios: idsUnicos(lista(crudo.premios, premio)),
     estrellas: lista(crudo.estrellas, movimiento),
-    ...colPrevistas(crudo),
+    ...colPrevistas(crudo, Array.isArray(crudo.miembros) ? new Set(miembros.map((m) => m.id)) : null, ahora),
   };
 }
 
@@ -442,17 +516,18 @@ function aguaANoSeCompra(r: Receta): Receta {
 }
 
 /** Un respaldo descargado de esta app. Lo que no traiga queda vacío (no se mezcla con los ejemplos). */
-export function normalizarRespaldo(crudo: unknown, ajustesBase: Ajustes): { estado: EstadoApp } | { error: string } {
+export function normalizarRespaldo(crudo: unknown, ajustesBase: Ajustes, ahora: number = Date.now()): { estado: EstadoApp } | { error: string } {
   if (!esObj(crudo)) return { error: "Ese archivo no parece un respaldo de esta app." };
   if (typeof crudo.version === "number" && crudo.version > 1)
     return { error: "Ese respaldo es de una versión más nueva de la app. Actualiza la página e inténtalo de nuevo." };
   if (!Array.isArray(crudo.miembros) || !Array.isArray(crudo.eventos) || !Array.isArray(crudo.recetas))
     return { error: "Ese archivo no parece un respaldo de esta app." };
+  const miembros = lista(crudo.miembros, miembro);
   return {
     estado: {
       version: 1,
       ajustes: ajustes(crudo.ajustes, ajustesBase),
-      miembros: lista(crudo.miembros, miembro),
+      miembros,
       eventos: idsUnicos(lista(crudo.eventos, evento)),
       // Un respaldo de antes de «No se compra» (no trae los alimentos de la casa, esquema 3) tiene el agua de la
       // llave en Otros o Bebidas: pasa a «No se compra», como si la hubiera guardado la versión de ahora.
@@ -463,7 +538,7 @@ export function normalizarRespaldo(crudo: unknown, ajustesBase: Ajustes): { esta
       premios: idsUnicos(lista(crudo.premios, premio)),
       estrellas: lista(crudo.estrellas, movimiento),
       // Un respaldo de antes no las trae: quedan sin valor y al cargarlo se conservan las de ahora.
-      ...colPrevistas(crudo),
+      ...colPrevistas(crudo, new Set(miembros.map((m) => m.id)), ahora),
     },
   };
 }

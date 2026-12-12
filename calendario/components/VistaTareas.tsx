@@ -3,9 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
-import type { Miembro, Momento, MovimientoEstrellas, Premio, Tarea } from "@/lib/datos/tipos";
+import type { Miembro, Momento, Premio, Tarea } from "@/lib/datos/tipos";
 import { nuevoId } from "@/lib/ejemplo";
-import { ahoraEnSantiago, diaSemana, hoy as hoyFecha } from "@/lib/fechas";
+import { diaSemana, hoy as hoyFecha } from "@/lib/fechas";
+import { hechaEn, planEditar, planMarcar, saldos, tocaEn } from "@/lib/tareas";
+import { moverEnergia as moverEnergiaRef } from "@/lib/regalones";
+import { avisarEnergia } from "@/lib/regalonesHooks";
 import { Avatar, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Segmentos, Vacio, cx } from "./ui";
 
 // ---------- Reglas de los quehaceres (puras) ----------
@@ -21,19 +24,7 @@ const MOMENTOS: { id: Momento; texto: string; emoji: string }[] = [
 ];
 const ORDEN_MOMENTO: Record<string, number> = { manana: 0, tarde: 1, noche: 2, "": 3 };
 
-/** ¿Le toca hoy? Las de una sola vez siempre se muestran (hasta que se limpian). */
-export function tocaEn(t: Tarea, fecha: string): boolean {
-  if (!t.repetir || t.repetir === "nunca") return true;
-  if (t.repetir === "diaria") return true;
-  return !!t.dias?.includes(diaSemana(fecha));
-}
-
-export function hechaEn(t: Tarea, fecha: string): boolean {
-  return !t.repetir || t.repetir === "nunca" ? t.hecha : !!t.hechas?.includes(fecha);
-}
-
-/** Referencia del movimiento de estrellas de un quehacer (por día si se repite). */
-export const refDe = (t: Tarea, fecha: string) => (!t.repetir || t.repetir === "nunca" ? t.id : `${t.id}|${fecha}`);
+// tocaEn, hechaEn, refDe y saldos están en lib/tareas.ts (junto con lo que se guarda al marcar: planMarcar).
 
 export function textoRepeticion(t: Tarea): string | null {
   if (t.repetir === "diaria") return "Todos los días";
@@ -42,12 +33,6 @@ export function textoRepeticion(t: Tarea): string | null {
     return t.dias.map((d) => DIAS_CORTO[d]).join(" · ");
   }
   return null;
-}
-
-export function saldos(movs: MovimientoEstrellas[]): Map<string, number> {
-  const m = new Map<string, number>();
-  for (const x of movs) m.set(x.miembroId, (m.get(x.miembroId) ?? 0) + x.cantidad);
-  return m;
 }
 
 const porOrden = (hoy: string) => (a: Tarea, b: Tarea) =>
@@ -84,45 +69,21 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
     return () => clearTimeout(t);
   }, [festejo]);
 
-  /** Marca o desmarca para hoy. Con estrellas: suma (o las devuelve al desmarcar). */
+  /**
+   * Marca o desmarca para hoy. Con estrellas: suma (o las devuelve al desmarcar). Con 🐾 Regalones, quien la hizo
+   * le da energía a su regalón (y desmarcar se la quita). Lo que se guarda lo decide planMarcar (lib/tareas.ts).
+   */
   const marcar = (t: Tarea, quienId?: string) => {
-    const ya = hechaEn(t, hoy);
-    const ref = refDe(t, hoy);
-    if (!ya && (t.estrellas ?? 0) > 0 && !t.miembroId && !quienId && estado.miembros.length > 0) {
+    const plan = planMarcar(estado, t, hoy, { quienId, ahoraIso: new Date().toISOString(), nuevoId });
+    if (plan.preguntar) {
       setQuien(t); // "Quien pueda": hay que elegir quién la hizo
       return;
     }
-    actualizar("tareas", (l) =>
-      l.map((x) => {
-        if (x.id !== t.id) return x;
-        if (!x.repetir || x.repetir === "nunca") return { ...x, hecha: !ya };
-        const hechas = new Set(x.hechas ?? []);
-        if (ya) hechas.delete(hoy);
-        else hechas.add(hoy);
-        return { ...x, hechas: [...hechas].sort().slice(-60) };
-      }),
-    );
-    const para = quienId ?? t.miembroId;
-    if (ya) {
-      // Desmarcar devuelve las estrellas con un movimiento en contra (queda en el historial: se ve
-      // si alguien desmarcó lo de otro).
-      actualizar("estrellas", (l) => {
-        const neto = new Map<string, number>();
-        for (const m of l) if (m.ref === ref) neto.set(m.miembroId, (neto.get(m.miembroId) ?? 0) + m.cantidad);
-        const devolver = [...neto].filter(([, n]) => n > 0);
-        return [
-          ...l,
-          ...devolver.map(([miembroId, n]) => ({ id: nuevoId("est"), miembroId, cantidad: -n, motivo: `↩️ Desmarcó: ${t.titulo}`, fecha: new Date().toISOString(), ref })),
-        ];
-      });
-    } else if ((t.estrellas ?? 0) > 0 && para) {
-      actualizar("estrellas", (l) => [
-        ...l,
-        { id: nuevoId("est"), miembroId: para, cantidad: t.estrellas!, motivo: t.titulo, fecha: new Date().toISOString(), ref },
-      ]);
-      const nombre = miembros.get(para)?.nombre;
-      setFestejo(`+${t.estrellas} ⭐${nombre ? ` para ${nombre}` : ""}`);
-    }
+    actualizar("tareas", plan.tareas);
+    if (plan.estrellas) actualizar("estrellas", plan.estrellas);
+    if (plan.energia) actualizar("energia", plan.energia);
+    if (plan.gana) avisarEnergia(plan.gana);
+    if (plan.festejo) setFestejo(plan.festejo);
   };
 
   const agregarRapido = (e: React.FormEvent) => {
@@ -266,7 +227,14 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
       {quien && (
         <Modal titulo="¿Quién la hizo?" alCerrar={() => setQuien(null)} ancho="max-w-md">
           <p className="mb-4 text-lg">
-            “{quien.titulo}” · <Estrellas n={quien.estrellas ?? 0} signo />
+            “{quien.titulo}”
+            {/* Con regalones también se pregunta en las que no dan estrellas: ahí no se muestra «⭐ 0». */}
+            {(quien.estrellas ?? 0) > 0 && (
+              <>
+                {" "}
+                · <Estrellas n={quien.estrellas ?? 0} signo />
+              </>
+            )}
           </p>
           <div className="grid grid-cols-2 gap-3">
             {estado.miembros.map((m) => (
@@ -398,33 +366,17 @@ function EditorTarea({ tarea, hoy, paraInicial, alCerrar }: { tarea?: Tarea; hoy
   const valido = f.titulo.trim() !== "" && !sinDias;
 
   const guardar = async () => {
-    const limpio: Tarea = {
-      ...f,
-      titulo: f.titulo.trim(),
-      dias: repetir === "dias" ? [...(f.dias ?? [])].sort() : undefined,
-      hechas: repetir === "nunca" ? undefined : (f.hechas ?? []),
-      estrellas: f.estrellas || undefined,
-    };
-    // Si pasa de "una vez" a repetirse (o al revés), lo hecho hoy sigue hecho y sus estrellas cambian
-    // de referencia; si no, aparecería pendiente y se podría cobrar dos veces.
-    let mover: [string, string] | null = null;
-    const unaVez = (t: Tarea) => !t.repetir || t.repetir === "nunca";
-    if (tarea && unaVez(tarea) !== unaVez(limpio)) {
-      const refVieja = refDe(tarea, hoy);
-      const mov = estado.estrellas.find((m) => m.ref === refVieja);
-      // Una de "una vez" no guarda cuándo se hizo: cuenta como de hoy si sus estrellas son de hoy.
-      const hechaHoy = unaVez(tarea) ? tarea.hecha && (!mov || ahoraEnSantiago(new Date(mov.fecha)).fecha === hoy) : hechaEn(tarea, hoy);
-      if (unaVez(limpio)) limpio.hecha = hechaHoy;
-      else {
-        limpio.hecha = false;
-        if (hechaHoy && tocaEn(limpio, hoy)) limpio.hechas = [...new Set([...(limpio.hechas ?? []), hoy])].sort().slice(-60);
-      }
-      if (mov && hechaEn(limpio, hoy) && tocaEn(limpio, hoy)) mover = [refVieja, refDe(limpio, hoy)];
-    }
+    // Si pasa de "una vez" a repetirse (o al revés), lo hecho hoy sigue hecho y sus estrellas (y su energía, con
+    // regalones) cambian de referencia; si no, aparecería pendiente y se podría cobrar dos veces (lib/tareas.ts).
+    const { limpio, moverEstrellas, moverEnergia } = planEditar(estado, tarea, f, hoy);
     const ok = await actualizar("tareas", (l) => (l.some((t) => t.id === limpio.id) ? l.map((t) => (t.id === limpio.id ? limpio : t)) : [limpio, ...l]));
-    if (ok && mover) {
-      const [de, a] = mover;
+    if (ok && moverEstrellas) {
+      const [de, a] = moverEstrellas;
       await actualizar("estrellas", (l) => l.map((m) => (m.ref === de ? { ...m, ref: a } : m)));
+    }
+    if (ok && moverEnergia) {
+      const [de, a] = moverEnergia;
+      await actualizar("energia", (l) => moverEnergiaRef(l, de, a));
     }
     if (ok) alCerrar();
     else

@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { TecladoPin, codigoDestrabe, huellaPin, useCandado, usePedirPinEnEquipo } from "@/lib/candado";
 import type { EstadoApp, Miembro, Tema } from "@/lib/datos/tipos";
-import { COLECCIONES_OPCIONALES } from "@/lib/datos/tipos";
+import { COLECCIONES_OPCIONALES, opcionalesVacias } from "@/lib/datos/tipos";
 import { normalizarRespaldo } from "@/lib/datos/normalizar";
 import { nombreFamiliaVisible } from "@/lib/datos/nube";
 import { COLORES_MIEMBRO, EMOJIS_MIEMBRO, estadoEjemplo, nuevoId } from "@/lib/ejemplo";
 import { DESHACER_RESPALDO_MS, cambiadasDesde, descargarRespaldo, deshacerSalvo, listaNombres, revincularAlimentos, vencerDeshacer } from "@/lib/respaldo";
 import { TEXTO_GRANDE } from "@/lib/store";
+import { sinEnergiaDe, sinRegalon } from "@/lib/regalones";
 import type { ClaveColeccion } from "@/lib/datos/tipos";
 import { SeccionNube } from "./Nube";
 import { SeccionGemini } from "./GeminiAjustes";
@@ -295,9 +296,10 @@ export default function VistaAjustes() {
                     onClick={async () => {
                       const ejemplo = estadoEjemplo();
                       setConfirmarReset(false);
-                      // «Borrar todo» también vacía los alimentos y las palabras de la familia (si no vienen, se conservan).
+                      // «Borrar todo» también vacía los alimentos, las palabras de la familia y los regalones (si no
+                      // vienen, se conservan). El ejemplo no trae regalones: quedan apagados.
                       await reemplazar(
-                        { ...ejemplo, alimentos: [], glosario: [], ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } },
+                        { ...ejemplo, ...opcionalesVacias(), ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } },
                         "✓ Datos de ejemplo restaurados.",
                         "No se pudo guardar en este equipo.",
                       );
@@ -453,6 +455,9 @@ function EditorMiembro({ miembro, alCerrar }: { miembro?: Miembro; alCerrar: () 
     );
     actualizar("tareas", (l) => l.map((t) => (t.miembroId === m.id ? { ...t, miembroId: undefined } : t)));
     actualizar("premios", (l) => l.map((p) => (p.miembroId === m.id ? { ...p, miembroId: undefined } : p)));
+    // 🐾 Su regalón y su energía se van con la persona (sólo si tenía: sin regalones no se guarda nada más).
+    if (estado.regalones?.some((r) => r.miembroId === m.id)) actualizar("regalones", (l) => sinRegalon(l, m.id));
+    if (estado.energia?.some((x) => x.miembroId === m.id)) actualizar("energia", (l) => sinEnergiaDe(l, m.id));
     alCerrar();
   };
 

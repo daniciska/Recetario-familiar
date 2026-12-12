@@ -14,4 +14,7 @@ export const CLAVES: ClaveColeccion[] = [
   // Esquema de datos 3: previstas para la etapa siguiente (todavía sin pantallas). Pueden no existir.
   "alimentos",
   "glosario",
+  // 🐾 Regalones (opcionales, apagados por omisión): la versión publicada antes no las conoce ni las toca.
+  "regalones",
+  "energia",
 ];

@@ -16,6 +16,8 @@ export const NOMBRES_COLECCION: Record<ClaveColeccion, string> = {
   estrellas: "las estrellas",
   alimentos: "los alimentos",
   glosario: "las palabras de la familia",
+  regalones: "los regalones",
+  energia: "la energía de los regalones",
 };
 
 /** «el menú», «las recetas y el menú», «los eventos, las recetas y el menú». */

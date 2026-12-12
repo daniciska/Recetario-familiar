@@ -1,7 +1,7 @@
 // «Empezar mi familia»: una familia propia, vacía, sólo con los nombres que se escriben (nada de la
 // familia de ejemplo). La usa components/Nube.tsx (EmpezarFamiliaModal).
 
-import type { Ajustes, EstadoApp, Miembro } from "./datos/tipos";
+import { opcionalesVacias, type Ajustes, type EstadoApp, type Miembro } from "./datos/tipos";
 import { COLORES_MIEMBRO, nuevoId } from "./ejemplo";
 
 /** Nombres limpios (sin espacios de sobra ni vacíos), en el orden en que se escribieron. */
@@ -11,7 +11,7 @@ export function nombresLimpios(nombres: readonly string[]): string[] {
 
 /**
  * El estado de una familia nueva: sus integrantes (un color distinto cada uno, el avatar 🙂 que se cambia
- * después en Familia) y nada más (tampoco alimentos ni palabras de la familia). De los ajustes de este equipo se quedan la ciudad y los colores de la
+ * después en Familia) y nada más (tampoco alimentos, palabras de la familia ni regalones). De los ajustes de este equipo se quedan la ciudad y los colores de la
  * pantalla (no son de la familia de ejemplo) y el PIN, si ya había uno.
  */
 export function familiaNueva(nombreFamilia: string, nombres: readonly string[], ajustes: Ajustes): EstadoApp {
@@ -33,8 +33,7 @@ export function familiaNueva(nombreFamilia: string, nombres: readonly string[], 
     premios: [],
     estrellas: [],
     // Vacías a propósito (esquema 3): al reemplazar todo, una colección que no viene se conserva, y una
-    // familia nueva no debe heredar los alimentos ni las palabras que hubiera en este equipo.
-    alimentos: [],
-    glosario: [],
+    // familia nueva no debe heredar los alimentos, las palabras ni los regalones que hubiera en este equipo.
+    ...opcionalesVacias(),
   };
 }

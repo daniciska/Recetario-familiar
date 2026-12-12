@@ -222,6 +222,39 @@ export interface PalabraFamilia {
   subrayar?: false;
 }
 
+/**
+ * Animal de un regalón (🐾 Regalones): animales chilenos. Los dibujos son SVG originales hechos en el código
+ * (etapa de pantallas); la lista con sus nombres para mostrar está en lib/regalones.ts (ANIMALES).
+ */
+export type AnimalRegalon = "pudu" | "chinchilla" | "pinguino" | "zorro" | "monito";
+
+/**
+ * 🐾 Regalón: la mascota virtual de una persona (pensada para los niños), que gana energía cuando su dueño hace
+ * tareas. Opcional y apagado por omisión: sin regalones no se ve nada. Uno por persona. Colección `regalones`
+ * (prevista desde el esquema de datos 3: los equipos anteriores no la conocen y no la tocan).
+ */
+export interface Regalon {
+  id: Id;
+  miembroId: Id; // de quién es
+  animal: AnimalRegalon;
+  nombre: string; // 1–24 letras
+  desde: string; // ISO: cuándo se adoptó (la energía y lo que crece se cuentan desde ahí)
+}
+
+/**
+ * Energía que le dio una tarea al regalón de una persona (colección `energia`). Como las estrellas, `ref` es el
+ * quehacer (`tareaId` si es de una vez, `tareaId|AAAA-MM-DD` si se repite), para quitarla al desmarcar. Las de
+ * hace más de 90 días se juntan en una sola por persona, sin `ref` y con `n` = cuántas tareas eran (lo que
+ * creció el regalón no se pierde). Ver lib/regalones.ts.
+ */
+export interface MovimientoEnergia {
+  id: Id;
+  miembroId: Id;
+  fecha: string; // ISO: cuándo se hizo la tarea (en el resumen, la más nueva de las que junta)
+  ref?: string;
+  n?: number; // sólo el resumen: cuántas tareas junta (sin valor: 1)
+}
+
 export type Tema = "auto" | "claro" | "noche";
 
 export interface Ajustes {
@@ -252,9 +285,23 @@ export interface EstadoApp {
    */
   alimentos?: Alimento[];
   glosario?: PalabraFamilia[];
+  /** 🐾 Regalones (opcionales, apagados por omisión): las mascotas y la energía que les dan las tareas. */
+  regalones?: Regalon[];
+  energia?: MovimientoEnergia[];
 }
 
 /** Colecciones que pueden faltar (ver EstadoApp): al reemplazar todo, si no vienen se conservan. */
-export const COLECCIONES_OPCIONALES = ["alimentos", "glosario"] as const;
+export const COLECCIONES_OPCIONALES = ["alimentos", "glosario", "regalones", "energia"] as const;
+
+/**
+ * Las colecciones opcionales vacías: para «Empezar mi familia» y «Volver a los datos de ejemplo», que no deben
+ * heredar las de este equipo (al reemplazar todo, una colección que no viene se conserva).
+ */
+export const opcionalesVacias = (): Required<Pick<EstadoApp, (typeof COLECCIONES_OPCIONALES)[number]>> => ({
+  alimentos: [],
+  glosario: [],
+  regalones: [],
+  energia: [],
+});
 
 export type ClaveColeccion = Exclude<keyof EstadoApp, "version">;
