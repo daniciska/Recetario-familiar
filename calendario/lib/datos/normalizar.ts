@@ -59,22 +59,30 @@ function lista<T>(x: unknown, f: (y: unknown) => T | null): T[] {
 
 /**
  * Ids repetidos (un respaldo editado a mano, un error de antes): el segundo y los siguientes reciben uno nuevo.
- * Con el mismo id, cambiar uno cambiaba también el otro (y la pantalla los confundía).
+ * Con el mismo id, cambiar uno cambiaba también el otro (y la pantalla los confundía). El nuevo sale del mismo id
+ * («ev_colegio-2»), no del reloj: lo mismo guardado da los mismos ids cada vez que se lee (con la nube se vuelve a
+ * leer a cada rato, y un id distinto en cada lectura perdía lo que se estaba editando).
  */
-function idsUnicos<T extends { id: string }>(l: T[], p: string): T[] {
+function idsUnicos<T extends { id: string }>(l: T[]): T[] {
+  const todos = new Set(l.map((x) => x.id));
   const vistos = new Set<string>();
   return l.map((x) => {
     if (!vistos.has(x.id)) {
       vistos.add(x.id);
       return x;
     }
-    const n = { ...x, id: idNuevo(p) };
-    vistos.add(n.id);
-    return n;
+    let n = 2;
+    while (todos.has(`${x.id}-${n}`) || vistos.has(`${x.id}-${n}`)) n++;
+    const otro = { ...x, id: `${x.id}-${n}` };
+    vistos.add(otro.id);
+    return otro;
   });
 }
 
-/** Topes de lo que se guarda (como en el editor): un número absurdo o un texto enorme no rompen la pantalla. */
+/**
+ * Topes de lo que se guarda (como en el editor): un número absurdo o un texto enorme no rompen la pantalla.
+ * MAX_PORCIONES_RECETA es también el tope de las porciones de una comida del menú.
+ */
 const MAX_PORCIONES_RECETA = 100;
 const MAX_NOMBRE_GUARDADO = 200;
 const MAX_PASO = 5_000;
@@ -207,7 +215,7 @@ function receta(x: unknown): Receta | null {
     foto: /^(data:image\/|https?:\/\/|\/)/.test(foto) ? foto : undefined,
     porciones: porciones && porciones > 0 ? Math.min(MAX_PORCIONES_RECETA, Math.max(1, Math.round(porciones))) : 4,
     tiempoMin: tiempo && tiempo > 0 ? Math.round(tiempo) : undefined,
-    ingredientes: idsUnicos(lista(x.ingredientes, ingrediente), "ing"),
+    ingredientes: idsUnicos(lista(x.ingredientes, ingrediente)),
     pasos: lista(x.pasos, (p) => (typeof p === "string" ? p.slice(0, MAX_PASO) : null)).slice(0, MAX_PASOS),
     nota: txtOpc(x.nota),
     ...(dudas.length ? { dudas } : {}),
@@ -249,7 +257,7 @@ function plan(x: unknown): PlanComidas {
       recetaId: txtOpc(v.recetaId),
       texto: txtOpc(v.texto),
       ...(alimentoId ? { alimentoId } : {}),
-      porciones: Math.max(1, Math.round(num(v.porciones) ?? 4)),
+      porciones: Math.min(MAX_PORCIONES_RECETA, Math.max(1, Math.round(num(v.porciones) ?? 4))),
       ...(mas.length ? { mas } : {}),
     };
     if (c.recetaId || c.texto || alimentoId || mas.length) p[k] = c;
@@ -413,12 +421,12 @@ export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknow
     version: 1,
     ajustes: ajustes(crudo.ajustes, ajustesBase),
     miembros: lista(crudo.miembros, miembro),
-    eventos: lista(crudo.eventos, evento),
-    recetas: idsUnicos(lista(crudo.recetas, receta), "rec"),
+    eventos: idsUnicos(lista(crudo.eventos, evento)),
+    recetas: idsUnicos(lista(crudo.recetas, receta)),
     plan: plan(crudo.plan),
-    compras: idsUnicos(lista(crudo.compras, itemCompra), "com"),
-    tareas: lista(crudo.tareas, tarea),
-    premios: lista(crudo.premios, premio),
+    compras: idsUnicos(lista(crudo.compras, itemCompra)),
+    tareas: idsUnicos(lista(crudo.tareas, tarea)),
+    premios: idsUnicos(lista(crudo.premios, premio)),
     estrellas: lista(crudo.estrellas, movimiento),
     ...colPrevistas(crudo),
   };
@@ -445,14 +453,14 @@ export function normalizarRespaldo(crudo: unknown, ajustesBase: Ajustes): { esta
       version: 1,
       ajustes: ajustes(crudo.ajustes, ajustesBase),
       miembros: lista(crudo.miembros, miembro),
-      eventos: lista(crudo.eventos, evento),
+      eventos: idsUnicos(lista(crudo.eventos, evento)),
       // Un respaldo de antes de «No se compra» (no trae los alimentos de la casa, esquema 3) tiene el agua de la
       // llave en Otros o Bebidas: pasa a «No se compra», como si la hubiera guardado la versión de ahora.
-      recetas: idsUnicos(lista(crudo.recetas, receta), "rec").map((r) => (crudo.alimentos === undefined ? aguaANoSeCompra(r) : r)),
+      recetas: idsUnicos(lista(crudo.recetas, receta)).map((r) => (crudo.alimentos === undefined ? aguaANoSeCompra(r) : r)),
       plan: plan(crudo.plan),
-      compras: idsUnicos(lista(crudo.compras, itemCompra), "com"),
-      tareas: lista(crudo.tareas, tarea),
-      premios: lista(crudo.premios, premio),
+      compras: idsUnicos(lista(crudo.compras, itemCompra)),
+      tareas: idsUnicos(lista(crudo.tareas, tarea)),
+      premios: idsUnicos(lista(crudo.premios, premio)),
       estrellas: lista(crudo.estrellas, movimiento),
       // Un respaldo de antes no las trae: quedan sin valor y al cargarlo se conservan las de ahora.
       ...colPrevistas(crudo),

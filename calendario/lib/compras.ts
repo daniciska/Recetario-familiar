@@ -150,8 +150,8 @@ const PATRONES: { cat: CategoriaCompra; largo: number; exp: RegExp; congelado: b
     }),
 );
 
-/** Envases al comienzo del nombre: "bolsa de pan" es pan, "lata de atún" es atún. */
-const ENVASE = /^(bolsas?|bolsitas?|paquetes?|cajas?|cajitas?|mallas?|tarros?|frascos?|sobres?|latas?|botellas?|potes?|bandejas?) de (.+)$/;
+/** Envases al comienzo del nombre: "bolsa de pan" es pan, "lata de atún" es atún, "pack cerveza" es cerveza. */
+const ENVASE = /^(bolsas?|bolsitas?|paquetes?|cajas?|cajitas?|(?:six[ -]?)?packs?|mallas?|tarros?|frascos?|sobres?|latas?|botellas?|potes?|bandejas?) (?:de )?(.+)$/;
 /** "Duraznos en conserva / en almíbar" son de la despensa. "En lata" o "en tarro" no cambian nada, igual que "lata de…". */
 const EN_CONSERVA = / en (conserva|almibar)( |$)/;
 

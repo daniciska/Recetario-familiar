@@ -449,10 +449,10 @@ const ALIAS: [RegExp, Unidad, number][] = [
   [/^pizcas?$/i, "pizca", 1],
 ];
 
-/** Además, en una receta: «tarro» es una lata, «tz» una taza, «sobre» un paquete (ver aliasUnidad). */
+/** Además, en una receta: «tarro» es una lata, «tz» una taza, «sobre», «caja» o «pack» un paquete (ver aliasUnidad). */
 const ALIAS_RECETA: [RegExp, Unidad, number][] = [
   [/^(tarros?|tarritos?)$/i, "lata", 1],
-  [/^(sobres?|sobrecitos?|bolsas?|bolsitas?|paq|paqs|pqte|pqtes)$/i, "paquete", 1],
+  [/^(sobres?|sobrecitos?|bolsas?|bolsitas?|paq|paqs|pqte|pqtes|packs?|sixpacks?|cajas?|cajitas?)$/i, "paquete", 1],
   [/^(tz|tzs)$/i, "taza", 1],
   [/^(cucharaditas?|cditas?|cdtas?|cdta|cucharitas?)$/i, "cdta", 1],
   [/^(cucharadas?|cdas?|cda)$/i, "cda", 1],
@@ -471,6 +471,9 @@ export function aliasUnidad(palabra: string): { unidad: Unidad; factor: number }
   const a = ALIAS.find(([re]) => re.test(p)) ?? ALIAS_RECETA.find(([re]) => re.test(p));
   return a ? { unidad: a[1], factor: a[2] } : null;
 }
+
+/** «six pack» o «six-pack» se leen como una palabra («sixpack»), para buscarla entre los envases. */
+const juntarSixPack = (t: string) => t.replace(/^six[\s-]+(packs?)(?![a-záéíóúñ])/i, "six$1");
 
 /** «y medio», «y media», «y cuarto», «y un cuarto», «y tres cuartos», «y un tercio» después de la unidad. */
 const Y_PARTE = /^y\s+(medio|media|un cuarto|cuarto|tres cuartos|un tercio|tercio)(?![a-záéíóúñ])\s*/i;
@@ -491,7 +494,7 @@ export function unidadYResto(resto: string, alias: (p: string) => { unidad: Unid
 } {
   const t = resto.trim();
   // «3/4 de taza de leche», «1/2 de kilo de carne»: el «de» entre el número y la unidad.
-  const sinDe = t.replace(/^de\s+/i, "");
+  const sinDe = juntarSixPack(t.replace(/^de\s+/i, ""));
   const m = /^([a-záéíóúñ]+)\.?(?:\s+|$)(.*)$/i.exec(sinDe);
   const a = m ? alias(m[1]) : null;
   if (m && a) {
@@ -540,10 +543,10 @@ export function interpretarCompra(texto: string): { nombre: string; cantidad: nu
   if (!c || !c.resto) return sin;
   let cantidad = c.valor;
   let unidad: Unidad = "unidad";
-  let resto = c.resto.replace(/^de\s+/i, "");
+  let resto = juntarSixPack(c.resto.replace(/^de\s+/i, ""));
   const w = resto.match(/^([a-záéíóúñ]+)\.?(?:\s+(.*))?$/i);
-  // Envases («2 tarros de leche», «3 sobres de té», «1 bolsa de pan»): el producto es lo que sigue. Una «bolsa
-  // de basura» o «de regalo» es el producto mismo.
+  // Envases («2 tarros de leche», «3 sobres de té», «1 bolsa de pan», «2 pack cerveza», «1 caja de leche»): el
+  // producto es lo que sigue. Una «bolsa de basura» o una «caja de regalo» es el producto mismo.
   const envase = w && !/^(?:de\s+)?(?:basura|aseo|regalo|papel|hielo|dormir|mano)\b/i.test(w[2] ?? "") ? ALIAS_RECETA.find(([re]) => re.test(w[1])) : undefined;
   const alias = w ? (ALIAS.find(([re]) => re.test(w[1])) ?? envase) : undefined;
   // «media docena de huevos»: la docena ya la multiplicó el lector.

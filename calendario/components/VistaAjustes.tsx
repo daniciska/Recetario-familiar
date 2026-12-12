@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { TecladoPin, codigoDestrabe, huellaPin, useCandado, usePedirPinEnEquipo } from "@/lib/candado";
 import type { EstadoApp, Miembro, Tema } from "@/lib/datos/tipos";
@@ -8,7 +8,7 @@ import { COLECCIONES_OPCIONALES } from "@/lib/datos/tipos";
 import { normalizarRespaldo } from "@/lib/datos/normalizar";
 import { nombreFamiliaVisible } from "@/lib/datos/nube";
 import { COLORES_MIEMBRO, EMOJIS_MIEMBRO, estadoEjemplo, nuevoId } from "@/lib/ejemplo";
-import { cambiadasDesde, descargarRespaldo, deshacerSalvo, listaNombres } from "@/lib/respaldo";
+import { DESHACER_RESPALDO_MS, cambiadasDesde, descargarRespaldo, deshacerSalvo, listaNombres, revincularAlimentos, vencerDeshacer } from "@/lib/respaldo";
 import { TEXTO_GRANDE } from "@/lib/store";
 import type { ClaveColeccion } from "@/lib/datos/tipos";
 import { SeccionNube } from "./Nube";
@@ -47,14 +47,27 @@ export default function VistaAjustes() {
   const [editando, setEditando] = useState<Miembro | "nuevo" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmarReset, setConfirmarReset] = useState(false);
-  /** Lo que había antes de cargar un respaldo o volver al ejemplo, para «Deshacer» (mientras no se salga de Familia). */
+  /**
+   * Lo que había antes de cargar un respaldo o volver al ejemplo, para «Deshacer»: durante 2 minutos
+   * (DESHACER_RESPALDO_MS, hasta `deshacerHasta`) y mientras no se salga de Familia.
+   */
   const [anterior, setAnterior] = useState<EstadoApp | null>(null);
+  const [deshacerHasta, setDeshacerHasta] = useState(0);
   /** Lo que quedó al cargar (para ver si alguien cambió algo después, antes de deshacer). */
   const [cargado, setCargado] = useState<EstadoApp | null>(null);
   /** Deshacer encontró cambios hechos después de cargar: se pregunta qué hacer. */
   const [dudaDeshacer, setDudaDeshacer] = useState<{ cambiadas: ClaveColeccion[]; ahora: EstadoApp } | null>(null);
   /** Con la nube, un respaldo ya leído que espera la confirmación (cambia los datos de todos los equipos). */
   const [porCargar, setPorCargar] = useState<{ estado: EstadoApp; archivo: string } | null>(null);
+  // «↩ Deshacer» se esconde a los 2 minutos (después pisaría lo que la familia hizo entretanto). Mientras está
+  // abierta la pregunta «¿Deshacer el respaldo?» no se esconde; al salir de Familia se cancela el temporizador.
+  useEffect(() => {
+    if (!anterior || dudaDeshacer) return;
+    return vencerDeshacer(deshacerHasta, Date.now(), () => {
+      setAnterior(null);
+      setCargado(null);
+    });
+  }, [anterior, dudaDeshacer, deshacerHasta]);
   const [modoPared, setModoPared] = useModoPared();
   const { proteger } = useCandado();
   const archivo = useRef<HTMLInputElement>(null);
@@ -73,6 +86,7 @@ export default function VistaAjustes() {
     const ok = await reemplazarTodo(nuevo);
     setAnterior(ok ? antes : null);
     setCargado(ok ? actual() : null);
+    setDeshacerHasta(ok ? Date.now() + DESHACER_RESPALDO_MS : 0);
     setMsg(ok ? listo + noGuarda : motivoFallo("todo") === "grande" ? `No se pudo: ${TEXTO_GRANDE} Tus datos siguen como estaban.` : fallo);
   };
 
@@ -106,14 +120,18 @@ export default function VistaAjustes() {
     await volverA(anterior);
   };
 
-  const cargarRespaldo = (nuevo: EstadoApp) =>
-    reemplazar(
+  const cargarRespaldo = (respaldo: EstadoApp) => {
+    // Un respaldo de antes de los alimentos de la casa (no los trae) dejó el menú sin `alimentoId`: «Yogur» vuelve
+    // a su alimento por el nombre, con los alimentos que la familia tiene ahora (se conservan al cargarlo).
+    const nuevo = respaldo.alimentos === undefined ? { ...respaldo, plan: revincularAlimentos(respaldo.plan, actual().alimentos ?? []) } : respaldo;
+    return reemplazar(
       nuevo,
       nube ? "✓ Respaldo cargado en todos los equipos." : "✓ Respaldo cargado.",
       nube
         ? "No se pudo cargar: no hay conexión con la nube. Tus datos siguen como estaban."
         : "No se pudo cargar: no cabe en el almacenamiento de este equipo (las fotos ocupan mucho). Tus datos siguen como estaban.",
     );
+  };
 
   const importar = async (f: File) => {
     let crudo: unknown;
@@ -368,7 +386,7 @@ export default function VistaAjustes() {
             </p>
             <p className="text-base text-tinta-suave">El respaldo trae {resumenRespaldo(porCargar.estado)}.</p>
             <Boton onClick={exportar}>⬇️ Descargar antes una copia de lo de ahora</Boton>
-            <p className="text-base text-tinta-suave">Si te equivocas, toca «Deshacer» enseguida, antes de salir de Familia.</p>
+            <p className="text-base text-tinta-suave">Si te equivocas, toca «Deshacer» enseguida: se puede durante 2 minutos, antes de salir de Familia.</p>
           </div>
         </Modal>
       )}

@@ -359,5 +359,32 @@ await caso("V10 tope de pedidos por familia y día", async () => {
   ok("V10 al otro día se puede de nuevo", r.status === 200 && r.datos.recetas?.[0]?.ok === true, r);
 });
 
+// Ronda 3: una verificadora supuso un tope menor (40 pedidos). El de verdad, el que dice el README, es 80 tandas
+// por familia y día de Chile: la 80 pasa, la 81 no, y el día cambia a la medianoche de Santiago (no de UTC).
+await caso("V10b el tope es 80 tandas por familia y día de Chile", async () => {
+  antes();
+  ok("V10b MAX_TANDAS_DIA es 80", MAX_TANDAS_DIA === 80, MAX_TANDAS_DIA);
+  const diaDe = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+  // Al minuto antes de la medianoche de Chile.
+  const ahora = reloj.ahora();
+  const hoy = diaDe(ahora);
+  let fin = ahora;
+  for (let paso = 3600_000; paso >= 60_000; paso /= 60) while (diaDe(fin + paso) === hoy) fin += paso;
+  desfase += fin - ahora;
+  const k = `varias-uso/fam1/${diaDe(reloj.ahora())}`;
+  ok("V10b todavía es el mismo día de Chile", diaDe(reloj.ahora()) === hoy, diaDe(reloj.ahora()));
+  await C.almacen().setJSON(k, { n: 79 });
+  sim.reiniciar();
+  let r = await pedir({ recetas: [CHARQUICAN] });
+  ok("V10b la tanda 80 pasa", r.status === 200 && r.datos.recetas?.[0]?.ok === true, r);
+  const n80 = ((await C.almacen().get(k, { type: "json" })) as { n: number } | null)?.n;
+  ok("V10b quedan 80 anotadas", n80 === 80, n80);
+  r = await pedir({ recetas: [CHARQUICAN] });
+  ok("V10b la 81 no (tope_dia)", r.status === 200 && r.datos.codigo === "tope_dia", r);
+  desfase += 2 * 60_000; // pasó la medianoche de Santiago
+  r = await pedir({ recetas: [CHARQUICAN] });
+  ok("V10b pasada la medianoche de Chile, se puede de nuevo", r.status === 200 && r.datos.recetas?.[0]?.ok === true, { r, dia: diaDe(reloj.ahora()) });
+});
+
 info(`versión de la instrucción: ${VERSION_PROMPT_VARIAS}; esquema de varias ≠ el de un dictado: ${JSON.stringify(ESQUEMA_VARIAS_JSON) !== JSON.stringify(ESQUEMA_JSON)}`);
 await terminar(() => sim.cerrar());

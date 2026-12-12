@@ -58,6 +58,32 @@ await caso("interpretarCompra", () => {
   ok("«2 tarros de leche» es de Lácteos", adivinarCategoriaIngrediente(interpretarCompra("2 tarros de leche").nombre) === "Lácteos y huevos");
 });
 
+// Ronda 3: «2 pack cerveza» quedaba como «2 pack cerveza» (unidad) y no se juntaba con la cerveza de una receta.
+await caso("packs, six-packs y cajas son paquetes", () => {
+  const casos: [string, { nombre: string; cantidad: number | null; unidad: Unidad }][] = [
+    ["2 pack cerveza", { nombre: "cerveza", cantidad: 2, unidad: "paquete" }],
+    ["2 packs de cerveza", { nombre: "cerveza", cantidad: 2, unidad: "paquete" }],
+    ["1 six-pack de cerveza", { nombre: "cerveza", cantidad: 1, unidad: "paquete" }],
+    ["1 six pack cerveza", { nombre: "cerveza", cantidad: 1, unidad: "paquete" }],
+    ["2 sixpack de cerveza", { nombre: "cerveza", cantidad: 2, unidad: "paquete" }],
+    ["3 cajas de leche", { nombre: "leche", cantidad: 3, unidad: "paquete" }],
+    ["1 caja de té", { nombre: "té", cantidad: 1, unidad: "paquete" }],
+    ["1 cajita de jugo", { nombre: "jugo", cantidad: 1, unidad: "paquete" }],
+    // Sin producto después, o un envase que es el producto: queda tal cual.
+    ["2 pack", { nombre: "2 pack", cantidad: null, unidad: "unidad" }],
+    ["1 caja de regalo", { nombre: "caja de regalo", cantidad: 1, unidad: "unidad" }],
+    // Lo de antes sigue igual.
+    ["2 coca-cola", { nombre: "coca-cola", cantidad: 2, unidad: "unidad" }],
+    ["3 huevos", { nombre: "huevos", cantidad: 3, unidad: "unidad" }],
+  ];
+  for (const [t, esperado] of casos) igual(`«${t}»`, interpretarCompra(t), esperado);
+  igual("«2 pack cerveza» es de Bebidas", adivinarCategoriaIngrediente(interpretarCompra("2 pack cerveza").nombre), "Bebidas");
+  // Escrito sin cantidad, el envase tampoco cambia la categoría.
+  for (const t of ["pack de cerveza", "six-pack de cervezas", "caja de leche"]) ok(`«${t}» no es «Otros»`, adivinarCategoriaIngrediente(t) !== "Otros", adivinarCategoriaIngrediente(t));
+  // En una receta, «1 caja de crema» es un paquete.
+  igual("unidadYResto «cajas de crema»", unidadYResto("cajas de crema"), { unidad: "paquete", factor: 1, suma: 0, resto: "crema", conUnidad: true });
+});
+
 seccion("3. Lo mínimo por unidad");
 await caso("muy poco", () => {
   for (const [t, u] of [["0,001", "kg"], ["0,004", "l"], ["0,05", "g"], ["0,1", "taza"], ["0,1", "cda"], ["0,1", "unidad"]] as [string, Unidad][]) {

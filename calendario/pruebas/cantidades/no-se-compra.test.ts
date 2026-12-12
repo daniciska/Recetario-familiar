@@ -23,7 +23,7 @@ import {
 import { normalizarGuardado, normalizarReceta, normalizarRespaldo } from "../../lib/datos/normalizar.ts";
 import { RepositorioNube } from "../../lib/datos/repositorioNube.ts";
 import { DemasiadoGrande } from "../../lib/datos/repositorio.ts";
-import { cambiadasDesde, deshacerSalvo, listaNombres } from "../../lib/respaldo.ts";
+import { DESHACER_RESPALDO_MS, cambiadasDesde, deshacerSalvo, listaNombres, vencerDeshacer } from "../../lib/respaldo.ts";
 import { RepositorioLocal, PREFIJO } from "../../lib/datos/repositorioLocal.ts";
 import { CLAVES } from "../../lib/datos/claves.ts";
 import { COLECCIONES_OPCIONALES } from "../../lib/datos/tipos.ts";
@@ -504,6 +504,32 @@ await caso("7", async () => {
   const anterior = { ...estadoEjemplo(), recetas: [] };
   const mezcla = deshacerSalvo(anterior, ahora, cambiadas);
   ok("7.16 «Deshacer lo demás» vuelve las recetas a antes y deja las compras de ahora", mezcla.recetas.length === 0 && mezcla.compras.some((c) => c.id === "c_nuevo"));
+});
+
+// Ronda 3: «↩ Deshacer» del respaldo no vencía nunca (se podía deshacer horas después, pisando lo de todos).
+seccion("8. «Deshacer» del respaldo vence a los 2 minutos");
+await caso("vencerDeshacer", () => {
+  ok("8.1 son 2 minutos", DESHACER_RESPALDO_MS === 120_000, DESHACER_RESPALDO_MS);
+  const programados: { ms: number; fn: () => void; vivo: boolean }[] = [];
+  const reloj = {
+    setTimeout: (fn: () => void, ms: number) => (programados.push({ ms, fn, vivo: true }), programados.length - 1),
+    clearTimeout: (i: number) => void (programados[i] && (programados[i].vivo = false)),
+  };
+  let vencio = 0;
+  const t0 = 1_000_000;
+  const limpiar = vencerDeshacer(t0 + DESHACER_RESPALDO_MS, t0, () => vencio++, reloj);
+  ok("8.2 se programa para 2 minutos después", programados[0]?.ms === 120_000, programados);
+  programados[0].fn();
+  ok("8.3 al cumplirse, se esconde", vencio === 1);
+  // Al salir de Familia (el componente se desmonta) se cancela: no queda un temporizador colgando.
+  const limpiar2 = vencerDeshacer(t0 + DESHACER_RESPALDO_MS, t0 + 30_000, () => vencio++, reloj);
+  ok("8.4 lo que falta (pasaron 30 s → 90 s)", programados[1]?.ms === 90_000, programados[1]);
+  limpiar2();
+  ok("8.5 al desmontar se cancela", programados[1].vivo === false);
+  // Ya vencido (p. ej. se volvió de la pregunta «¿Deshacer el respaldo?» después del plazo): vence al tiro.
+  vencerDeshacer(t0, t0 + 5_000, () => vencio++, reloj);
+  ok("8.6 si ya pasó el plazo, vence al tiro", programados[2]?.ms === 0, programados[2]);
+  limpiar();
 });
 
 await terminar();
