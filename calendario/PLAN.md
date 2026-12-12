@@ -441,6 +441,34 @@ README → Varias recetas, la fila de Compras y Respaldo):
   y 320×568 de noche) y pared (1280×800 y 800×1280); Calendario, Tareas, Familia, Compras y Menú de la pared
   idénticos píxel a píxel a la versión publicada.
 
+### Hecho (sin publicar) · Tercera vuelta de las verificadoras (12 dic 2026)
+La familia pidió acortar a una sola revisión más, así que ésta fue la última corrección antes de mostrarle el panel.
+La tercera revisión encontró 16 cosas (1 grave, 10 medianas, 5 menores); se reprodujo y corrigió cada una, y cada
+caso quedó en las pruebas (ver README → Varias recetas):
+- **Varias recetas** (el corpus `pruebas/varias/corpus.test.ts` pasó de 82 a 154 textos): el nombre con sus
+  ingredientes separados por comas en la línea de abajo vuelve a ser una receta (con 5 o más daba una receta por
+  ingrediente); se entiende el WhatsApp copiado de Android o WhatsApp Web («[20:15, 12/12/2026] Mamá: …»); el nombre,
+  una línea en blanco y los ingredientes debajo; «Tomate: 3» bajo cualquier nombre; un plato después de otro abre
+  receta nueva; «▪️ 500 g de carne», «kilo y medio de papas»; los encabezados «Almuerzos:» o «Para la once:»; las
+  planillas con una columna por ingrediente, con el día en la primera columna o con «;»; las líneas de sistema de
+  WhatsApp («audio omitido», «<adjunto: …>», «Llamada perdida») y las despedidas («Saludos a la Rosita», «Feliz
+  domingo») ya no son recetas; «Besitos de coco» y «Besos de negra» sí lo son; «Ya, aquí va la cazuela:» deja
+  «Cazuela»; «*Pastel de choclo* 🌽» queda sin asteriscos y un nombre largo sigue siendo nombre.
+- **La revisión:** una tarjeta con un plato sin cantidad entre los ingredientes viene abierta (puede ser otra receta
+  que se juntó); una tarjeta sin nombre queda sin marcar, no muestra el aviso viejo ni *Reintentar* y al tocar su
+  casilla se abre el nombre.
+- **Compras en el teléfono:** la línea con las recetas usa dos renglones, para que «(sin cantidad)» no quede cortado.
+- La prueba en el navegador de *📥 Importar* (`pruebas/recetas/importar.e2e.mjs`) revisa «Decía:» y «Dijo:» en el
+  campo editable y sirve una copia de `out/`.
+- Quedó anotado, sin tocar por ahora: «una pizca de comino» se lee como 1 pizca (una prueba ya lo pide así para la
+  sal); después de un bloque, un párrafo suelto que es una sola palabra («Albahaca», «Zapallo») puede ser ingrediente
+  o receta y se deja como receta para revisar; «Té con canela» justo debajo de «Té de hojas de naranjo» queda como
+  ingrediente; «Manteca» y otros nombres sueltos caen en «Otros» en Compras.
+- Probado: `bash pruebas/correr.sh` entero, el corpus de las verificadoras (100 de 101; la que falta es la pizca),
+  `varias.e2e.mjs`, `importar.e2e.mjs`, las sondas de las verificadoras, un recorrido de Varias en el teléfono
+  (390×844 desde el ícono, 360×800 y 320×568 de noche) y la pared (1280×800 y 800×1280): Calendario, Tareas, Familia,
+  Compras y Menú idénticos píxel a píxel a la versión publicada.
+
 ### Pendiente · Cambiar sólo un día de un evento que se repite (pedido de la familia, 10 nov 2026)
 Ejemplo: las niñas van al colegio de 8:30 a 15:00 todos los días, pero hoy salen más temprano; o hay un feriado
 interno del colegio y la clase de ese día no va.
