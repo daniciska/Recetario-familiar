@@ -13,11 +13,12 @@ import {
   esIPhoneOIPad,
   esIconoDeInicioIOS,
   leerRecienUnido,
+  nombreFamiliaVisible,
   ocultarAvisoSinFamilia,
   olvidarRecienUnido,
 } from "@/lib/datos/nube";
 import { esFamiliaDeEjemplo } from "@/lib/ejemplo";
-import { DONDE_INVITAR, UnirseConCodigoModal, textoIconoCorto, textoIconoPorQue } from "./Nube";
+import { DONDE_INVITAR, EmpezarFamiliaModal, UnirseConCodigoModal, textoIconoCorto, textoIconoPorQue } from "./Nube";
 import { cx } from "./ui";
 
 const claseBoton =
@@ -35,6 +36,7 @@ export function AvisoSinFamilia({ compacto }: { compacto: boolean }) {
   const [oculto, setOculto] = useState(avisoSinFamiliaOculto);
   const [icono] = useState(esIconoDeInicioIOS);
   const [uniendo, setUniendo] = useState(false);
+  const [empezando, setEmpezando] = useState(false);
   const [porQue, setPorQue] = useState(false);
   const idPorQue = useId();
   if (nube || oculto) return null;
@@ -91,13 +93,31 @@ export function AvisoSinFamilia({ compacto }: { compacto: boolean }) {
             </p>
           )}
         </div>
-        {/* En el teléfono, los dos botones lado a lado (el texto baja a dos líneas) para que la franja sea más baja. */}
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+        {/* En el teléfono, los botones lado a lado (el texto baja a dos líneas) para que la franja sea más baja.
+            Con la familia de ejemplo, primero «Empezar mi familia» (una propia, vacía: EmpezarFamiliaModal). */}
+        <div className={cx("grid w-full gap-2 sm:flex sm:w-auto sm:flex-wrap", ejemplo ? "grid-cols-3" : "grid-cols-2")}>
+          {ejemplo && (
+            <button
+              type="button"
+              onClick={() => setEmpezando(true)}
+              aria-label="Empezar mi familia"
+              className={cx(claseBoton, compacto ? "min-h-11" : "min-h-12", "bg-acento text-acento-tinta shadow-sm", "cel:min-h-11 cel:rounded-xl cel:px-2 cel:text-sm")}
+            >
+              Empezar mi familia
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setUniendo(true)}
             aria-label="Unirme con un código"
-            className={cx(claseBoton, compacto ? "min-h-11" : "min-h-12", "bg-acento text-acento-tinta shadow-sm", "cel:min-h-11 cel:rounded-xl cel:text-sm")}
+            className={cx(
+              claseBoton,
+              compacto ? "min-h-11" : "min-h-12",
+              // Con «Empezar mi familia» al lado, éste va con borde (los dos llenos confunden cuál es cuál).
+              ejemplo ? "bg-superficie text-acento ring-2 ring-inset ring-acento" : "bg-acento text-acento-tinta shadow-sm",
+              "cel:min-h-11 cel:rounded-xl cel:text-sm",
+              ejemplo && "cel:px-2",
+            )}
           >
             <span className="cel:hidden">Unirme con un código</span>
             <span className="hidden cel:inline">Unirme con código</span>
@@ -109,7 +129,7 @@ export function AvisoSinFamilia({ compacto }: { compacto: boolean }) {
               setOculto(true);
             }}
             aria-label="Usar sólo en este equipo"
-            className={cx(claseBoton, compacto ? "min-h-11" : "min-h-12", "bg-superficie text-tinta", "cel:min-h-11 cel:rounded-xl cel:text-sm")}
+            className={cx(claseBoton, compacto ? "min-h-11" : "min-h-12", "bg-superficie text-tinta", "cel:min-h-11 cel:rounded-xl cel:text-sm", ejemplo && "cel:px-2")}
           >
             <span className="cel:hidden">Usar sólo en este equipo</span>
             <span className="hidden cel:inline">Usar sólo aquí</span>
@@ -128,18 +148,20 @@ export function AvisoSinFamilia({ compacto }: { compacto: boolean }) {
         )}
       </section>
       {uniendo && <UnirseConCodigoModal alCerrar={() => setUniendo(false)} />}
+      {empezando && <EmpezarFamiliaModal alCerrar={() => setEmpezando(false)} />}
     </>
   );
 }
 
 /** "Listo: este equipo quedó unido" después de la recarga que sigue a unirse o a crear la familia. */
 export function AvisoRecienUnido() {
-  const { nube } = useDatos();
+  const { estado, nube } = useDatos();
   // Se lee una vez al abrir y se borra enseguida: es para esta recarga, no para la próxima.
   const [como, setComo] = useState(leerRecienUnido);
   const [safariIOS] = useState(() => esIPhoneOIPad() && !esIconoDeInicioIOS());
   useEffect(() => olvidarRecienUnido(), []);
   if (!nube || !como) return null;
+  const nombre = nombreFamiliaVisible(estado.ajustes.nombreFamilia, nube.familia.nombre);
 
   return (
     <section
@@ -150,8 +172,8 @@ export function AvisoRecienUnido() {
       <div className="min-w-0 flex-1 space-y-1">
         <p className="text-lg font-extrabold">
           {como === "creada"
-            ? `✅ Listo: «${nube.familia.nombre}» quedó en la nube. Para sumar otro equipo: ${DONDE_INVITAR}.`
-            : `✅ Listo: este equipo quedó unido a «${nube.familia.nombre}».`}
+            ? `✅ Listo: «${nombre}» quedó en la nube. Para sumar otro equipo: ${DONDE_INVITAR}.`
+            : `✅ Listo: este equipo quedó unido a «${nombre}».`}
         </p>
         {safariIOS && (
           <p className="text-base">

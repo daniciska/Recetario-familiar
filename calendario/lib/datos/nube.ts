@@ -53,6 +53,15 @@ export function tomarAviso(): string | null {
   }
 }
 
+/**
+ * El nombre de la familia que se muestra en un equipo unido: el de Familia → «Nombre de la familia» (se
+ * comparte con los demás equipos). El de la nube (`familia.nombre` de la sesión) queda como se creó la
+ * familia y antes se creaba con la de ejemplo: «Familia Rojas».
+ */
+export function nombreFamiliaVisible(nombreEnAjustes: string, nombreEnLaNube: string): string {
+  return nombreEnAjustes.trim() || nombreEnLaNube;
+}
+
 /** No se pudo hablar con la nube (sin internet, servidor caído o demoró demasiado). */
 export class SinConexion extends Error {
   constructor() {

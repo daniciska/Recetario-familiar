@@ -12,14 +12,18 @@ import {
   anotarRecienUnido,
   api,
   borrarSesion,
+  esIPhoneOIPad,
   esIconoDeInicioIOS,
   guardarSesion,
   leerSesion,
   nombreDeEsteEquipo,
+  nombreFamiliaVisible,
 } from "@/lib/datos/nube";
 import { descargarRespaldo } from "@/lib/respaldo";
+import { esFamiliaDeEjemplo } from "@/lib/ejemplo";
+import { familiaNueva, nombresLimpios } from "@/lib/familiaNueva";
 import { TEXTOS } from "@/lib/dictados/textos";
-import { Boton, Entrada, Modal, claseInput, cx } from "./ui";
+import { Boton, BotonIcono, Campo, Entrada, Modal, claseInput, cx } from "./ui";
 
 const SIN_RED = "No hay conexión con la nube. Revisa el wifi e inténtalo de nuevo.";
 const formatoCodigo = (c: string) => (c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
@@ -39,17 +43,17 @@ export const DONDE_INVITAR = "⚙️\u00a0Familia → Compartir entre equipos �
  * guarda sus datos aparte de Safari, así que unirse con el QR de la Cámara (que abre Safari) no la une.
  */
 export function textoIconoIOS(): string {
-  return `En el ${equipoIOS()}, el ícono de la pantalla de inicio no comparte lo de Safari: aunque te hayas unido en Safari, aquí hay que unirse de nuevo. Pide un código nuevo en otro equipo (${DONDE_INVITAR}) y escríbelo aquí.`;
+  return `En el ${equipoIOS()}, el ícono de la pantalla de inicio no comparte lo de Safari: aquí hay que unirse aparte, aunque te hayas unido en Safari. Escribe aquí el código de la invitación; si ya lo usaste en Safari, pide uno nuevo en otro equipo (${DONDE_INVITAR}).`;
 }
 
 /** textoIconoIOS en una línea: para la franja de arriba (el texto largo queda en «Unirme con un código»). */
 export function textoIconoCorto(): string {
-  return `En el ${equipoIOS()}, el ícono no comparte lo de Safari: únete aquí con un código nuevo.`;
+  return `En el ${equipoIOS()}, el ícono no comparte lo de Safari: únete aquí con el código.`;
 }
 
 /** El resto de textoIconoIOS, para el «¿Por qué?» de la franja (va después de textoIconoCorto). */
 export function textoIconoPorQue(): string {
-  return `Aunque te hayas unido en Safari, aquí hay que unirse de nuevo: el ícono funciona como otro equipo y no ve lo que se hizo en Safari. El código nuevo se pide en un equipo ya unido (${DONDE_INVITAR}) y se escribe aquí.`;
+  return `Aunque te hayas unido en Safari, aquí hay que unirse de nuevo: el ícono funciona como otro equipo y no ve lo que se hizo en Safari. Si ya usaste el código en Safari, pide uno nuevo en un equipo ya unido (${DONDE_INVITAR}) y escríbelo aquí.`;
 }
 
 const equipoIOS = () => (nombreDeEsteEquipo() === "iPad" ? "iPad" : "iPhone");
@@ -132,6 +136,182 @@ export function UnirseConCodigoModal({ alCerrar }: { alCerrar: () => void }) {
   );
 }
 
+/**
+ * «Empezar mi familia» (desde la franja de la familia de ejemplo o desde Familia → Crear la familia en la
+ * nube): una familia propia y vacía, sólo con los nombres que se escriben; la familia de ejemplo no se sube.
+ * Se crea en la nube (la copia de este equipo se reemplaza por la familia nueva y se sube al abrir, como
+ * «Crear y subir»). Si ya hay una familia en la nube, lleva a «Unirme con un código»; sin conexión con la
+ * nube, ofrece empezarla sólo en este equipo.
+ */
+export function EmpezarFamiliaModal({ alCerrar }: { alCerrar: () => void }) {
+  const { estado, reemplazarTodo } = useDatos();
+  const [nombreFamilia, setNombreFamilia] = useState("");
+  const [nombres, setNombres] = useState<string[]>(["", ""]);
+  const [ocupado, setOcupado] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  /** "ya-hay": la nube ya tiene una familia (sólo se puede unir); "sin-nube": no hay conexión con la nube. */
+  const [problema, setProblema] = useState<"ya-hay" | "sin-nube" | null>(null);
+  const [uniendo, setUniendo] = useState(false);
+  const listos = nombresLimpios(nombres);
+
+  if (uniendo) return <UnirseConCodigoModal alCerrar={alCerrar} />;
+
+  const nueva = () => familiaNueva(nombreFamilia, nombres, estado.ajustes);
+
+  const empezar = async () => {
+    setOcupado(true);
+    setMsg(null);
+    try {
+      const f = nueva();
+      const { status, datos } = await api<{ token?: string; equipoId?: string; familia?: { id: string; nombre: string }; error?: string }>(
+        "/api/familia",
+        { metodo: "POST", cuerpo: { nombre: f.ajustes.nombreFamilia, nombreEquipo: nombreDeEsteEquipo() } },
+      );
+      if (status === 409) return setProblema("ya-hay");
+      if (status === 404) return setProblema("sin-nube"); // un sitio sin las funciones de la nube
+      if (status !== 201 || !datos.token) return setMsg(datos.error ?? "No se pudo crear la familia. Inténtalo de nuevo.");
+      // La copia de este equipo pasa a ser la familia nueva (sin nada del ejemplo) y, al abrir, se sube.
+      if (!(await reemplazarTodo(f))) return setMsg("No se pudo guardar en este equipo. Inténtalo de nuevo.");
+      try {
+        guardarSesion({ token: datos.token, equipoId: datos.equipoId!, familia: datos.familia!, pendienteSubir: true });
+      } catch {
+        return setMsg("Este navegador no deja guardar datos (¿ventana privada?): ábrela en una ventana normal para conectarla a la nube.");
+      }
+      anotarRecienUnido("creada");
+      location.reload();
+    } catch (e) {
+      if (e instanceof SinConexion) setProblema("sin-nube");
+      else setMsg(mensajeDe(e, "No se pudo crear la familia. Inténtalo de nuevo."));
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const soloAqui = async () => {
+    setOcupado(true);
+    const ok = await reemplazarTodo(nueva());
+    setOcupado(false);
+    if (ok) alCerrar();
+    else setMsg("No se pudo guardar en este equipo.");
+  };
+
+  return (
+    <Modal
+      titulo="Empezar mi familia"
+      alCerrar={alCerrar}
+      ancho="max-w-lg"
+      pie={
+        problema === "ya-hay" ? (
+          <>
+            <Boton variante="fantasma" onClick={alCerrar}>
+              Cerrar
+            </Boton>
+            <Boton variante="primario" onClick={() => setUniendo(true)}>
+              Unirme con un código
+            </Boton>
+          </>
+        ) : problema === "sin-nube" ? (
+          <>
+            <Boton variante="fantasma" onClick={() => setProblema(null)}>
+              Volver
+            </Boton>
+            <Boton variante="primario" disabled={ocupado} onClick={soloAqui}>
+              Empezarla sólo aquí
+            </Boton>
+          </>
+        ) : (
+          <>
+            <Boton variante="fantasma" onClick={alCerrar}>
+              Cancelar
+            </Boton>
+            <Boton variante="primario" disabled={!listos.length || ocupado} onClick={empezar}>
+              {ocupado ? "Creando…" : "Empezar"}
+            </Boton>
+          </>
+        )
+      }
+    >
+      {problema === "ya-hay" ? (
+        <div className="space-y-3 text-lg">
+          <p className="font-bold">Ya hay una familia en la nube: la empezaron en otro equipo.</p>
+          <p>
+            Para usar la misma, únete con un código. Pídelo en el equipo donde la empezaron: <strong>{DONDE_INVITAR}</strong>.
+          </p>
+          <p className="text-base text-tinta-suave">No se cambió nada en este equipo.</p>
+        </div>
+      ) : problema === "sin-nube" ? (
+        <div className="space-y-3 text-lg">
+          <p className="font-bold">{SIN_RED}</p>
+          <p>
+            También puedes empezarla sólo en este equipo, con los mismos nombres. Después la subes a la nube desde ⚙️ Familia →
+            Compartir entre equipos.
+          </p>
+        </div>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (listos.length && !ocupado) empezar();
+          }}
+        >
+          <p className="text-lg">
+            Se empieza vacía, sólo con los nombres que escribas. Lo de la familia de ejemplo no se guarda.
+          </p>
+          <Campo etiqueta="Nombre de la familia">
+            <Entrada value={nombreFamilia} onChange={(e) => setNombreFamilia(e.target.value)} placeholder="Ej.: Familia Pérez" maxLength={60} autoComplete="off" />
+          </Campo>
+          <div>
+            <span className="mb-1.5 block text-base font-bold text-tinta-suave cel:mb-1 cel:text-sm">¿Quiénes son? (después se cambian en Familia)</span>
+            <div className="space-y-2">
+              {nombres.map((n, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <Entrada
+                    value={n}
+                    onChange={(e) => setNombres((l) => l.map((x, j) => (j === i ? e.target.value : x)))}
+                    placeholder={i === 0 ? "Ej.: Ana" : "Otro nombre"}
+                    aria-label={`Persona ${i + 1}`}
+                    maxLength={40}
+                    autoComplete="off"
+                    autoCapitalize="words"
+                  />
+                  {nombres.length > 1 && (
+                    <BotonIcono etiqueta={`Quitar a la persona ${i + 1}`} className="bg-transparent text-xl text-tinta-suave" onClick={() => setNombres((l) => l.filter((_, j) => j !== i))}>
+                      ✕
+                    </BotonIcono>
+                  )}
+                </div>
+              ))}
+            </div>
+            {nombres.length < 12 && (
+              <Boton className="mt-2" onClick={() => setNombres((l) => [...l, ""])}>
+                ＋ Otra persona
+              </Boton>
+            )}
+          </div>
+          <p className="text-base text-tinta-suave">
+            Queda en la nube, para que el teléfono, el tablet y la pantalla de la pared vean lo mismo. Después invitas a los demás
+            equipos desde ⚙️ Familia.
+          </p>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base">
+            <span>¿Ya la empezaron en otro equipo?</span>
+            <Boton variante="suave" onClick={() => setUniendo(true)}>
+              Unirme con un código
+            </Boton>
+          </p>
+          {msg && (
+            <p role="alert" className="text-lg font-bold">
+              {msg}
+            </p>
+          )}
+          {/* Enter en un campo envía; el botón de verdad está en el pie. */}
+          <button type="submit" hidden />
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 /** Sección de Familia → "Compartir entre equipos". */
 export function SeccionNube() {
   const { nube } = useDatos();
@@ -145,7 +325,9 @@ export function SeccionNube() {
 
 function Conectar() {
   const { estado } = useDatos();
-  const [creando, setCreando] = useState(false);
+  // Con la familia de ejemplo no se sube nada: se empieza una familia propia, vacía (EmpezarFamiliaModal).
+  // Se decide al tocar el botón (al empezarla, deja de ser la de ejemplo y no debe cambiar de ventana).
+  const [creando, setCreando] = useState<false | "empezar" | "subir">(false);
   const [codigo, setCodigo] = useState("");
   const [uniendo, setUniendo] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -183,7 +365,7 @@ function Conectar() {
       </p>
       {icono && <p className="mb-3 rounded-2xl bg-acento-suave px-4 py-3 text-lg">{textoIconoIOS()}</p>}
       <div className="flex flex-wrap gap-3">
-        <Boton variante="primario" onClick={() => setCreando(true)}>
+        <Boton variante="primario" onClick={() => setCreando(esFamiliaDeEjemplo(estado) ? "empezar" : "subir")}>
           ☁️ Crear la familia en la nube
         </Boton>
       </div>
@@ -197,7 +379,8 @@ function Conectar() {
       </div>
       {msg && <p className="mt-3 text-lg font-bold">{msg}</p>}
 
-      {creando && (
+      {creando === "empezar" && <EmpezarFamiliaModal alCerrar={() => setCreando(false)} />}
+      {creando === "subir" && (
         <Modal
           titulo="Crear la familia en la nube"
           alCerrar={() => setCreando(false)}
@@ -233,6 +416,9 @@ export function UnirseModal({ codigo, alCerrar }: { codigo: string; alCerrar: ()
   const [familia, setFamilia] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // En Safari del iPhone o iPad (el QR de Invitar abre ahí) se recomienda la app del ícono, que guarda sus
+  // datos aparte: unirse aquí gastaría el código para el ícono. «Unirme aquí en Safari» sigue a la mano.
+  const [safariIOS] = useState(() => esIPhoneOIPad() && !esIconoDeInicioIOS());
 
   useEffect(() => {
     if (nube) return;
@@ -274,8 +460,8 @@ export function UnirseModal({ codigo, alCerrar }: { codigo: string; alCerrar: ()
             {nube ? "Cerrar" : "Cancelar"}
           </Boton>
           {!nube && (
-            <Boton variante="primario" disabled={!familia || ocupado} onClick={unirse}>
-              {ocupado ? "Uniendo…" : "Unirme"}
+            <Boton variante={safariIOS ? "suave" : "primario"} disabled={!familia || ocupado} onClick={unirse}>
+              {ocupado ? "Uniendo…" : safariIOS ? "Unirme aquí en Safari" : "Unirme"}
             </Boton>
           )}
         </>
@@ -283,7 +469,7 @@ export function UnirseModal({ codigo, alCerrar }: { codigo: string; alCerrar: ()
     >
       {nube ? (
         <p className="text-lg">
-          Este equipo ya está conectado a «{nube.familia.nombre}». Para unirlo a otra familia, primero desconéctalo en Familia →
+          Este equipo ya está conectado a «{nombreFamiliaVisible(estado.ajustes.nombreFamilia, nube.familia.nombre)}». Para unirlo a otra familia, primero desconéctalo en Familia →
           Compartir entre equipos.
         </p>
       ) : msg ? (
@@ -292,13 +478,36 @@ export function UnirseModal({ codigo, alCerrar }: { codigo: string; alCerrar: ()
         <p className="text-lg text-tinta-suave">Buscando la familia…</p>
       ) : (
         <div className="space-y-4 text-lg">
+          {safariIOS && (
+            <div className="space-y-2 rounded-2xl bg-acento-suave px-4 py-3" data-guia="como-app">
+              <p className="font-extrabold">¿La quieres como app, con su ícono? (recomendado)</p>
+              <ol className="list-decimal space-y-1 pl-6">
+                <li>
+                  Toca Compartir <span aria-hidden>(□↑)</span> → <strong>Agregar a pantalla de inicio</strong>.
+                </li>
+                <li>Ábrela desde el ícono y toca «Unirme con un código».</li>
+                <li>
+                  Escribe <strong className="num whitespace-nowrap text-xl tracking-widest">{formatoCodigo(limpiarCodigo(codigo))}</strong>
+                </li>
+              </ol>
+              <p className="text-base text-tinta-suave">
+                El código sirve una sola vez: si te unes aquí en Safari, para el ícono habrá que pedir otro.
+              </p>
+            </div>
+          )}
           <p>
-            Este equipo va a ver y cambiar los datos de <strong>«{familia}»</strong>.
+            {safariIOS ? "Si la vas a usar aquí en Safari: este" : "Este"} equipo va a ver y cambiar los datos de{" "}
+            <strong>«{familia}»</strong>.
           </p>
-          <p className="rounded-2xl bg-acento-suave px-4 py-3">
-            Lo que hay ahora en este equipo se reemplaza por lo de la familia. Si quieres guardarlo, descarga una copia antes.
-          </p>
-          <Boton onClick={() => descargarRespaldo(estado)}>⬇️ Descargar una copia de este equipo</Boton>
+          {/* Con la familia de ejemplo no hay nada que guardar. */}
+          {!esFamiliaDeEjemplo(estado) && (
+            <>
+              <p className="rounded-2xl bg-acento-suave px-4 py-3">
+                Lo que hay ahora en este equipo se reemplaza por lo de la familia. Si quieres guardarlo, descarga una copia antes.
+              </p>
+              <Boton onClick={() => descargarRespaldo(estado)}>⬇️ Descargar una copia de este equipo</Boton>
+            </>
+          )}
         </div>
       )}
     </Modal>
@@ -313,7 +522,7 @@ interface EquipoLista {
 }
 
 function FamiliaConectada() {
-  const { nube } = useDatos();
+  const { estado, nube } = useDatos();
   const [equipos, setEquipos] = useState<EquipoLista[] | null>(null);
   const [invitando, setInvitando] = useState(false);
   const [quitar, setQuitar] = useState<EquipoLista | null>(null);
@@ -361,7 +570,7 @@ function FamiliaConectada() {
   return (
     <>
       <p className="mb-3 text-lg">
-        Conectado a <strong>«{nube.familia.nombre}»</strong>{" "}
+        Conectado a <strong>«{nombreFamiliaVisible(estado.ajustes.nombreFamilia, nube.familia.nombre)}»</strong>{" "}
         <span className={cx("ml-1 whitespace-nowrap text-base font-bold", nube.conectado ? "text-ok" : "text-tinta-suave")}>
           {nube.conectado ? "● en línea" : "● sin conexión (se muestra la copia de este equipo)"}
         </span>
@@ -455,9 +664,10 @@ function InvitarModal({ token, alCerrar }: { token: string; alCerrar: () => void
     };
   }, [token]);
 
-  // El QR de unirse lleva el código; el segundo, sólo la dirección (para abrirla en Safari sin gastar el código).
+  // El QR lleva la invitación (…/#unirse=CÓDIGO). Escanearlo no gasta el código: abre la ventana de
+  // «Unir este equipo», que primero pregunta. En Safari del iPhone o iPad esa ventana explica cómo dejarla
+  // como app (el ícono guarda sus datos aparte) y muestra el código para escribirlo ahí.
   const svgUnirse = inv ? svgQR(`${direccion}/#unirse=${inv.codigo}`) : "";
-  const svgDireccion = inv ? svgQR(`${direccion}/`) : "";
 
   return (
     <Modal titulo="📲 Invitar otro equipo" alCerrar={alCerrar} ancho="max-w-lg">
@@ -469,35 +679,17 @@ function InvitarModal({ token, alCerrar }: { token: string; alCerrar: () => void
         <div className="space-y-4 text-center">
           <div className="mx-auto w-60 rounded-2xl bg-white p-2" role="img" aria-label="Código QR para unirse" dangerouslySetInnerHTML={{ __html: svgUnirse }} />
           <p className="text-lg">
-            En el iPhone o iPad, abre la <strong>Cámara</strong> y apunta al código: se une en Safari.
+            En el otro teléfono o tablet, abre la <strong>Cámara</strong> y apunta a este código.
           </p>
-          <p className="text-base text-tinta-suave">
-            O en el otro equipo: toca «Unirme con un código» (arriba) o ve a Familia → Compartir entre equipos, y escribe
-          </p>
+          <p className="text-base text-tinta-suave">O en el otro equipo toca «Unirme con un código» y escribe:</p>
           <p className="num font-display text-4xl font-semibold tracking-widest">{formatoCodigo(inv.codigo)}</p>
           <p className="text-base text-tinta-suave">Sirve una vez y vence en 24 horas.</p>
-          {/* La Cámara abre Safari, y en el iPhone el ícono de la pantalla de inicio guarda sus datos aparte:
-              si escanean el QR de arriba se une Safari y el código queda gastado para el ícono. */}
           <div className="space-y-3 rounded-2xl bg-acento-suave px-4 py-3 text-left text-base" data-guia="como-app">
             <p>
-              <strong>¿La quieren como app en el iPhone o iPad?</strong> Entonces <strong>no escaneen el QR de arriba</strong>: se
-              uniría Safari, no la app, y el código quedaría gastado.
+              <strong>En el iPhone o iPad</strong> el código se abre en Safari, y ahí mismo explica cómo dejarla como app (con su
+              ícono) antes de unirse. Escanearlo no gasta el código.
             </p>
-            <ol className="list-decimal space-y-1 pl-6">
-              <li>Escaneen este otro QR con la Cámara: sólo abre la dirección en Safari, sin unirse.</li>
-              <li>En Safari: Compartir → Agregar a pantalla de inicio.</li>
-              <li>
-                Ábranla desde el ícono, toquen «Unirme con un código» y escriban{" "}
-                <strong className="num whitespace-nowrap">{formatoCodigo(inv.codigo)}</strong>.
-              </li>
-            </ol>
-            <div
-              className="mx-auto w-40 rounded-2xl bg-white p-2"
-              role="img"
-              aria-label="Código QR sólo con la dirección (no une)"
-              dangerouslySetInnerHTML={{ __html: svgDireccion }}
-            />
-            <p className="text-tinta-suave">O manden la dirección (por WhatsApp, por ejemplo):</p>
+            <p className="text-tinta-suave">O manden la dirección (por WhatsApp, por ejemplo) junto con el código:</p>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={campoDireccion}
