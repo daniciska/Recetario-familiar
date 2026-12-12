@@ -44,9 +44,12 @@ export class RepositorioLocal implements Repositorio {
     }
   }
 
-  /** Todo o nada: si una clave no cabe, se deshace lo ya escrito y queda como estaba. */
+  /**
+   * Todo o nada: si una clave no cabe, se deshace lo ya escrito y queda como estaba. Una colección que no viene
+   * (las que pueden faltar, como los alimentos en un respaldo de antes) queda como estaba.
+   */
   async reemplazarTodo(estado: EstadoApp) {
-    const nuevos = CLAVES.map((c) => [c, JSON.stringify(estado[c])] as const);
+    const nuevos = CLAVES.filter((c) => estado[c] !== undefined).map((c) => [c, JSON.stringify(estado[c])] as const);
     const previos = new Map(CLAVES.map((c) => [c, localStorage.getItem(PREFIJO + c)]));
     // Primero lo más grande (recetas con fotos): si algo no cabe, falla antes de tocar lo demás.
     nuevos.sort((a, b) => b[1].length - a[1].length);

@@ -21,11 +21,12 @@ const CADA = 20_000;
 const COMPLETO_CADA = 30 * 60_000;
 /**
  * Va en cada guardado de una colección. Los equipos con la versión anterior a las recetas dictadas y a
- * los espacios del menú no lo mandan, y el servidor les repone lo que su normalizar descarta
- * (netlify/functions/api-datos.mts). Con 2, lo que llega se guarda tal cual (un equipo al día sí puede
- * borrar una duda o vaciar un espacio a propósito).
+ * los espacios del menú no lo mandan, y los de antes de «No se compra» mandan 2: el servidor les repone lo que
+ * su normalizar descarta (netlify/functions/api-datos.mts y la tabla de servidor/conservar.ts). Con 3, lo que
+ * llega se guarda tal cual (un equipo al día sí puede borrar una duda, vaciar un espacio o cambiar la
+ * categoría a propósito). El 3 también deja previstos los alimentos de la casa y las palabras de la familia.
  */
-const ESQUEMA = 2;
+const ESQUEMA = 3;
 
 export class RepositorioNube implements Repositorio {
   private copia = new RepositorioLocal();
@@ -218,7 +219,8 @@ export class RepositorioNube implements Repositorio {
         espera: 60_000,
       });
       if (status !== 200) throw new Error(datos.error ?? "No se pudo guardar");
-      for (const c of CLAVES) this.estado[c] = estado[c];
+      // Una colección que no viene (los alimentos en un respaldo de antes) el servidor la deja como estaba.
+      for (const c of CLAVES) if (estado[c] !== undefined) this.estado[c] = estado[c];
       this.versiones = { ...this.versiones, ...datos.versiones };
       this.recordarVersiones();
       await this.copia.reemplazarTodo(estado).catch(() => {});

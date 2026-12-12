@@ -1,13 +1,15 @@
 // Revisa y repara datos que vienen de afuera (localStorage o un respaldo), para que un archivo
 // mal formado o de otra versión nunca deje la app caída.
 
-import { CATEGORIAS, UNIDADES } from "../compras";
+import { CATEGORIAS, CATEGORIAS_INGREDIENTE, UNIDADES } from "../compras";
 import { colorPastel } from "../colores";
 import { canonico } from "../eventos";
 import { ID_DICTADO } from "../dictados/tipos";
 import type {
   Ajustes,
+  Alimento,
   CategoriaCompra,
+  CategoriaIngrediente,
   ComidaPlanificada,
   EstadoApp,
   Evento,
@@ -17,6 +19,7 @@ import type {
   Miembro,
   Momento,
   MovimientoEstrellas,
+  PalabraFamilia,
   PlanComidas,
   Premio,
   Receta,
@@ -32,6 +35,8 @@ const REPETICIONES: Repeticion[] = ["nunca", "diaria", "semanal", "mensual", "an
 const MOMENTOS: Momento[] = ["manana", "tarde", "noche"];
 const UNIDADES_OK = new Set<string>(UNIDADES.map((u) => u.valor));
 const CATEGORIAS_OK = new Set<string>(CATEGORIAS.map((c) => c.nombre));
+/** Las de un ingrediente: las de Compras y «No se compra» (esquema de datos 3). */
+const CATEGORIAS_INGREDIENTE_OK = new Set<string>(CATEGORIAS_INGREDIENTE.map((c) => c.nombre));
 
 type Obj = Record<string, unknown>;
 const esObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -139,7 +144,7 @@ function ingrediente(x: unknown): Ingrediente | null {
     nombre: txt(x.nombre),
     cantidad,
     unidad,
-    categoria: CATEGORIAS_OK.has(x.categoria as string) ? (x.categoria as CategoriaCompra) : "Otros",
+    categoria: CATEGORIAS_INGREDIENTE_OK.has(x.categoria as string) ? (x.categoria as CategoriaIngrediente) : "Otros",
     ...(comoLoDijo ? { comoLoDijo } : {}),
     // "≈" sólo tiene sentido con un número.
     ...(x.estimado === true && cantidad != null ? { estimado: true as const } : {}),
@@ -194,7 +199,11 @@ function itemComida(x: unknown): ItemComida | null {
   if (!esObj(x)) return null;
   const recetaId = txtOpc(x.recetaId);
   const texto = txtOpc(x.texto);
-  return recetaId || texto ? { ...(recetaId ? { recetaId } : {}), ...(texto ? { texto } : {}) } : null;
+  // Esquema 3: un alimento de la casa (etapa siguiente). Se conserva aunque esta versión todavía no lo muestre.
+  const alimentoId = txtOpc(x.alimentoId);
+  return recetaId || texto || alimentoId
+    ? { ...(recetaId ? { recetaId } : {}), ...(texto ? { texto } : {}), ...(alimentoId ? { alimentoId } : {}) }
+    : null;
 }
 
 /**
@@ -209,13 +218,15 @@ function plan(x: unknown): PlanComidas {
     if (!CLAVE_PLAN.test(k) || !esObj(v)) continue;
     const mas = Array.isArray(v.mas) ? v.mas.slice(0, MAX_ITEMS_COMIDA - 1).map(itemComida) : [];
     while (mas.length && !mas[mas.length - 1]) mas.pop();
+    const alimentoId = txtOpc(v.alimentoId);
     const c: ComidaPlanificada = {
       recetaId: txtOpc(v.recetaId),
       texto: txtOpc(v.texto),
+      ...(alimentoId ? { alimentoId } : {}),
       porciones: Math.max(1, Math.round(num(v.porciones) ?? 4)),
       ...(mas.length ? { mas } : {}),
     };
-    if (c.recetaId || c.texto || mas.length) p[k] = c;
+    if (c.recetaId || c.texto || alimentoId || mas.length) p[k] = c;
   }
   return p;
 }
@@ -283,6 +294,89 @@ function movimiento(x: unknown): MovimientoEstrellas | null {
   };
 }
 
+// ---------- Colecciones previstas (esquema de datos 3): alimentos y glosario ----------
+//
+// Todavía no tienen pantallas: la etapa siguiente las usa. Aquí se revisan los campos que ya se conocen y se
+// CONSERVAN los demás (texto, número, sí/no o algo chico), para que un equipo con esta versión no borre lo que
+// agregue la siguiente al cargar un respaldo o subir lo de este equipo. Sin valor (nunca se guardaron) quedan
+// sin valor: no se tocan al reemplazar todo.
+
+const MAX_PREVISTAS = 500;
+const CLAVE_EXTRA = /^[a-zA-Z][a-zA-Z0-9_]{0,40}$/;
+
+/** Los campos que esta versión no conoce, si son chicos (≤ 2.000 caracteres en JSON). */
+function extras(x: Obj, conocidos: readonly string[]): Obj {
+  const r: Obj = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(x)) {
+    if (conocidos.includes(k) || !CLAVE_EXTRA.test(k) || v === undefined || ++n > 30) continue;
+    const j = JSON.stringify(v);
+    if (j !== undefined && j.length <= 2000) r[k] = JSON.parse(j);
+  }
+  return r;
+}
+
+const unidadOk = (x: unknown): Unidad | undefined => (UNIDADES_OK.has(x as string) ? (x as Unidad) : undefined);
+
+/** Lista sin ids repetidos (gana el primero) y con un máximo. */
+function previstas<T extends { id: string }>(x: unknown, f: (y: unknown) => T | null): T[] {
+  const vistos = new Set<string>();
+  return lista(x, f)
+    .filter((y) => !vistos.has(y.id) && !!vistos.add(y.id))
+    .slice(0, MAX_PREVISTAS);
+}
+
+const CAMPOS_ALIMENTO = ["id", "nombre", "emoji", "categoria", "porPersona", "unidad", "compra", "noComprar"] as const;
+
+function alimento(x: unknown): Alimento | null {
+  if (!esObj(x)) return null;
+  const nombre = corto(x.nombre, 60);
+  if (!nombre) return null;
+  const unidad = unidadOk(x.unidad) ?? "unidad";
+  const pp = num(x.porPersona);
+  const compraUnidad = esObj(x.compra) ? unidadOk(x.compra.unidad) : undefined;
+  const trae = esObj(x.compra) ? num(x.compra.trae) : null;
+  return {
+    ...(extras(x, CAMPOS_ALIMENTO) as Partial<Alimento>),
+    id: id(x.id, "ali"),
+    nombre,
+    emoji: txt(x.emoji, "🍽️").slice(0, 16) || "🍽️",
+    categoria: CATEGORIAS_OK.has(x.categoria as string) ? (x.categoria as CategoriaCompra) : "Otros",
+    porPersona: unidad === "al gusto" || pp == null || pp < 0 || pp > 1000 ? null : pp,
+    unidad,
+    ...(compraUnidad ? { compra: { unidad: compraUnidad, ...(trae && trae > 0 && trae <= 1000 ? { trae } : {}) } } : {}),
+    ...(x.noComprar === true ? { noComprar: true as const } : {}),
+  };
+}
+
+const CAMPOS_PALABRA = ["id", "palabra", "significado", "cantidad", "unidad", "subrayar"] as const;
+
+function palabraFamilia(x: unknown): PalabraFamilia | null {
+  if (!esObj(x)) return null;
+  const palabra = corto(x.palabra, 80);
+  if (!palabra) return null;
+  const significado = corto(x.significado, 500);
+  const cantidad = num(x.cantidad);
+  const unidad = unidadOk(x.unidad);
+  return {
+    ...(extras(x, CAMPOS_PALABRA) as Partial<PalabraFamilia>),
+    id: id(x.id, "pal"),
+    palabra,
+    ...(significado ? { significado } : {}),
+    ...(cantidad != null && cantidad > 0 && cantidad <= 100000 ? { cantidad } : {}),
+    ...(unidad ? { unidad } : {}),
+    ...(x.subrayar === false ? { subrayar: false as const } : {}),
+  };
+}
+
+/** Las colecciones previstas, sólo si vienen (sin la clave si no). */
+function colPrevistas(crudo: Obj | Partial<Record<keyof EstadoApp, unknown>>): Pick<EstadoApp, "alimentos" | "glosario"> {
+  return {
+    ...(crudo.alimentos !== undefined ? { alimentos: previstas(crudo.alimentos, alimento) } : {}),
+    ...(crudo.glosario !== undefined ? { glosario: previstas(crudo.glosario, palabraFamilia) } : {}),
+  };
+}
+
 /**
  * Lo que está guardado en este equipo, reparado elemento por elemento. Una colección que falte o
  * esté dañada queda vacía (nunca se mezcla con los datos de ejemplo); los ajustes toman los valores
@@ -300,6 +394,7 @@ export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknow
     tareas: lista(crudo.tareas, tarea),
     premios: lista(crudo.premios, premio),
     estrellas: lista(crudo.estrellas, movimiento),
+    ...colPrevistas(crudo),
   };
 }
 
@@ -322,6 +417,8 @@ export function normalizarRespaldo(crudo: unknown, ajustesBase: Ajustes): { esta
       tareas: lista(crudo.tareas, tarea),
       premios: lista(crudo.premios, premio),
       estrellas: lista(crudo.estrellas, movimiento),
+      // Un respaldo de antes no las trae: quedan sin valor y al cargarlo se conservan las de ahora.
+      ...colPrevistas(crudo),
     },
   };
 }

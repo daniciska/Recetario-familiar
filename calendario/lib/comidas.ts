@@ -67,11 +67,18 @@ export function claveComida(fecha: string, tipo: string) {
 
 // ---------- Ítems de una comida ----------
 
-const lleno = (x: ItemComida | null | undefined): x is ItemComida => !!x && !!(x.recetaId || x.texto);
+const lleno = (x: ItemComida | null | undefined): x is ItemComida => !!x && !!(x.recetaId || x.texto || x.alimentoId);
 
-/** Sólo lo del ítem (sin las porciones ni los demás espacios de la comida). */
+/**
+ * Sólo lo del ítem (sin las porciones ni los demás espacios de la comida). `alimentoId` (esquema 3, etapa
+ * siguiente) se conserva aunque esta versión todavía no lo use.
+ */
 function soloItem(x: ItemComida): ItemComida {
-  return { ...(x.recetaId ? { recetaId: x.recetaId } : {}), ...(x.texto ? { texto: x.texto } : {}) };
+  return {
+    ...(x.recetaId ? { recetaId: x.recetaId } : {}),
+    ...(x.texto ? { texto: x.texto } : {}),
+    ...(x.alimentoId ? { alimentoId: x.alimentoId } : {}),
+  };
 }
 
 /**
@@ -263,7 +270,7 @@ const comparable = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCas
  */
 export function esComidaEntera(c: ComidaPlanificada | undefined, tipo: TipoComida, recetas?: Map<string, Receta>): boolean {
   const [primero, ...resto] = recetas ? itemsVisibles(c, tipo, recetas) : itemsDe(c, tipo);
-  if (!primero || primero.recetaId || !primero.texto || resto.some(Boolean)) return false;
+  if (!primero || primero.recetaId || primero.alimentoId || !primero.texto || resto.some(Boolean)) return false;
   const texto = comparable(primero.texto);
   return atajosComida(tipo).some((a) => comparable(a) === texto);
 }
@@ -293,6 +300,7 @@ const conTexto = (x: unknown) => typeof x === "string" && x.trim() !== "";
  * No cambia `previo` ni `entrante`; si alguno no es un objeto, devuelve `entrante` tal cual.
  */
 export function conservarItemsPlan(previo: unknown, entrante: unknown): unknown {
+  // (Ver también conservarAlimentosPlan, para los equipos con el esquema 2.)
   if (!esObj(previo) || !esObj(entrante)) return entrante;
   const r: Obj = { ...entrante };
   for (const [k, p] of Object.entries(previo)) {
@@ -301,6 +309,35 @@ export function conservarItemsPlan(previo: unknown, entrante: unknown): unknown 
     if (esObj(e)) {
       if (!Array.isArray(e.mas)) r[k] = { ...e, mas: p.mas };
     } else r[k] = { porciones: p.porciones, mas: p.mas };
+  }
+  return r;
+}
+
+/**
+ * Para el servidor, al guardar el plan que manda un equipo con un esquema anterior al 3 (no conoce los alimentos
+ * de la casa): su normalizar descarta `alimentoId` de cada espacio, y como guarda el plan entero, lo borraría.
+ * Se repone desde `previo` (lo guardado, la versión de la que partió ese equipo) en el mismo día, comida y
+ * espacio, cuando el ítem que llega no tiene receta ni alimento y su texto es idéntico al guardado (un ítem con
+ * alimento se guarda con el nombre en `texto`, que es lo que ve ese equipo). Si cambió el texto, ya es otra cosa.
+ * No cambia `previo` ni `entrante`; si alguno no es un objeto, devuelve `entrante` tal cual.
+ */
+export function conservarAlimentosPlan(previo: unknown, entrante: unknown): unknown {
+  if (!esObj(previo) || !esObj(entrante)) return entrante;
+  const reponer = (p: unknown, e: unknown): unknown => {
+    if (!esObj(p) || !esObj(e) || !conTexto(p.alimentoId) || e.recetaId || e.alimentoId) return e;
+    return typeof e.texto === "string" && e.texto === p.texto ? { ...e, alimentoId: p.alimentoId } : e;
+  };
+  const r: Obj = { ...entrante };
+  for (const [k, p] of Object.entries(previo)) {
+    const e = r[k];
+    if (!esObj(p) || !esObj(e)) continue;
+    let c: Obj = reponer(p, e) as Obj;
+    if (Array.isArray(p.mas) && Array.isArray(e.mas)) {
+      const pm = p.mas;
+      const mas = e.mas.map((x, i) => reponer(pm[i], x));
+      if (mas.some((x, i) => x !== (e.mas as unknown[])[i])) c = { ...c, mas };
+    }
+    if (c !== e) r[k] = c;
   }
   return r;
 }

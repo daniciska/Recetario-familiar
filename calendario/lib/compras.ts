@@ -1,5 +1,6 @@
 import type {
   CategoriaCompra,
+  CategoriaIngrediente,
   ComidaPlanificada,
   ItemCompra,
   PlanComidas,
@@ -8,8 +9,9 @@ import type {
 } from "./datos/tipos";
 import { diasDeSemana } from "./fechas";
 import { claveComida, itemsLlenos } from "./comidas";
+import { textoCantidad } from "./cantidades";
 
-export { claveComida };
+export { claveComida, textoCantidad };
 
 export const CATEGORIAS: { nombre: CategoriaCompra; emoji: string }[] = [
   { nombre: "Verduras y frutas", emoji: "🥬" },
@@ -22,6 +24,15 @@ export const CATEGORIAS: { nombre: CategoriaCompra; emoji: string }[] = [
   { nombre: "Bebidas", emoji: "🧃" },
   { nombre: "Aseo y hogar", emoji: "🧽" },
   { nombre: "Otros", emoji: "🛒" },
+];
+
+/** Lo que «Generar lista» se salta: el agua de la llave y el hielo de la casa. Sólo para ingredientes. */
+export const NO_SE_COMPRA = "No se compra" as const;
+
+/** Las categorías del selector de un ingrediente: las de Compras y, al final, «No se compra». */
+export const CATEGORIAS_INGREDIENTE: { nombre: CategoriaIngrediente; emoji: string }[] = [
+  ...CATEGORIAS,
+  { nombre: NO_SE_COMPRA, emoji: "🚰" },
 ];
 
 export const UNIDADES: { valor: Unidad; nombre: string }[] = [
@@ -161,6 +172,27 @@ export function adivinarCategoria(nombre: string): CategoriaCompra {
   return categoriaPorPalabras(limpio);
 }
 
+/**
+ * Agua de la llave (sola, tibia, caliente, fría, hervida, hirviendo, de cocción…) y hielo de la casa: no se
+ * compran. El agua mineral, con gas, de bidón o de coco, el agua tónica, de azahar o de rosas, sí (no calzan).
+ */
+const AGUA_DE_LA_CASA =
+  /^(?:(?:un |una |el |la )?(?:chorrito |poco |poquito |vaso |taza |jarro |olla )?(?:de )?)?(?:agua(?:s)?(?: (?:tibia|caliente|muy caliente|bien caliente|fria|bien fria|helada|natural|templada|hervida|hirviendo|hirviente|potable|de la llave|de llave|del grifo|de grifo|del hervidor|de la tetera|recien hervida|hervida fria|hervida tibia|con sal|salada|(?:de|para) (?:la )?coccion(?: .*)?|(?:de|del) (?:remojo|cocimiento)(?: .*)?|de la olla|del mismo cocimiento|la necesaria|necesaria|suficiente|que sea necesaria|para (?:cubrir|hervir|cocer|remojar|la masa|disolver)(?: .*)?))*|hielo(?: (?:picado|molido|en cubos|en cubitos|de la casa|frappe))?|cubos de hielo|cubitos de hielo)$/;
+
+/** ¿Es agua de la llave o hielo de la casa? («Agua tibia», «Agua hervida fría», «Cubos de hielo».) */
+export function esAguaDeLaCasa(nombre: string): boolean {
+  return AGUA_DE_LA_CASA.test(sinTildes(nombre).replace(/[.,;:]+$/, ""));
+}
+
+/**
+ * La categoría de un ingrediente de receta: «No se compra» para el agua de la llave y el hielo de la casa; lo
+ * demás como en Compras. (En Compras se usa `adivinarCategoria`: si alguien escribe «agua» en la lista, es que
+ * la va a comprar.)
+ */
+export function adivinarCategoriaIngrediente(nombre: string): CategoriaIngrediente {
+  return esAguaDeLaCasa(nombre) ? NO_SE_COMPRA : adivinarCategoria(nombre);
+}
+
 function categoriaPorPalabras(limpio: string): CategoriaCompra {
   const n = ` ${limpio} `;
   let mejor: { cat: CategoriaCompra; largo: number; pos: number } | null = null;
@@ -257,12 +289,18 @@ function base(u: Unidad, clave = ""): Base {
   return { unidad: u, factor: 1 };
 }
 
-/** Pasa de la unidad base a la más cómoda de leer. */
+/** ¿`n` es un múltiplo de ¼ o de ⅓ (una medida de taza que se puede medir)? */
+const esMedidaDeTaza = (n: number) => [4, 3].some((d) => Math.abs(n * d - Math.round(n * d)) < 1e-6);
+
+/**
+ * Pasa de la unidad base a la más cómoda de leer. Las cucharaditas pasan a tazas desde 1 taza, y también desde
+ * ¼ de taza si dan una medida de taza («¾ taza» y no «12 cdas.»); si no, a cucharadas desde 3.
+ */
 export function legible(cantidad: number | null, unidad: Unidad): { cantidad: number | null; unidad: Unidad } {
   if (cantidad == null) return { cantidad, unidad };
   if (unidad === "g" && cantidad >= 1000) return { cantidad: cantidad / 1000, unidad: "kg" };
   if (unidad === "ml" && cantidad >= 1000) return { cantidad: cantidad / 1000, unidad: "l" };
-  if (unidad === "cdta" && cantidad >= 48) return { cantidad: cantidad / 48, unidad: "taza" };
+  if (unidad === "cdta" && (cantidad >= 48 || (cantidad >= 12 && esMedidaDeTaza(cantidad / 48)))) return { cantidad: cantidad / 48, unidad: "taza" };
   if (unidad === "cdta" && cantidad >= 3) return { cantidad: cantidad / 3, unidad: "cda" };
   return { cantidad, unidad };
 }
@@ -270,7 +308,7 @@ export function legible(cantidad: number | null, unidad: Unidad): { cantidad: nu
 /**
  * Cantidad para mostrar a partir de la unidad base, redondeada. Gramos y ml se redondean antes de
  * pasar a kg/l (así 990 g da "1 kg" y no "1.000 g"); cucharaditas, después de pasar a cda o taza
- * (así sale "1,5 cdas." y no "1,58 cdas.").
+ * (así sale "1 ¾ cdas." y no "1,58 cdas.").
  */
 function paraMostrar(cantidad: number | null, unidad: Unidad): { cantidad: number | null; unidad: Unidad } {
   if (cantidad == null) return { cantidad, unidad };
@@ -281,6 +319,13 @@ function paraMostrar(cantidad: number | null, unidad: Unidad): { cantidad: numbe
   return legible(redondear(cantidad, unidad), unidad);
 }
 
+/** La medida de cocina (cuartos o tercios) más chica que no es menos que `c`. */
+function haciaArribaCocina(c: number): number {
+  const e = Math.floor(c + 1e-9);
+  for (const f of [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1]) if (e + f >= c - 1e-9) return e + f;
+  return e + 1;
+}
+
 /** Redondeo amable para la lista de compras (siempre hacia arriba: mejor que sobre). */
 function redondear(c: number, u: Unidad): number {
   if (c <= 0) return 0;
@@ -289,33 +334,8 @@ function redondear(c: number, u: Unidad): number {
     return Math.ceil(c / paso - 1e-9) * paso;
   }
   if (["unidad", "diente", "atado", "lata", "paquete"].includes(u)) return Math.ceil(c - 1e-9);
-  return Math.ceil(c * 4 - 1e-9) / 4; // kg, l, tazas, cucharadas, pizcas: de a cuarto
-}
-
-const fmtNum = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 2 });
-
-const SINGULAR: Partial<Record<Unidad, [string, string]>> = {
-  unidad: ["", ""],
-  taza: ["taza", "tazas"],
-  cda: ["cda.", "cdas."],
-  cdta: ["cdta.", "cdtas."],
-  diente: ["diente", "dientes"],
-  atado: ["atado", "atados"],
-  lata: ["lata", "latas"],
-  paquete: ["paquete", "paquetes"],
-  pizca: ["pizca", "pizcas"],
-  l: ["litro", "litros"],
-};
-
-export function textoCantidad(cantidad: number | null, unidad: Unidad): string {
-  if (unidad === "al gusto" || cantidad == null) return "al gusto";
-  const formas = SINGULAR[unidad];
-  const num = fmtNum.format(cantidad);
-  if (formas) {
-    const palabra = cantidad <= 1 ? formas[0] : formas[1];
-    return palabra ? `${num} ${palabra}` : num;
-  }
-  return `${num} ${unidad}`;
+  if (u === "kg" || u === "l") return Math.ceil(c * 4 - 1e-9) / 4; // de a cuarto («1,25 kg»)
+  return haciaArribaCocina(c); // tazas, cucharadas, pizcas: cuartos o tercios («⅓ taza», «1 ¾ cdas.»)
 }
 
 // ---------- Escalar recetas ----------
@@ -342,6 +362,11 @@ export interface LineaGenerada {
   enLista?: boolean;
   /** Alguna cantidad sumada venía estimada (receta dictada: «≈ 500 g» a partir de «un buen trozo»). */
   estimado?: true;
+  /**
+   * Agua de la llave que una receta de antes tiene en Bebidas (o en Otros): va a la lista sólo si se marca (parte
+   * desmarcada). Lo que está en «No se compra» ni aparece.
+   */
+  deLaLlave?: true;
 }
 
 export function comidasDeSemana(plan: PlanComidas, lunes: string): ComidaPlanificada[] {
@@ -378,6 +403,10 @@ export function generarLista(
       if (!receta) continue;
       for (const ing of receta.ingredientes) {
         if (!ing.nombre.trim()) continue;
+        // El agua de la llave y el hielo de la casa (y lo que la familia marcó así) no se compran.
+        if (ing.categoria === NO_SE_COMPRA) continue;
+        const categoria: CategoriaCompra = ing.categoria;
+        const deLaLlave = (categoria === "Bebidas" || categoria === "Otros") && esAguaDeLaCasa(ing.nombre) && !/hielo/i.test(ing.nombre);
         const { clave, b } = claveSuma(ing.nombre, ing.unidad);
         const cant = escalar(ing.cantidad, receta, comida.porciones);
         const previo = acumulado.get(clave);
@@ -386,15 +415,18 @@ export function generarLista(
           if (cant != null) previo.cantidad = (previo.cantidad ?? 0) + cant * b.factor;
           if (!previo.recetas.includes(receta.nombre)) previo.recetas.push(receta.nombre);
           if (estimado) previo.estimado = true;
+          // Si alguna receta la pide de otra forma («Agua mineral» no suma aquí: otra clave), deja de ser de la llave.
+          if (!deLaLlave) delete previo.deLaLlave;
         } else {
           acumulado.set(clave, {
             clave,
             nombre: ing.nombre.trim().replace(/\s+/g, " "),
             cantidad: cant == null ? null : cant * b.factor,
             unidad: b.unidad,
-            categoria: ing.categoria,
+            categoria,
             recetas: [receta.nombre],
             ...(estimado ? { estimado: true as const } : {}),
+            ...(deLaLlave ? { deLaLlave: true as const } : {}),
           });
         }
       }

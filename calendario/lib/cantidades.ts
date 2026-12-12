@@ -72,11 +72,11 @@ function decimal(s: string): number {
   return Number(s.replace(",", "."));
 }
 
-type Prefijo = { valor: number; largo: number; negativo?: boolean; rango?: boolean };
+type Prefijo = { valor: number; largo: number; negativo?: boolean; rango?: boolean; docena?: boolean };
 
 const RE = {
-  // 1 1/2 · 1-1/2 · 1 y 1/2 · 1½ · 1 ½ · 1 y ½
-  mixto: new RegExp(`^(\\d+)(?:\\s*-\\s*|\\s+y\\s+|\\s*)(?:(\\d+)\\s*/\\s*(\\d+)|([${CLASE_GLIFOS}]))`),
+  // 1 1/2 · 1-1/2 · 1 y 1/2 · 1½ · 1 ½ · 1 y ½ («12/3» es una fracción, no 1 y 2/3: con barra hace falta separar)
+  mixto: new RegExp(`^(\\d+)(?:(?:\\s*-\\s*|\\s+y\\s+|\\s+)(\\d+)\\s*/\\s*(\\d+)|(?:\\s+y\\s+|\\s*)([${CLASE_GLIFOS}]))`),
   // 1 y media · 2 y cuarto · 1 y tres cuartos · 1 y un tercio
   mixtoPalabras: new RegExp(`^(\\d+|${PALABRA_ENTERA})\\s+y\\s+(?:(un|una|${PALABRA_ENTERA})\\s+)?(${PALABRA_PARTE})(?![a-z])`),
   fraccion: /^(\d+)\s*\/\s*(\d+)/,
@@ -95,7 +95,7 @@ function prefijo(t: string): Prefijo | null {
   let s = t;
   let largo = 0;
   let negativo = false;
-  const signo = /^(?:≈|~|aprox\.?\s*|aproximadamente\s+|como\s+|unos?\s+(?=\d))/;
+  const signo = /^(?:≈\s*|~\s*|aprox\.?\s*|aproximadamente\s+|como\s+|unos?\s+(?=\d))/;
   const ms = s.match(signo);
   if (ms) {
     s = s.slice(ms[0].length);
@@ -157,16 +157,16 @@ function prefijo(t: string): Prefijo | null {
   largo += usado;
   // «media docena», «1 docena», «un par».
   const d = s.match(/^\s*(?:de\s+)?(docenas?|par(?:es)?)(?![a-z])/);
+  let docena = false;
   if (d) {
     valor *= d[1].startsWith("docena") ? 12 : 2;
     largo += d[0].length;
     s = s.slice(d[0].length);
-  } else if (valor === 1 && /^(?:un|una|uno)$/.test(t.slice(largo - usado, largo).trim()) && /^\s*par(?:es)?(?![a-z])/.test(s)) {
-    // (cubierto arriba)
+    docena = true;
   }
   // ¿Viene un rango? «2-3», «2 a 3», «2 o 3».
   const r = s.match(/^\s*(?:-|–|a|o)\s*(?=\d)/);
-  return { valor, largo, ...(negativo ? { negativo } : {}), ...(r ? { rango: true } : {}) };
+  return { valor, largo, ...(negativo ? { negativo } : {}), ...(r ? { rango: true } : {}), ...(docena ? { docena } : {}) };
 }
 
 /** Lo máximo que se acepta en cada unidad (más es casi seguro un error de tipeo). */
@@ -214,14 +214,16 @@ export function leerCantidad(texto: string, op: { cero?: boolean; unidad?: Unida
 }
 
 /** La cantidad con que empieza un texto libre («1 1/2 kg de papas»): el valor y el resto, o null. */
-export function cantidadAlComienzo(texto: string): { valor: number; resto: string; pegado: boolean; palabras: boolean } | null {
+export function cantidadAlComienzo(
+  texto: string,
+): { valor: number; resto: string; pegado: boolean; palabras: boolean; docena: boolean } | null {
   const original = texto.trim().replace(/\s+/g, " ");
   const t = limpiar(original);
   const p = prefijo(t);
   if (!p || p.negativo || p.rango || !Number.isFinite(p.valor) || p.valor <= 0) return null;
   // `limpiar` no cambia el largo de lo que se lee como número (sólo tildes y espacios, que ya se juntaron).
   const resto = original.slice(p.largo);
-  return { valor: p.valor, resto: resto.trim(), pegado: !/^\s/.test(resto), palabras: /^[a-z]/.test(t) };
+  return { valor: p.valor, resto: resto.trim(), pegado: !/^\s/.test(resto), palabras: /^[a-z]/.test(t), docena: !!p.docena };
 }
 
 // ---------- Mostrar ----------
@@ -436,11 +438,11 @@ export function interpretarCompra(texto: string): { nombre: string; cantidad: nu
     unidad = alias[1];
     cantidad *= alias[2];
     resto = w[2];
-  } else if (c.palabras) {
-    return sin; // «una lechuga», «media luna»: las palabras sólo cuentan delante de una unidad
+  } else if (c.palabras && !c.docena) {
+    return sin; // «una lechuga», «media luna»: las palabras sólo cuentan delante de una unidad (o «docena»)
   } else if (/^x(\s+|$)/i.test(resto)) {
     resto = resto.replace(/^x\s*/i, ""); // «3x arroz»
-  } else if (c.pegado && !/^[½¼¾⅓⅔⅛]/.test(t.slice(t.length - c.resto.length - 1))) {
+  } else if (c.pegado) {
     return sin; // «7up», «4x4»: el número es parte del nombre
   }
   resto = resto.replace(/^de\s+/i, "").trim();

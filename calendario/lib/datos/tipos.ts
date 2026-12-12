@@ -76,12 +76,18 @@ export type CategoriaCompra =
   | "Aseo y hogar"
   | "Otros";
 
+/**
+ * Categoría de un ingrediente: una de las de Compras o «No se compra» (agua de la llave, hielo de la casa): lo
+ * que «Generar lista» se salta. Desde el esquema de datos 3 (ver servidor/conservar.ts).
+ */
+export type CategoriaIngrediente = CategoriaCompra | "No se compra";
+
 export interface Ingrediente {
   id: Id;
   nombre: string;
   cantidad: number | null; // null = "al gusto"
   unidad: Unidad;
-  categoria: CategoriaCompra;
+  categoria: CategoriaIngrediente;
   // Recetas dictadas (Gemini). Opcionales: las recetas de antes no los tienen.
   comoLoDijo?: string; // cómo se dijo la cantidad ("un puñadito"), ≤ 200
   estimado?: true; // sólo con cantidad != null: se calculó a partir de una medida vaga ("≈")
@@ -113,6 +119,12 @@ export type TipoComida = "desayuno" | "colacion" | "almuerzo" | "once" | "cena";
 export interface ItemComida {
   recetaId?: Id; // receta de la biblioteca
   texto?: string; // o algo libre: "Sobras", "Fruta", "Comemos donde la abuela"
+  /**
+   * Un alimento de la casa (colección `alimentos`, etapa siguiente): se guarda junto con su nombre en `texto`,
+   * así los equipos que no lo conocen ven el texto. Previsto desde el esquema de datos 3: el normalizar lo
+   * conserva y el servidor se lo repone a los equipos anteriores (servidor/conservar.ts).
+   */
+  alimentoId?: Id;
 }
 
 /**
@@ -177,6 +189,39 @@ export interface MovimientoEstrellas {
   ref?: string; // quehacer que lo generó (`tareaId` o `tareaId|AAAA-MM-DD`), para deshacerlo al desmarcar
 }
 
+/**
+ * Un alimento de la casa (plátano, yogur, leche): algo sin preparación que se pone en el menú y suma a la lista
+ * de compras («por persona» × las porciones de la comida). Etapa siguiente: en el esquema de datos 3 sólo
+ * está previsto (se lee, se conserva y viaja en los respaldos), sin pantallas.
+ */
+export interface Alimento {
+  id: Id;
+  nombre: string;
+  emoji: string;
+  categoria: CategoriaCompra;
+  porPersona: number | null; // null = "al gusto"
+  unidad: Unidad;
+  /** Cómo se compra, si es distinto («l»; «paquete» que trae 6). */
+  compra?: { unidad: Unidad; trae?: number };
+  /** No va a la lista de compras (agua). */
+  noComprar?: true;
+}
+
+/**
+ * Una palabra o medida de la familia («un chorrito» = 2 cdas., «color» = ají de color frito en aceite).
+ * Etapa siguiente, «Palabras de la familia»: en el esquema de datos 3 sólo está prevista (se conserva).
+ */
+export interface PalabraFamilia {
+  id: Id;
+  palabra: string;
+  significado?: string;
+  /** Medida de la casa: cuánto es («2» «cda»). */
+  cantidad?: number;
+  unidad?: Unidad;
+  /** false: no se subraya al leer una receta (palabras ambiguas). Sin valor: sí. */
+  subrayar?: false;
+}
+
 export type Tema = "auto" | "claro" | "noche";
 
 export interface Ajustes {
@@ -201,6 +246,15 @@ export interface EstadoApp {
   tareas: Tarea[];
   premios: Premio[];
   estrellas: MovimientoEstrellas[];
+  /**
+   * Colecciones de la etapa siguiente, previstas desde el esquema de datos 3. Sin valor = nunca se guardaron
+   * (o el respaldo no las traía): no se tocan al reemplazar todo.
+   */
+  alimentos?: Alimento[];
+  glosario?: PalabraFamilia[];
 }
+
+/** Colecciones que pueden faltar (ver EstadoApp): al reemplazar todo, si no vienen se conservan. */
+export const COLECCIONES_OPCIONALES = ["alimentos", "glosario"] as const;
 
 export type ClaveColeccion = Exclude<keyof EstadoApp, "version">;

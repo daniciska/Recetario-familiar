@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ConflictoVersion, crearRepositorio, type CalendarioConectado, type ClaveColeccion, type EstadoApp } from "./datos";
 import { SinConexion, tomarAviso } from "./datos/nube";
 import { normalizarGuardado } from "./datos/normalizar";
+import { COLECCIONES_OPCIONALES } from "./datos/tipos";
 import { estadoEjemplo } from "./ejemplo";
 
 interface Contexto {
@@ -35,7 +36,20 @@ const NOMBRES: Record<ClaveColeccion, string> = {
   tareas: "las tareas",
   premios: "los premios",
   estrellas: "las estrellas",
+  alimentos: "los alimentos",
+  glosario: "las palabras de la familia",
 };
+
+/**
+ * Lo nuevo al reemplazar todo: las colecciones que pueden faltar (un respaldo de antes no trae los alimentos
+ * ni las palabras de la familia) se conservan como están.
+ */
+function conOpcionales(nuevo: EstadoApp, previo: EstadoApp | null): EstadoApp {
+  if (!previo) return nuevo;
+  const r = { ...nuevo };
+  for (const c of COLECCIONES_OPCIONALES) if (r[c] === undefined && previo[c] !== undefined) (r as Record<string, unknown>)[c] = previo[c];
+  return r;
+}
 
 /** Sin almacenamiento, el aviso cerrado vuelve con el primer cambio pasado este rato (no en cada toque). */
 const RECORDAR_AVISO = 10 * 60_000;
@@ -167,7 +181,8 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
   );
 
   const reemplazarTodo = useCallback(
-    async (nuevo: EstadoApp) => {
+    async (entrante: EstadoApp) => {
+      const nuevo = conOpcionales(entrante, estadoRef.current);
       try {
         await repo.reemplazarTodo(nuevo);
       } catch {
