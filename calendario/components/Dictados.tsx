@@ -100,14 +100,29 @@ function ConfirmarDescartar({ alSi, alNo, ocupado, texto = TEXTOS.confirmarDesca
   );
 }
 
-/** «Pedir otra versión» después de una que falló por el audio mismo: va a dar lo mismo. */
-function ConfirmarOtraIgual({ alSi, alNo, ocupado }: { alSi: () => void; alNo: () => void; ocupado: boolean }) {
+/**
+ * «Pedir otra versión» después de una que falló por el audio mismo, o «Intentar de nuevo» con un error del audio
+ * mismo (formato, bloqueado): va a dar lo mismo.
+ */
+function ConfirmarOtraIgual({
+  alSi,
+  alNo,
+  ocupado,
+  texto = TEXTOS.confirmarOtraIgual,
+  si = TEXTOS.siOtraIgual,
+}: {
+  alSi: () => void;
+  alNo: () => void;
+  ocupado: boolean;
+  texto?: string;
+  si?: string;
+}) {
   return (
     <div className="w-full rounded-2xl bg-acento-suave p-3">
-      <p className="mb-2 text-lg font-bold">{TEXTOS.confirmarOtraIgual}</p>
+      <p className="mb-2 text-lg font-bold">{texto}</p>
       <div className="flex flex-wrap gap-2">
         <Boton disabled={ocupado} onClick={alSi}>
-          {TEXTOS.siOtraIgual}
+          {si}
         </Boton>
         <Boton variante="primario" onClick={alNo}>
           {TEXTOS.no}
@@ -123,11 +138,13 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState(false);
   const [confirmarOtra, setConfirmarOtra] = useState(false);
+  const [confirmarIntentar, setConfirmarIntentar] = useState(false);
   const s = situacion(x);
   const botones = botonesDictado(x);
   const T = textosDe(x.fuente); // una receta importada habla de «la foto» o «el texto», no del audio
   // La pregunta de «va a dar lo mismo» corre mientras la última otra versión siga fallida por el audio.
   const pidiendoIgual = confirmarOtra && otraVersionDaLoMismo(x);
+  const intentandoIgual = confirmarIntentar && botones.includes("intentar_igual");
 
   const hacer = (accion: () => Promise<void>) =>
     proteger(() => {
@@ -158,6 +175,7 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
   const procesar = (otraVez: boolean) =>
     hacer(async () => {
       setConfirmarOtra(false);
+      setConfirmarIntentar(false);
       const r = await d.procesar(x.id, otraVez);
       if (!r) setMsg(T.yaNoExiste);
       // Falló al tiro (p. ej. sin la clave de Gemini): la nube no lo anota, así que el aviso queda en la fila.
@@ -205,6 +223,11 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
             {TEXTOS.intentar}
           </Boton>
         )}
+        {botones.includes("intentar_igual") && !intentandoIgual && (
+          <Boton disabled={ocupado} onClick={() => proteger(() => setConfirmarIntentar(true))}>
+            {TEXTOS.intentar}
+          </Boton>
+        )}
         {x.error?.codigo !== "audio_perdido" && x.fuente !== "texto" ? (
           <BotonEscuchar dictadoId={x.id} fuente={x.fuente} etiqueta={x.fuente === "foto" ? "📷" : "▶️"} titulo={T.escucharAudio} claseBoton="bg-superficie" enLinea />
         ) : null}
@@ -222,6 +245,17 @@ function FilaDictado({ x, d, alRevisar }: { x: DictadoPublico; d: EstadoDictados
       {pidiendoIgual && (
         <div className="mt-3">
           <ConfirmarOtraIgual ocupado={ocupado} alNo={() => setConfirmarOtra(false)} alSi={() => procesar(true)} />
+        </div>
+      )}
+      {intentandoIgual && (
+        <div className="mt-3">
+          <ConfirmarOtraIgual
+            ocupado={ocupado}
+            texto={TEXTOS.confirmarIntentarIgual}
+            si={TEXTOS.siIntentarIgual}
+            alNo={() => setConfirmarIntentar(false)}
+            alSi={() => procesar(false)}
+          />
         </div>
       )}
       {confirmar && (

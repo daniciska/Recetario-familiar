@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Miembro } from "@/lib/datos/tipos";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -123,9 +123,21 @@ export function Modal({
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [alCerrar]);
+  // Se cierra con un toque que empieza Y termina afuera: no al soltar afuera algo que se empezó adentro (p. ej.
+  // al seleccionar el texto de un campo y levantar el dedo fuera de la ventana).
+  const tocoAfuera = useRef(false);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 md:items-center md:p-6" onClick={alCerrar}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 md:items-center md:p-6"
+      onPointerDown={(e) => {
+        tocoAfuera.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && tocoAfuera.current) alCerrar();
+        tocoAfuera.current = false;
+      }}
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -189,8 +201,46 @@ export function Selector(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...props} className={cx(claseInput, "appearance-auto", props.className)} />;
 }
 
-export function AreaTexto(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function AreaTexto({ crece, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { crece?: boolean }) {
+  if (crece) return <AreaQueCrece {...props} />;
   return <textarea rows={3} {...props} className={cx(claseInput, props.className)} />;
+}
+
+/**
+ * Caja de texto que crece con lo escrito (sin barra propia: en el celular no queda un scroll dentro del scroll).
+ * `rows` es el alto mínimo. Con `field-sizing: content` lo hace el navegador; si no lo tiene, se mide aquí.
+ */
+function AreaQueCrece(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const medir = () => {
+    const t = ref.current;
+    if (!t || CSS.supports?.("field-sizing", "content")) return;
+    t.style.height = "auto";
+    t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
+  };
+  useLayoutEffect(medir, [props.value]);
+  useEffect(() => {
+    const t = ref.current;
+    if (!t || typeof ResizeObserver === "undefined") return;
+    // Al cambiar el ancho (girar el teléfono) cambia cuántas líneas ocupa.
+    let ancho = t.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (t.clientWidth === ancho) return;
+      ancho = t.clientWidth;
+      medir();
+    });
+    ro.observe(t);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <textarea
+      rows={2}
+      {...props}
+      ref={ref}
+      className={cx(claseInput, "resize-none overflow-hidden [field-sizing:content]", props.className)}
+      style={{ minHeight: `calc(${props.rows ?? 2}lh + 1.25rem + 4px)`, ...props.style }}
+    />
+  );
 }
 
 /** Botones segmentados (Día / Semana / Mes, etc.) */
@@ -234,19 +284,25 @@ export function Contador({
   alCambiar,
   min = 1,
   max = 30,
+  etiqueta,
 }: {
   valor: number;
   alCambiar: (v: number) => void;
   min?: number;
   max?: number;
+  /** Qué se cuenta («porciones»): los botones se llaman «Menos porciones» y «Más porciones». */
+  etiqueta?: string;
 }) {
+  // Un valor que ya viene fuera del rango (p. ej. guardado con otro tope) no salta al otro extremo al tocar.
   return (
-    <div className="inline-flex items-center gap-2 cel:gap-1">
-      <BotonIcono etiqueta="Menos" onClick={() => alCambiar(Math.max(min, valor - 1))}>
+    <div className="inline-flex items-center gap-2 cel:gap-1" role={etiqueta ? "group" : undefined} aria-label={etiqueta ? `${etiqueta}: ${valor}` : undefined}>
+      <BotonIcono etiqueta={etiqueta ? `Menos ${etiqueta}` : "Menos"} onClick={() => alCambiar(valor <= min ? valor : valor - 1)}>
         −
       </BotonIcono>
-      <span className="num min-w-10 text-center text-2xl font-extrabold">{valor}</span>
-      <BotonIcono etiqueta="Más" onClick={() => alCambiar(Math.min(max, valor + 1))}>
+      <span className="num min-w-10 text-center text-2xl font-extrabold" aria-live={etiqueta ? "polite" : undefined}>
+        {valor}
+      </span>
+      <BotonIcono etiqueta={etiqueta ? `Más ${etiqueta}` : "Más"} onClick={() => alCambiar(valor >= max ? valor : valor + 1)}>
         +
       </BotonIcono>
     </div>

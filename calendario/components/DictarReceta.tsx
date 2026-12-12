@@ -129,6 +129,8 @@ export default function DictarReceta({
   const [confirmarDescarte, setConfirmarDescarte] = useState(false);
   /** «Pedir otra versión» después de una que falló por el audio mismo: se advierte que va a dar lo mismo. */
   const [confirmarOtra, setConfirmarOtra] = useState(false);
+  /** «Intentar de nuevo» con un error del audio mismo (formato, bloqueado): se advierte que va a dar lo mismo. */
+  const [confirmarIntentar, setConfirmarIntentar] = useState(false);
 
   const vivo = useRef(true);
   const alCambiarRef = useRef(alCambiar);
@@ -322,6 +324,7 @@ export default function DictarReceta({
     if (!dictado) return;
     setMsg(null);
     setConfirmarOtra(false);
+    setConfirmarIntentar(false);
     setOcupado(true);
     try {
       const d = await cliente.procesarDictado(dictado.id, otraVez);
@@ -340,6 +343,7 @@ export default function DictarReceta({
   const pedirOtra = () => (otraVersionDaLoMismo(dictado) ? setConfirmarOtra(true) : void procesar(true));
   // Si mientras tanto el dictado cambió (otro equipo pidió otra versión), la pregunta ya no corre.
   const pidiendoIgual = confirmarOtra && otraVersionDaLoMismo(dictado);
+  const intentandoIgual = confirmarIntentar && !!dictado && botonesDictado(dictado).includes("intentar_igual");
 
   /**
    * Con el dictado recién pedido: desde otro equipo pueden haber pedido otra versión (queda en cola, sin
@@ -489,12 +493,20 @@ export default function DictarReceta({
           esperandoCierre={cerrarAlGuardar}
           msg={msg}
           confirmarDescarte={confirmarDescarte}
-          confirmarOtra={pidiendoIgual}
+          igual={
+            pidiendoIgual
+              ? { texto: TEXTOS.confirmarOtraIgual, si: TEXTOS.siOtraIgual, alSi: () => void procesar(true) }
+              : intentandoIgual
+                ? { texto: TEXTOS.confirmarIntentarIgual, si: TEXTOS.siIntentarIgual, alSi: () => void procesar(false) }
+                : null
+          }
           ocupado={ocupado}
           alSiDescartar={() => void descartar()}
           alNoDescartar={() => setConfirmarDescarte(false)}
-          alSiOtra={() => void procesar(true)}
-          alNoOtra={() => setConfirmarOtra(false)}
+          alNoIgual={() => {
+            setConfirmarOtra(false);
+            setConfirmarIntentar(false);
+          }}
         />
       )}
     </Modal>
@@ -582,6 +594,13 @@ export default function DictarReceta({
             {TEXTOS.intentar}
           </Boton>,
         );
+      // Error del audio mismo: no es el botón destacado y pregunta antes (se gasta la cuota y da lo mismo).
+      if (b.includes("intentar_igual") && !intentandoIgual)
+        botones.push(
+          <Boton key="intentar" disabled={ocupado} onClick={() => setConfirmarIntentar(true)}>
+            {TEXTOS.intentar}
+          </Boton>,
+        );
       return botones;
     }
     return [cerrarBtn];
@@ -643,7 +662,7 @@ function Inicio({
         </div>
       </div>
       <details className="rounded-2xl bg-superficie-2 p-3 text-base">
-        <summary className="min-h-8 cursor-pointer text-lg font-bold cel:min-h-11 cel:py-2.5 cel:text-base">{TEXTOS.whatsappTitulo}</summary>
+        <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold cel:py-2.5 cel:text-base">{TEXTOS.whatsappTitulo}</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-6 text-lg cel:pl-5 cel:text-base">
           {TEXTOS.whatsappPasos.map((p) => (
             <li key={p}>{p}</li>
@@ -762,12 +781,11 @@ function Avance({
   esperandoCierre,
   msg,
   confirmarDescarte,
-  confirmarOtra,
+  igual,
   ocupado,
   alSiDescartar,
   alNoDescartar,
-  alSiOtra,
-  alNoOtra,
+  alNoIgual,
 }: {
   pendiente: PendienteLocal | null;
   enEquipo: boolean | null;
@@ -778,12 +796,12 @@ function Avance({
   esperandoCierre: boolean;
   msg: string | null;
   confirmarDescarte: boolean;
-  confirmarOtra: boolean;
+  /** «Va a dar lo mismo»: antes de pedir otra versión o de intentar de nuevo un error del audio mismo. */
+  igual: { texto: string; si: string; alSi: () => void } | null;
   ocupado: boolean;
   alSiDescartar: () => void;
   alNoDescartar: () => void;
-  alSiOtra: () => void;
-  alNoOtra: () => void;
+  alNoIgual: () => void;
 }) {
   const enNube = subida?.e === "ok" || !!dictado;
   const s = dictado ? situacion(dictado) : null;
@@ -803,8 +821,8 @@ function Avance({
             {TEXTOS.guardadoEquipo(pendiente?.segundos)}
           </Paso>
         )}
-        <Paso hecho={enNube} actual={subida?.e === "subiendo"}>
-          {enNube ? TEXTOS.guardadoNube : TEXTOS.subiendo}
+        <Paso hecho={enNube} actual={vista.nube.actual} tono={vista.nube.tono}>
+          {vista.nube.texto}
         </Paso>
         {(enNube || escribiendo) && (
           <Paso hecho={lista} actual={!!escribiendo} tono={lista ? undefined : tonoDe(s)}>
@@ -844,14 +862,14 @@ function Avance({
           {msg}
         </p>
       )}
-      {confirmarOtra && (
+      {igual && (
         <div className="rounded-2xl bg-acento-suave p-4">
-          <p className="mb-3 font-bold">{TEXTOS.confirmarOtraIgual}</p>
+          <p className="mb-3 font-bold">{igual.texto}</p>
           <div className="flex flex-wrap gap-2">
-            <Boton disabled={ocupado} onClick={alSiOtra}>
-              {TEXTOS.siOtraIgual}
+            <Boton disabled={ocupado} onClick={igual.alSi}>
+              {igual.si}
             </Boton>
-            <Boton variante="primario" onClick={alNoOtra}>
+            <Boton variante="primario" onClick={alNoIgual}>
               {TEXTOS.no}
             </Boton>
           </div>

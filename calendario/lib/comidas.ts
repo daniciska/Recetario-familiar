@@ -224,8 +224,13 @@ export function crearFila() {
   };
 }
 
-/** Saca una receta (que se borró) de todos los espacios del plan; la comida que queda vacía se quita. */
-export function quitarRecetaDelPlan(plan: PlanComidas, recetaId: string): PlanComidas {
+/**
+ * Saca una receta (que se borró) del menú. Con `hasta` (una fecha) y el `nombre` de la receta, en ese día y los
+ * anteriores queda su nombre como texto (el historial sigue diciendo qué se comió) y se quita sólo de los días
+ * siguientes; sin ellos, se quita de todos. La comida que queda vacía se quita. Nada más cambia.
+ */
+export function quitarRecetaDelPlan(plan: PlanComidas, recetaId: string, historial?: { hasta: string; nombre: string }): PlanComidas {
+  const nombre = historial?.nombre.trim();
   const n: PlanComidas = {};
   for (const [k, c] of Object.entries(plan)) {
     const items = [c, ...(c.mas ?? [])];
@@ -233,8 +238,9 @@ export function quitarRecetaDelPlan(plan: PlanComidas, recetaId: string): PlanCo
       n[k] = c;
       continue;
     }
+    const pasado = !!historial && !!nombre && k.split("|")[0] <= historial.hasta;
     const r = armarComida(
-      items.map((x) => (x?.recetaId === recetaId ? null : x)),
+      items.map((x) => (x?.recetaId !== recetaId ? x : pasado ? { ...soloItem(x), recetaId: undefined, texto: x.texto?.trim() || nombre } : null)),
       c.porciones,
     );
     if (r) n[k] = r;

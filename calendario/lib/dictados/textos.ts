@@ -242,11 +242,13 @@ export const chipLocal = (p: { subiendo?: boolean; rechazo?: unknown }) =>
  */
 export function botonesDictado(
   d: Pick<DictadoPublico, "estado" | "esReceta" | "error" | "intentos"> & { rescate?: boolean },
-): ("revisar" | "revisar_igual" | "otra_version" | "intentar")[] {
+): ("revisar" | "revisar_igual" | "otra_version" | "intentar" | "intentar_igual")[] {
   const s = situacion(d);
   if (s === "lista") return d.rescate ? ["revisar", "otra_version"] : ["revisar"];
   if (s === "no_receta") return ["revisar_igual", "otra_version"];
-  if (d.estado === "error" && d.error?.codigo !== "audio_perdido") return ["intentar"];
+  // Un error que viene del audio mismo (DA_LO_MISMO): «Intentar de nuevo» advierte antes que va a dar lo mismo.
+  if (d.estado === "error" && d.error && DA_LO_MISMO.includes(d.error.codigo)) return d.error.codigo === "audio_perdido" ? [] : ["intentar_igual"];
+  if (d.estado === "error") return ["intentar"];
   return [];
 }
 
@@ -313,6 +315,8 @@ export type SubidaVista =
   | { e: "rechazo"; motivo: "ya_guardada" | "lleno" | "rechazado"; mensaje: string };
 
 export interface VistaAvance {
+  /** El paso «nube» del avance: qué dice, si está en curso (late) y su color. */
+  nube: { texto: string; actual: boolean; tono?: "alerta" | "espera" };
   /** El audio está sólo en esta ventana (no hay copia en el equipo y no llegó a la nube): cerrar pide confirmar. */
   enRiesgo: boolean;
   /** «Puedes cerrar esta ventana: sigue sola…»: sólo cuando de verdad sigue sola. */
@@ -340,7 +344,18 @@ export function vistaAvance(x: {
     const s = situacion(dictado);
     pie = s === "en_cola" || s === "escribiendo" || s === "se_reintenta" || s === "esperando_gemini";
   } else if (enEquipo === true) pie = subida?.e === "subiendo" || subida?.e === "sin_conexion" || (subida?.e === "rechazo" && subida.motivo === "lleno");
+  // «⬆️ Subiendo a la nube…» sólo mientras de verdad sube: sin internet, con la nube llena o rechazado, lo dice.
+  const nube: VistaAvance["nube"] = enNube
+    ? { texto: TEXTOS.guardadoNube, actual: false }
+    : subida?.e === "sin_conexion"
+      ? { texto: TEXTOS.esperaInternet, actual: false, tono: "espera" }
+      : subida?.e === "rechazo"
+        ? subida.motivo === "lleno"
+          ? { texto: TEXTOS.esperaCupo, actual: false, tono: "espera" }
+          : { texto: TEXTOS.noSubio, actual: false, tono: "alerta" }
+        : { texto: TEXTOS.subiendo, actual: subida?.e === "subiendo" };
   return {
+    nube,
     enRiesgo,
     pie,
     sinConexion: subida?.e === "sin_conexion" && !dictado ? (enEquipo === true ? TEXTOS.sinConexion : TEXTOS.sinConexionSinCopia) : null,
@@ -392,7 +407,8 @@ export const TEXTOS = {
   // Recetas
   botonDictar: "🎙️ Dictar receta",
   botonDictarCorto: "🎙️ Dictar",
-  vacio: "Todavía no hay recetas. ¿Dictas una? Toca 🎙️ Dictar receta.",
+  // Los botones que nombra están en el celular y en la pared («＋ Receta» y el 🎙️ de «Dictar»).
+  vacio: "Todavía no hay recetas. Toca ＋ Receta para escribir una o 🎙️ para dictarla. También puedes agregar varias de una vez:",
   tituloDictadas: "🎙️ Dictadas e importadas",
   // Inicio
   tituloDictar: "🎙️ Dictar receta",
@@ -446,6 +462,10 @@ export const TEXTOS = {
   // Avance
   guardadoEquipo: (segundos?: number) => `✅ Guardado en este equipo${segundos ? ` (${duracion(segundos)})` : ""}`,
   subiendo: "⬆️ Subiendo a la nube…",
+  // El paso de la nube cuando no está subiendo (lib/dictados/textos.ts, vistaAvance).
+  esperaInternet: "📶 Se sube cuando vuelva internet",
+  esperaCupo: "⏸ Espera lugar en la nube",
+  noSubio: "⚠️ No se pudo subir",
   guardadoNube: "✅ Guardado en la nube",
   escribiendo: "🧑‍🍳 Gemini está escribiendo la receta… (suele tardar menos de un minuto)",
   lista: "✅ ¡Lista!",
@@ -484,6 +504,9 @@ export const TEXTOS = {
   confirmarOtraIgualCorregida:
     "Lo más seguro es que vuelva a pasar lo mismo, se gasta la cuota gratis de Gemini y lo que corregiste aquí se pierde. ¿Pedir otra versión igual?",
   siOtraIgual: "Sí, pedirla igual",
+  // «Intentar de nuevo» con un error del audio mismo (formato, bloqueado): va a dar lo mismo.
+  confirmarIntentarIgual: "Lo más seguro es que vuelva a pasar lo mismo, y se gasta la cuota gratis de Gemini. ¿Intentar igual?",
+  siIntentarIgual: "Sí, intentar igual",
   siDescartar: "Sí, descartar",
   no: "No",
   // Revisar el borrador

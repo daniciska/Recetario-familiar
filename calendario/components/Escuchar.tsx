@@ -202,7 +202,8 @@ export function VerLoQueSeDijo({
         if ((e.currentTarget as HTMLDetailsElement).open) void abrir();
       }}
     >
-      <summary className="min-h-8 cursor-pointer text-lg font-bold">{titulo}</summary>
+      {/* 44 px de alto o más (se toca con el dedo), también en la pared. */}
+      <summary className="-my-1 min-h-11 cursor-pointer py-2 text-lg font-bold">{titulo}</summary>
       {estado === "cargando" && <p className="mt-2 text-tinta-suave">{TEXTOS.cargando}</p>}
       {error && <p className="mt-2 font-bold text-tinta-suave">{error}</p>}
       {leido && <p className="mt-2 whitespace-pre-wrap text-lg leading-relaxed">{leido}</p>}
