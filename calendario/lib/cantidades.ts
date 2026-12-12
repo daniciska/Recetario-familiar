@@ -215,10 +215,14 @@ export function leerCantidad(texto: string, op: { cero?: boolean; unidad?: Unida
   };
   if (op.unidad !== "al gusto" && p.valor > max) return { ok: false, error: `Es demasiado: revisa la cantidad (como mucho ${conPalabra(max)}).` };
   // Tan poco que se mostraría «0 kg» o «0 tazas» (y al volver a leerlo diría «tiene que ser más que 0»).
+  // «⅛ cda.» ya trae su punto: no se le pone otro («⅛ cda..»).
   const min = op.unidad ? MINIMO[op.unidad] : 0;
-  if (p.valor > 0 && p.valor < min - 1e-9) return { ok: false, error: `Es muy poco para medirlo: como mínimo ${conPalabra(min)}.` };
+  if (p.valor > 0 && p.valor < min - 1e-9) return { ok: false, error: conPunto(`Es muy poco para medirlo: como mínimo ${conPalabra(min)}`) };
   return { ok: true, valor: p.valor };
 }
+
+/** El punto final de una oración, si no lo trae ya («… como mínimo ⅛ cda.» no lleva otro). */
+const conPunto = (t: string) => (/\.\s*$/.test(t) ? t.trimEnd() : `${t}.`);
 
 /**
  * Lo mínimo que se acepta en cada unidad: menos se mostraría como 0 («0 kg», «0 tazas»). En tazas, cucharadas y
@@ -350,6 +354,9 @@ export function textoCantidad(cantidad: number | null, unidad: Unidad): string {
 
 /** Lo que no se parte: huevos, cubos de caldo, sobres, hojas de laurel, clavos de olor… */
 const NO_SE_PARTE = /(^| )(huevos?|cubos?|sobres?|hojas?|clavos?|bolsitas?|yemas?|claras?|marraquetas?|hallullas?|panes?|tortillas?|laminas?|rodajas?)( |$)/;
+/** Lo grande que sí se compra o se usa por mitades o cuartos: zapallo, repollo, pollo, palta, limón… */
+const SE_PARTE =
+  /(^| )(zapallos?|zapallitos?|repollos?|lechugas?|sandias?|melon(es)?|pinas?|coliflor(es)?|brocolis?|pollos?|paltas?|pimenton(es)?|pepinos?|limon(es)?|apios?|camotes?)( |$)/;
 
 const sinTildes = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -372,12 +379,14 @@ function fraccionCocina(n: number, conOctavo = false): number {
 /**
  * Una cantidad escalada, llevada a algo que se puede medir en la cocina. Al mostrar la receta en sus propias
  * porciones NO se usa: ahí va lo que dice la receta, exacto.
- * - g y ml: 1 g / 1 ml bajo 10; de a 5 bajo 100; de a 10 bajo 1.000; de a 50 desde ahí.
+ * - g y ml: de a 50 desde 200 y de a 25 bajo 200 (lo que se pesa en la cocina); lo muy poco (vainilla, levadura),
+ *   de a 5 bajo 25 y de a 1 bajo 10.
  * - kg y l: de a 0,05 (bajo 0,1, con dos decimales).
  * - taza, cda.: la fracción más cercana (cuartos o tercios); desde 5, de a ½; desde 10, enteros.
  * - cdta. y pizca: igual, y también ⅛ bajo 1.
  * - Lo que se cuenta: dientes y lo que no se parte (huevos, cubos, sobres, hojas), entero y como mínimo 1;
- *   atados de a ¼; latas y paquetes de a ½; lo demás (cebollas, papas, limones) de a ½ bajo 3 y entero desde 3.
+ *   atados y manojos de a ½; latas y paquetes de a ½; lo grande que se parte (zapallo, repollo, pollo, palta,
+ *   limón) de a ½ desde 1 y de a ¼ bajo 1; lo demás (papas, cebollas, choclos, tomates) entero desde 1 y ½ bajo 1.
  */
 export function redondeoCocina(n: number, unidad: Unidad, nombre = ""): number {
   if (!(n > 0) || !Number.isFinite(n)) return 0;
@@ -385,8 +394,8 @@ export function redondeoCocina(n: number, unidad: Unidad, nombre = ""): number {
     case "g":
     case "ml":
       if (n < 10) return cercano(n, 1);
-      if (n < 100) return cercano(n, 5);
-      if (n < 1000) return cercano(n, 10);
+      if (n < 25) return cercano(n, 5);
+      if (n < 200) return cercano(n, 25);
       return cercano(n, 50);
     case "kg":
     case "l":
@@ -405,13 +414,16 @@ export function redondeoCocina(n: number, unidad: Unidad, nombre = ""): number {
     case "diente":
       return cercano(n, 1);
     case "atado":
-      return cercano(n, 0.25);
+      return cercano(n, 0.5);
     case "lata":
     case "paquete":
       return cercano(n, 0.5);
-    case "unidad":
-      if (NO_SE_PARTE.test(sinTildes(nombre))) return cercano(n, 1);
-      return n < 3 ? cercano(n, 0.5) : cercano(n, 1);
+    case "unidad": {
+      const n0 = sinTildes(nombre);
+      if (NO_SE_PARTE.test(n0)) return cercano(n, 1);
+      if (SE_PARTE.test(n0)) return n < 1 ? cercano(n, 0.25) : cercano(n, 0.5);
+      return n < 1 ? cercano(n, 0.5) : cercano(n, 1);
+    }
     default:
       return n;
   }

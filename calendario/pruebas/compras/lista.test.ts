@@ -33,12 +33,32 @@ const linea = (x: LineaGenerada[], nombre: string) => x.filter((y) => y.nombre.t
 seccion("1. Sin cantidad en una receta, con cantidad en otra");
 await caso("una sola línea", () => {
   const papas = linea(l, "papas");
-  igual("papas: una línea, 1 kg, de las dos recetas", papas.map((p) => [p.cantidad, p.unidad, p.recetas]), [[1, "kg", ["Puré", "Cazuela"]]]);
+  // Ronda 3: la receta que no decía cuánto queda marcada («(sin cantidad)»), para no creer que 1 kg alcanza para las dos.
+  igual("papas: una línea, 1 kg, de las dos recetas", papas.map((p) => [p.cantidad, p.unidad, p.recetas]), [[1, "kg", ["Puré", "Cazuela (sin cantidad)"]]]);
   const zapallo = linea(l, "zapallo");
-  igual("zapallo: una línea, 500 g ≈, de las dos", zapallo.map((p) => [p.cantidad, p.unidad, p.estimado, p.recetas.sort()]), [[500, "g", true, ["Cazuela", "Charquicán"]]]);
+  igual("zapallo: una línea, 500 g ≈, de las dos", zapallo.map((p) => [p.cantidad, p.unidad, p.estimado, p.recetas.sort()]), [[500, "g", true, ["Cazuela (sin cantidad)", "Charquicán"]]]);
   const sal = linea(l, "sal");
-  igual("sal: «al gusto» se junta con la cucharadita", sal.map((p) => [p.cantidad, p.unidad, p.recetas.sort()]), [[1, "cdta", ["Cazuela", "Puré"]]]);
+  igual("sal: «al gusto» se junta con la cucharadita", sal.map((p) => [p.cantidad, p.unidad, p.recetas.sort()]), [[1, "cdta", ["Cazuela (al gusto)", "Puré"]]]);
+  igual("en Compras queda en el detalle", lineaAItem(papas[0], LUNES, "x").detalle, "Puré, Cazuela (sin cantidad)");
   igual("el choclo, que nadie dice cuánto, sigue (sin cantidad)", linea(l, "choclo").map((p) => p.cantidad), [null]);
+});
+await caso("misma unidad: el choclo de la cazuela de pollo no se suma callado a los 2 de la de vacuno (ronda 3)", () => {
+  const r: Receta[] = [
+    { id: "v", nombre: "Cazuela de vacuno", emoji: "🍲", porciones: 4, ingredientes: [ing(2, "unidad", "Choclo")], pasos: [] },
+    { id: "p", nombre: "Cazuela de pollo", emoji: "🍲", porciones: 4, ingredientes: [ing(null, "unidad", "Choclo")], pasos: [] },
+    { id: "h", nombre: "Humitas", emoji: "🌽", porciones: 4, ingredientes: [ing(null, "unidad", "Albahaca"), ing(2, "unidad", "Choclo")], pasos: [] },
+    { id: "c", nombre: "Charquicán", emoji: "🥘", porciones: 4, ingredientes: [ing(3, "atado", "Albahaca")], pasos: [] },
+  ];
+  const p: PlanComidas = {
+    "2026-12-07|almuerzo": { recetaId: "v", porciones: 4 },
+    "2026-12-08|almuerzo": { recetaId: "p", porciones: 4 },
+    "2026-12-09|almuerzo": { recetaId: "h", porciones: 4 },
+    "2026-12-10|almuerzo": { recetaId: "c", porciones: 4 },
+  };
+  const x = generarLista(p, r, LUNES);
+  igual("choclo: 4 de las que lo dicen, y la de pollo marcada", linea(x, "choclo").map((y) => [y.cantidad, y.recetas]), [[4, ["Cazuela de vacuno", "Cazuela de pollo (sin cantidad)", "Humitas"]]]);
+  igual("albahaca: 3 atados del charquicán, humitas marcada", linea(x, "albahaca").map((y) => [y.cantidad, y.unidad, y.recetas.sort()]), [[3, "atado", ["Charquicán", "Humitas (sin cantidad)"]]]);
+  igual("si nadie dice cuánto, sin marca (ya se ve sin cantidad)", generarLista({ "2026-12-08|almuerzo": { recetaId: "p", porciones: 4 } }, r, LUNES).map((y) => y.recetas), [["Cazuela de pollo"]]);
 });
 await caso("el agua de la llave no se junta con agua que se compra", () => {
   const r: Receta[] = [

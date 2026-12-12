@@ -74,6 +74,13 @@ await caso("muy poco", () => {
   ok("el cero sigue diciendo «más que 0»", (() => { const l = leerCantidad("0", { unidad: "kg" }); return !l.ok && /más que 0/.test(l.error); })());
   igual("mensaje", leerCantidad("0,001", { unidad: "kg" }), { ok: false, error: "Es muy poco para medirlo: como mínimo 0,01 kg." });
   for (const u of Object.keys(MINIMO) as Unidad[]) if (u !== "al gusto") ok(`mínimo de ${u} se ve con número`, !/^0( |$)/.test(textoCantidad(MINIMO[u], u)), textoCantidad(MINIMO[u], u));
+  // Ronda 3: «como mínimo ⅛ cda..» tenía punto doble.
+  igual("cda.: un solo punto", leerCantidad("0,01", { unidad: "cda" }), { ok: false, error: "Es muy poco para medirlo: como mínimo ⅛ cda." });
+  for (const u of Object.keys(MINIMO) as Unidad[]) {
+    if (u === "al gusto") continue;
+    const l = leerCantidad("0,0001", { unidad: u });
+    ok(`mínimo de ${u}: sin punto doble`, !l.ok && !/\.\.$/.test(l.error) && /\.$/.test(l.error), l);
+  }
 });
 
 seccion("4. Aviso de «demasiado»");

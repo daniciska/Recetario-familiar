@@ -97,8 +97,9 @@ await caso("ida y vuelta", () => {
 seccion("5. Redondeo a medidas de cocina (sólo al cambiar las porciones)");
 const RED: [number, Unidad, string, number][] = [
   // g y ml
-  [3.4, "g", "", 3], [7.6, "g", "", 8], [33.3, "g", "", 35], [12, "g", "", 10], [333.33, "g", "", 330], [666.7, "g", "", 670],
-  [1234, "g", "", 1250], [1260, "ml", "", 1250], [96, "ml", "", 95], [0.4, "g", "", 1],
+  // (ronda 3: de a 25 bajo 200 y de a 50 desde 200; lo muy poco, más fino)
+  [3.4, "g", "", 3], [7.6, "g", "", 8], [33.3, "g", "", 25], [12, "g", "", 10], [21, "g", "", 20], [333.33, "g", "", 350], [666.7, "g", "", 650],
+  [1234, "g", "", 1250], [1260, "ml", "", 1250], [96, "ml", "", 100], [0.4, "g", "", 1], [537, "g", "", 550], [140, "ml", "", 150], [190, "g", "", 200],
   // kg y l
   [1.333, "kg", "", 1.35], [0.667, "kg", "", 0.65], [0.06, "kg", "", 0.06], [2.02, "l", "", 2], [0.004, "kg", "", 0.01],
   // taza y cda: cuartos o tercios
@@ -108,10 +109,13 @@ const RED: [number, Unidad, string, number][] = [
   // cdta y pizca: también ⅛
   [0.1, "cdta", "", 0.125], [0.15, "cdta", "", 0.125], [0.2, "cdta", "", 0.25], [0.6, "pizca", "", 2 / 3], [1.5, "cdta", "", 1.5],
   // lo que se cuenta
+  // (ronda 3: papa, cebolla, choclo enteros desde 1; zapallo, pollo, palta, limón de a ½ desde 1 y ¼ bajo 1; atados de a ½)
   [1.33, "diente", "", 1], [1.66, "diente", "", 2], [0.3, "diente", "", 1], [2.5, "unidad", "Huevo", 3], [1.4, "unidad", "Huevos", 1],
-  [0.3, "unidad", "Huevo", 1], [1.33, "unidad", "Cebolla", 1.5], [0.6, "unidad", "Cebolla", 0.5], [0.2, "unidad", "Limón", 0.5],
-  [2.6, "unidad", "Papa", 2.5], [3.3, "unidad", "Papa", 3], [4.6, "unidad", "Papas", 5], [1.5, "unidad", "Cubo de caldo", 2],
-  [0.5, "unidad", "Sobre de gelatina", 1], [1.2, "unidad", "Hoja de laurel", 1], [0.6, "atado", "", 0.5], [0.1, "atado", "", 0.25],
+  [0.3, "unidad", "Huevo", 1], [1.33, "unidad", "Cebolla", 1], [0.6, "unidad", "Cebolla", 0.5], [0.2, "unidad", "Limón", 0.25],
+  [2.6, "unidad", "Papa", 3], [1.5, "unidad", "Papa", 2], [1.4, "unidad", "Choclo", 1], [3.3, "unidad", "Papa", 3], [4.6, "unidad", "Papas", 5],
+  [1.5, "unidad", "Cubo de caldo", 2], [1.3, "unidad", "Zapallo", 1.5], [0.3, "unidad", "Zapallo", 0.25], [1.2, "unidad", "Pollo", 1],
+  [0.5, "unidad", "Sobre de gelatina", 1], [1.2, "unidad", "Hoja de laurel", 1], [0.6, "atado", "", 0.5], [0.1, "atado", "", 0.5],
+  [1.25, "atado", "Albahaca", 1.5], [1.2, "atado", "Cilantro", 1],
   [0.7, "lata", "", 0.5], [0.8, "lata", "", 1], [1.3, "paquete", "", 1.5], [0.2, "paquete", "", 0.5],
 ];
 await caso("redondeo", () => {

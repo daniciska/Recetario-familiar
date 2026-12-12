@@ -276,6 +276,17 @@ await caso("cambiar las porciones después de proponer cantidades las vuelve a c
   igual("una cantidad escrita a mano no cambia al cambiar las porciones", c(ajustarPorciones(escrita, 10), "papas"), 3);
   ok("quitar la cantidad propuesta también olvida la escala", !quitarCantidadSugerida(t.ingredientes[0]).escala);
 });
+await caso("al cambiar porciones, lo propuesto se redondea como en la cocina (ronda 3)", () => {
+  const [t0] = tarjetasDe(leerVarias("Humitas"), [], nuevoId);
+  const ing = (nombre: string, cantidad: number, unidad: "g" | "atado" | "unidad") => ({ nombre, cantidad, unidad, categoria: "Verduras y frutas" as const, sugerido: true, estimado: true });
+  const t = aplicarSugerencias(t0, { clave: t0.clave, ok: true, ingredientes: [ing("Albahaca", 1, "atado"), ing("Papas", 2, "unidad"), ing("Zapallo", 300, "g"), ing("Mantequilla", 50, "g")] }, nuevoId, 4);
+  const c = (x: Tarjeta, n: string) => x.ingredientes.find((f) => f.nombre === n)?.cantidad;
+  const t5 = ajustarPorciones(t, 5);
+  igual("para 5: 1 ½ atado (no 1 ¼), 3 papas (no 2 ½), 400 g (no 380), 75 g (no 60)", [c(t5, "Albahaca"), c(t5, "Papas"), c(t5, "Zapallo"), c(t5, "Mantequilla")], [1.5, 3, 400, 75]);
+  const t3 = ajustarPorciones(t, 3);
+  igual("para 3: 1 atado, 2 papas, 225 g → 250 g, 37,5 g → 50 g", [c(t3, "Albahaca"), c(t3, "Papas"), c(t3, "Zapallo"), c(t3, "Mantequilla")], [1, 2, 250, 50]);
+  igual("en sus propias porciones, exacto", [c(ajustarPorciones(t5, 4), "Albahaca"), c(ajustarPorciones(t5, 4), "Zapallo")], [1, 300]);
+});
 await caso("lo propuesto con las porciones de la tarjeta, al completar una receta que ya existe (F2)", () => {
   const ex: Receta = { ...EXISTENTES[0], id: "r-caz2", nombre: "Cazuela vieja", porciones: 8, ingredientes: [] };
   const [t0] = tarjetasDe(leerVarias("Cazuela vieja: papas"), [ex], nuevoId);

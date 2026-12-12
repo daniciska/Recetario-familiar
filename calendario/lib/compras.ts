@@ -351,6 +351,11 @@ export function escalar(cantidad: number | null, receta: Receta, porciones: numb
 
 // ---------- Generar lista desde el menú ----------
 
+/** Lo que se le agrega al nombre de una receta que traía el ingrediente sin cantidad, en una línea que sí la tiene. */
+export const SIN_CANTIDAD_RECETA = "(sin cantidad)";
+/** Lo mismo, si esa receta lo pedía «al gusto». */
+export const SIN_CANTIDAD_AL_GUSTO = "(al gusto)";
+
 export interface LineaGenerada {
   clave: string;
   nombre: string;
@@ -400,6 +405,19 @@ export function generarLista(
 ): LineaGenerada[] {
   const porId = new Map(recetas.map((r) => [r.id, r]));
   const acumulado = new Map<string, LineaGenerada>();
+  // Por línea: las recetas que dijeron cuánto y las que lo traían sin cantidad (para no perder eso al juntarlas).
+  const conCuanto = new Map<LineaGenerada, Set<string>>();
+  const sinCuanto = new Map<LineaGenerada, Map<string, string>>();
+  const anotar = (l: LineaGenerada, receta: string, cant: number | null, unidad: Unidad | null) => {
+    if (cant != null) {
+      if (!conCuanto.has(l)) conCuanto.set(l, new Set());
+      conCuanto.get(l)!.add(receta);
+      return;
+    }
+    if (!sinCuanto.has(l)) sinCuanto.set(l, new Map());
+    const m = sinCuanto.get(l)!;
+    if (unidad) m.set(receta, unidad === "al gusto" ? SIN_CANTIDAD_AL_GUSTO : SIN_CANTIDAD_RECETA);
+  };
 
   for (const comida of comidasDeSemana(plan, lunes)) {
     for (const item of itemsLlenos(comida)) {
@@ -421,8 +439,9 @@ export function generarLista(
           if (estimado) previo.estimado = true;
           // Si alguna receta la pide de otra forma («Agua mineral» no suma aquí: otra clave), deja de ser de la llave.
           if (!deLaLlave) delete previo.deLaLlave;
+          anotar(previo, receta.nombre, cant, ing.unidad);
         } else {
-          acumulado.set(clave, {
+          const nueva: LineaGenerada = {
             clave,
             nombre: ing.nombre.trim().replace(/\s+/g, " "),
             cantidad: cant == null ? null : cant * b.factor,
@@ -431,7 +450,9 @@ export function generarLista(
             recetas: [receta.nombre],
             ...(estimado ? { estimado: true as const } : {}),
             ...(deLaLlave ? { deLaLlave: true as const } : {}),
-          });
+          };
+          acumulado.set(clave, nueva);
+          anotar(nueva, receta.nombre, cant, ing.unidad);
         }
       }
     }
@@ -448,8 +469,20 @@ export function generarLista(
     if (l.cantidad != null) continue;
     const destino = conCantidad.get(claveIngrediente(l.nombre));
     if (!destino || !!destino.deLaLlave !== !!l.deLaLlave) continue;
-    for (const r of l.recetas) if (!destino.recetas.includes(r)) destino.recetas.push(r);
+    const marcas = sinCuanto.get(l);
+    for (const r of l.recetas) {
+      if (!destino.recetas.includes(r)) destino.recetas.push(r);
+      anotar(destino, r, null, l.unidad === "al gusto" ? "al gusto" : marcas?.get(r) === SIN_CANTIDAD_AL_GUSTO ? "al gusto" : "unidad");
+    }
     acumulado.delete(clave);
+  }
+  // La cantidad de una línea juntada es sólo la de las recetas que la decían: las que no, quedan marcadas
+  // («Choclo 2 · Cazuela de vacuno · Cazuela de pollo (sin cantidad)»), para no creer que 2 alcanza para las dos.
+  for (const l of acumulado.values()) {
+    if (l.cantidad == null) continue;
+    const con = conCuanto.get(l) ?? new Set<string>();
+    const sin = sinCuanto.get(l);
+    if (sin?.size) l.recetas = l.recetas.map((r) => (sin.has(r) && !con.has(r) ? `${r} ${sin.get(r)}` : r));
   }
 
   // Lo que ya se compró de esta semana (en unidad base).

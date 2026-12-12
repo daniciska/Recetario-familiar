@@ -151,7 +151,8 @@ await caso("V4", async () => {
   const sal = a.ingredientes.find((i: O) => i.nombre === "Sal");
   ok("V4 sal al gusto, sin «≈»", sal?.unidad === "al gusto" && sal.cantidad === null && sal.estimado === false, sal);
   ok("V4 categoría del clasificador de Compras", a.ingredientes.find((i: O) => i.nombre === "Carne molida")?.categoria === "Carnes y pescados");
-  ok("V4 «Lentejas» 80 g × 6 = 480 g", b.ingredientes[0].cantidad === 480 && b.ingredientes[0].unidad === "g", b.ingredientes[0]);
+  // 80 g × 6 = 480 g, que en la cocina se pesa como 500 g (de a 50 desde 200: ronda 3).
+  ok("V4 «Lentejas» 80 g × 6 = 480 g → ≈ 500 g", b.ingredientes[0].cantidad === 500 && b.ingredientes[0].unidad === "g", b.ingredientes[0]);
   ok("V4 emoji de Gemini", a.emoji === "🥔" && b.emoji === "🫘", [a.emoji, b.emoji]);
   const p = sim.generar()[0];
   ok("V4 un solo pedido", sim.generar().length === 1);
@@ -335,7 +336,7 @@ await caso("V10 lo que propone la app queda medible", async () => {
     [CHARQUICAN],
   );
   const a = (r[0] as O).ingredientes;
-  ok("V10 7 ½ papas → 8; 137 g → 140 g; 2 ½ huevos → 3", a[0].cantidad === 8 && a[1].cantidad === 140 && a[2].cantidad === 3, a);
+  ok("V10 7 ½ papas → 8; 137 g → 125 g (de a 25 bajo 200); 2 ½ huevos → 3", a[0].cantidad === 8 && a[1].cantidad === 125 && a[2].cantidad === 3, a);
 });
 await caso("V10 tope de pedidos por familia y día", async () => {
   antes();
