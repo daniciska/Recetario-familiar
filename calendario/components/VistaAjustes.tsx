@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { TecladoPin, codigoDestrabe, huellaPin, useCandado, usePedirPinEnEquipo } from "@/lib/candado";
 import type { EstadoApp, Miembro, Tema } from "@/lib/datos/tipos";
+import { COLECCIONES_OPCIONALES } from "@/lib/datos/tipos";
 import { normalizarRespaldo } from "@/lib/datos/normalizar";
 import { nombreFamiliaVisible } from "@/lib/datos/nube";
 import { COLORES_MIEMBRO, EMOJIS_MIEMBRO, estadoEjemplo, nuevoId } from "@/lib/ejemplo";
@@ -59,7 +60,10 @@ export default function VistaAjustes() {
 
   /** Reemplaza todo y deja «Deshacer» a mano. */
   const reemplazar = async (nuevo: EstadoApp, listo: string, fallo: string) => {
-    const antes = estado;
+    // Al reemplazar todo, una colección que no viene se conserva (alimentos y palabras de la familia,
+    // esquema 3): si lo nuevo la trae y aquí no había, «Deshacer» la deja vacía, como estaba.
+    const antes: EstadoApp = { ...estado };
+    for (const c of COLECCIONES_OPCIONALES) if (antes[c] === undefined && nuevo[c] !== undefined) antes[c] = [];
     const ok = await reemplazarTodo(nuevo);
     setAnterior(ok ? antes : null);
     setMsg(ok ? listo + noGuarda : fallo);
@@ -243,7 +247,12 @@ export default function VistaAjustes() {
                     onClick={async () => {
                       const ejemplo = estadoEjemplo();
                       setConfirmarReset(false);
-                      await reemplazar({ ...ejemplo, ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } }, "✓ Datos de ejemplo restaurados.", "No se pudo guardar en este equipo.");
+                      // «Borrar todo» también vacía los alimentos y las palabras de la familia (si no vienen, se conservan).
+                      await reemplazar(
+                        { ...ejemplo, alimentos: [], glosario: [], ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } },
+                        "✓ Datos de ejemplo restaurados.",
+                        "No se pudo guardar en este equipo.",
+                      );
                     }}
                   >
                     Sí, borrar todo

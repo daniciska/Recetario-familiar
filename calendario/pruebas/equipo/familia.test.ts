@@ -39,6 +39,7 @@ await caso("familiaNueva", () => {
   ok("se quedan la ciudad y el PIN de este equipo", f.ajustes.ciudad === "Temuco" && f.ajustes.pin === "huella");
   ok("no cuenta como la familia de ejemplo", !esFamiliaDeEjemplo(f));
   ok("trae todas las colecciones", CLAVES.every((c) => c in f));
+  ok("alimentos y palabras de la familia, vacíos (no hereda los de este equipo al reemplazar todo)", f.alimentos?.length === 0 && f.glosario?.length === 0);
   igual("sin nombre de familia: «Mi familia»", familiaNueva("   ", ["Ana"], base.ajustes).ajustes.nombreFamilia, "Mi familia");
   ok("más de 8 personas: los colores vuelven a empezar", familiaNueva("X", Array.from({ length: COLORES_MIEMBRO.length + 1 }, (_, i) => `P${i}`), base.ajustes).miembros.at(-1)!.color === COLORES_MIEMBRO[0]);
   igual("nombresLimpios corta en 40 letras", nombresLimpios(["a".repeat(50)])[0].length, 40);
