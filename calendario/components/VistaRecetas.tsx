@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
 import type { Ingrediente, Receta, Unidad } from "@/lib/datos/tipos";
-import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, textoCantidad } from "@/lib/compras";
+import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, quitarComprasDeReceta, textoCantidad } from "@/lib/compras";
 import { leerCantidad, redondeoCocina, textoParaEditar } from "@/lib/cantidades";
 import { itemsLlenos, quitarRecetaDelPlan } from "@/lib/comidas";
-import { hoy } from "@/lib/fechas";
+import { hoy, lunesDe } from "@/lib/fechas";
 import {
   buscarRecetas,
   hayCambiosReceta,
@@ -287,7 +287,7 @@ const TEXTOS_RECETAS = {
   salirTitulo: "¿Salir sin guardar? Se pierden los cambios.",
   salirSi: "Salir sin guardar",
   salirNo: "Seguir editando",
-  confirmarBorrar: "¿Borrar? Sale de los menús que vienen; en los días pasados queda su nombre.",
+  confirmarBorrar: "¿Borrar? Sale de los menús que vienen y de lo que falta comprar por ella; en los días pasados queda su nombre.",
   borradaEditando: "Mientras la editabas, esta receta la borraron en otro equipo.",
   guardarDeNuevo: "Guardarla de nuevo",
   choquesTitulo: "Mientras editabas, en otro equipo cambiaron lo mismo. Elige qué queda y toca «Guardar»:",
@@ -723,6 +723,10 @@ function EditorReceta({
     const nombre = estado.recetas.find((x) => x.id === r.id)?.nombre ?? receta?.nombre ?? r.nombre;
     actualizar("recetas", (lista) => lista.filter((x) => x.id !== r.id));
     actualizar("plan", (plan) => quitarRecetaDelPlan(plan, r.id, { hasta: hoy(), nombre }));
+    // Lo que el menú mandó a Compras sólo por ella y no se ha comprado ya no hace falta.
+    const quedan = estado.recetas.filter((x) => x.id !== r.id);
+    if (quitarComprasDeReceta(estado.compras, nombre, lunesDe(hoy()), quedan) !== estado.compras)
+      actualizar("compras", (lista) => quitarComprasDeReceta(lista, nombre, lunesDe(hoy()), quedan));
     // El audio y lo que se dijo se borran sin esperar (si no hay red, quedan en la nube).
     if (r.dictado && nube && borrarAudio) void cliente.quitarAudio(r.dictado.id).catch(() => {});
     alCerrar();

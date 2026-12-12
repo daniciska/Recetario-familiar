@@ -11,6 +11,7 @@ import {
   generarLista,
   lineaAItem,
   noSeCompranDeSemana,
+  parteMarcada,
   sinTildes,
   textoCantidad,
   type LineaGenerada,
@@ -826,12 +827,7 @@ function EspacioFila({
 
 // ---------- Generar lista de compras ----------
 
-/**
- * Al abrir, parte marcado lo que tiene cantidad y no está en el carro. Lo "al gusto" normalmente ya está
- * en casa y parte desmarcado, salvo que ya se haya mandado y siga pendiente en la lista (se acabó la sal).
- * El agua de la llave que una receta de antes tiene en Bebidas parte desmarcada (se marca si se compra).
- */
-const parteMarcada = (l: LineaGenerada) => !l.yaComprado && !l.deLaLlave && (l.cantidad != null || !!l.enLista);
+// Qué parte marcado al abrir: parteMarcada (lib/compras.ts).
 
 function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: () => void; alEnviar: () => void }) {
   const { estado, actualizar } = useDatos();
@@ -974,6 +970,9 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
         <p className="mt-4 text-base text-tinta-suave cel:mt-3 cel:text-sm">
           🚰 No van a la lista (no se compran): {noSeCompran.join(", ")}.
         </p>
+      )}
+      {lineas.some((l) => l.estimado && l.cantidad != null) && (
+        <p className="mt-4 text-base text-tinta-suave cel:mt-3 cel:text-sm">≈ quiere decir cantidad aproximada: la calculó o la propuso la app.</p>
       )}
     </Modal>
   );

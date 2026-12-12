@@ -437,6 +437,21 @@ export function generarLista(
     }
   }
 
+  // El mismo ingrediente sin cantidad en una receta («Cazuela: pollo, papas») y con cantidad en otra (1 kg de
+  // papas): una sola línea, la que dice cuánto, con las dos recetas (no «Papas» y «Papas 1 kg» por separado).
+  const conCantidad = new Map<string, LineaGenerada>();
+  for (const l of acumulado.values()) {
+    const k = claveIngrediente(l.nombre);
+    if (l.cantidad != null && !conCantidad.has(k)) conCantidad.set(k, l);
+  }
+  for (const [clave, l] of [...acumulado]) {
+    if (l.cantidad != null) continue;
+    const destino = conCantidad.get(claveIngrediente(l.nombre));
+    if (!destino || !!destino.deLaLlave !== !!l.deLaLlave) continue;
+    for (const r of l.recetas) if (!destino.recetas.includes(r)) destino.recetas.push(r);
+    acumulado.delete(clave);
+  }
+
   // Lo que ya se compró de esta semana (en unidad base).
   const comprado = new Map<string, number | null>();
   for (const c of compras) {
@@ -475,6 +490,27 @@ export function generarLista(
       return { ...l, cantidad: r.cantidad, unidad: r.unidad, yaComprado, descontado, enLista: pendiente.has(l.clave) };
     })
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * Al abrir, parte marcado lo que no está en el carro, aunque la receta no diga cuánto («Cazuela: pollo, papas»:
+ * las papas se compran igual). Lo "al gusto" normalmente ya está en casa y parte desmarcado, salvo que ya se haya
+ * mandado y siga pendiente en la lista (se acabó la sal). El agua de la llave que una receta de antes tiene en
+ * Bebidas parte desmarcada (se marca si se compra).
+ */
+export const parteMarcada = (l: LineaGenerada) => !l.yaComprado && !l.deLaLlave && (l.cantidad != null || l.unidad !== "al gusto" || !!l.enLista);
+
+/**
+ * Al borrar una receta: lo que el menú mandó a Compras sólo por ella (su `detalle` es su nombre), de la semana
+ * `desde` en adelante y todavía sin comprar, ya no se va a cocinar y sale de la lista. Lo que venía también de
+ * otra receta queda (no se sabe cuánto era de cuál), lo ya comprado también, y si queda otra receta con el mismo
+ * nombre no se quita nada (no se sabe de cuál era). Devuelve la misma lista si no hay nada que quitar.
+ */
+export function quitarComprasDeReceta(compras: ItemCompra[], nombre: string, desde: string, quedan: Pick<Receta, "nombre">[]): ItemCompra[] {
+  const n = nombre.trim();
+  if (!n || quedan.some((r) => r.nombre.trim() === n)) return compras;
+  const sale = (c: ItemCompra) => c.origen === "menu" && !c.comprado && !!c.semana && c.semana >= desde && (c.detalle ?? "").trim() === n;
+  return compras.some(sale) ? compras.filter((c) => !sale(c)) : compras;
 }
 
 /** Los ingredientes «No se compra» de las recetas del menú de la semana (para decir que no van a la lista). */
