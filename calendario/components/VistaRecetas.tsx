@@ -6,7 +6,9 @@ import { useCandado } from "@/lib/candado";
 import type { Ingrediente, Receta, Unidad } from "@/lib/datos/tipos";
 import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, sinTildes, textoCantidad } from "@/lib/compras";
 import { leerCantidad, redondeoCocina, textoParaEditar } from "@/lib/cantidades";
-import { quitarRecetaDelPlan } from "@/lib/comidas";
+import { itemsLlenos, quitarRecetaDelPlan } from "@/lib/comidas";
+import { deshacerVarias, textoGuardado, type Guardado } from "@/lib/varias";
+import { TEXTOS_VARIAS } from "@/lib/varias-cliente";
 import { nuevoId } from "@/lib/ejemplo";
 import { subirFoto } from "@/lib/datos/nube";
 import * as cliente from "@/lib/dictados/cliente";
@@ -26,6 +28,8 @@ import { borradorVacio, borrarRevision, guardarRevision, leerRevision, limpiarRe
 import { useDictados } from "@/lib/dictados/useDictados";
 import DictarReceta from "./DictarReceta";
 import ImportarReceta from "./ImportarReceta";
+import VariasRecetas from "./VariasRecetas";
+import { FRACCIONES_BOTONES } from "./fracciones";
 import { AvisoDictados, ModalDictados } from "./Dictados";
 import { OriginalReceta, mensajeNube } from "./Escuchar";
 import { AreaTexto, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Selector, Vacio, cx } from "./ui";
@@ -45,7 +49,7 @@ export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" 
 type Editando = Receta | "nueva" | { revision: DictadoPublico };
 
 export default function VistaRecetas() {
-  const { estado } = useDatos();
+  const { estado, actualizar } = useDatos();
   const { proteger } = useCandado();
   const dictados = useDictados(true);
   const [busqueda, setBusqueda] = useState("");
@@ -54,6 +58,28 @@ export default function VistaRecetas() {
   const [dictando, setDictando] = useState(false);
   const [importando, setImportando] = useState(false);
   const [verDictados, setVerDictados] = useState(false);
+  const [varias, setVarias] = useState(false);
+  // «Se agregaron N recetas · Deshacer» (como «Repetir semana» en el Menú): 15 s para deshacer.
+  const [aviso, setAviso] = useState<{ texto: string; guardado?: Guardado } | null>(null);
+  const relojAviso = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ponerAviso = (a: { texto: string; guardado?: Guardado } | null) => {
+    if (relojAviso.current) clearTimeout(relojAviso.current);
+    setAviso(a);
+    if (a) relojAviso.current = setTimeout(() => setAviso(null), a.guardado ? 15_000 : 5_000);
+  };
+  useEffect(() => () => void (relojAviso.current && clearTimeout(relojAviso.current)), []);
+  const deshacer = async (g: Guardado) => {
+    // Las que ya están en el menú no se quitan (el menú quedaría apuntando a nada).
+    const enMenu = new Set(Object.values(estado.plan).flatMap((c) => itemsLlenos(c).map((i) => i.recetaId ?? "")));
+    const r = { deshechas: 0, quedan: 0 };
+    const ok = await actualizar("recetas", (lista) => {
+      const d = deshacerVarias(lista, g, enMenu);
+      r.deshechas = d.deshechas;
+      r.quedan = d.quedan;
+      return d.lista;
+    });
+    ponerAviso({ texto: ok ? TEXTOS_VARIAS.deshecho(r.deshechas, r.quedan) : TEXTOS_VARIAS.noSeGuardo });
+  };
 
   const q = sinTildes(busqueda);
   const lista = estado.recetas
@@ -105,10 +131,35 @@ export default function VistaRecetas() {
       </div>
 
       <AvisoDictados d={dictados} alAbrir={() => setVerDictados(true)} />
+      {aviso && (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-2xl bg-acento-suave px-4 py-2 text-lg font-bold cel:gap-2 cel:py-1 cel:pl-3 cel:pr-1 cel:text-[0.9375rem] cel:leading-snug"
+        >
+          <span className="min-w-0 flex-1 cel:py-1.5">{aviso.texto}</span>
+          {aviso.guardado && (
+            <Boton
+              variante="primario"
+              className="shrink-0"
+              onClick={() =>
+                proteger(() => {
+                  const g = aviso.guardado!;
+                  ponerAviso(null);
+                  void deshacer(g);
+                })
+              }
+            >
+              {TEXTOS_VARIAS.deshacer}
+            </Boton>
+          )}
+        </div>
+      )}
 
       <div className="desliza min-h-0 flex-1 overflow-y-auto">
         {lista.length === 0 ? (
-          <Vacio emoji="📖" texto={busqueda ? "No hay recetas con ese nombre." : TEXTOS.vacio} />
+          <Vacio emoji="📖" texto={busqueda ? "No hay recetas con ese nombre." : TEXTOS.vacio}>
+            {!busqueda && <Boton onClick={() => proteger(() => setVarias(true))}>{TEXTOS_VARIAS.botonVacio}</Boton>}
+          </Vacio>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 cel:gap-2.5">
             {lista.map((r) => (
@@ -162,6 +213,10 @@ export default function VistaRecetas() {
         <ImportarReceta
           gemini={dictados.gemini}
           alCerrar={() => setImportando(false)}
+          alVarias={() => {
+            setImportando(false);
+            setVarias(true);
+          }}
           alListo={() => {
             // Desde aquí es una más de la lista: ahí se ve cómo va y se revisa cuando esté.
             setImportando(false);
@@ -171,11 +226,28 @@ export default function VistaRecetas() {
         />
       )}
       {verDictados && <ModalDictados d={dictados} alCerrar={() => setVerDictados(false)} alRevisar={revisar} />}
+      {varias && (
+        <VariasRecetas
+          alCerrar={() => setVarias(false)}
+          alGuardado={(g) => {
+            setVarias(false);
+            setBusqueda("");
+            ponerAviso({ texto: textoGuardado(g), guardado: g });
+          }}
+        />
+      )}
     </section>
   );
 }
 
 // ---------- Detalle ----------
+
+/** Una receta sin preparación (p. ej. de «📋 Varias recetas»): sirve igual para el menú y la lista de compras. */
+const TEXTOS_SIN_PASOS = {
+  detalle: "Sin preparación escrita.",
+  agregar: "✏️ Agregar pasos",
+  editor: "Sin pasos todavía: no hacen falta para el menú ni para la lista de compras.",
+};
 
 export function RecetaDetalle({
   receta,
@@ -233,7 +305,8 @@ export function RecetaDetalle({
               return (
                 <li key={i.id} className="flex gap-2 border-b border-borde pb-1.5 text-lg cel:pb-1">
                   <span className="num min-w-24 shrink-0 font-extrabold cel:min-w-20">
-                    {conAprox(textoCantidad(mostrar, i.unidad), i.estimado === true && cant != null)}
+                    {/* Sin cantidad escrita (p. ej. de «📋 Varias recetas»): nada, no «al gusto». */}
+                    {cant == null && i.unidad !== "al gusto" ? "" : conAprox(textoCantidad(mostrar, i.unidad), i.estimado === true && cant != null)}
                   </span>
                   <span className="min-w-0">
                     {i.nombre}
@@ -258,6 +331,12 @@ export function RecetaDetalle({
         </div>
         <div>
           <h3 className="mb-2 text-lg font-extrabold uppercase text-acento cel:mb-1.5 cel:text-[0.8125rem] cel:tracking-wide">Preparación</h3>
+          {receta.pasos.length === 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-superficie-2 p-3 text-lg text-tinta-suave cel:text-base">
+              <span>{TEXTOS_SIN_PASOS.detalle}</span>
+              {alEditar && <Boton onClick={alEditar}>{TEXTOS_SIN_PASOS.agregar}</Boton>}
+            </div>
+          )}
           <ol className="space-y-2">
             {receta.pasos.map((p, n) => (
               <li key={n}>
@@ -302,15 +381,6 @@ export function RecetaDetalle({
 }
 
 // ---------- Editor ----------
-
-/** Los botones de fracción del campo de cantidad (el ⅛ se muestra, pero sin botón). */
-const FRACCIONES_BOTONES: [string, string][] = [
-  ["¼", "un cuarto"],
-  ["⅓", "un tercio"],
-  ["½", "un medio"],
-  ["⅔", "dos tercios"],
-  ["¾", "tres cuartos"],
-];
 
 const EMOJIS_RECETA = ["🍲", "🥘", "🌽", "🫘", "🥗", "🍝", "🍗", "🐟", "🥩", "🥑", "🥞", "🍰", "🍞", "🥧", "🍳", "🍜", "🟠", "🍎"];
 
@@ -931,6 +1001,7 @@ function EditorReceta({
 
         <div>
           <h3 className="mb-2 text-lg font-extrabold uppercase text-acento">Pasos</h3>
+          {r.pasos.length === 0 && <p className="text-base text-tinta-suave">{TEXTOS_SIN_PASOS.editor}</p>}
           <div className="space-y-2">
             {r.pasos.map((p, n) => (
               <div key={n} className="flex items-start gap-2">

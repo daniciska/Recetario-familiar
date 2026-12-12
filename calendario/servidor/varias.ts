@@ -22,6 +22,8 @@ import {
   MAX_LARGO_LINEA,
   MAX_NOMBRE,
   MAX_PORCIONES,
+  MOTIVO_NO_CONOCIDO,
+  MOTIVO_SIN_RESPUESTA,
   TANDA_GEMINI,
   type IngredienteSugerido,
   type PedidoReceta,
@@ -45,8 +47,7 @@ export const MARGEN_VARIAS_MS = 8_000;
 /** Tokens de salida (incluye el pensamiento): 6 recetas × 15 ingredientes caben en ≈ 5.000. */
 export const TOKENS_VARIAS = 16_384;
 
-export const MOTIVO_NO_CONOCIDO = "La app no reconoció este plato: escribe sus ingredientes a mano.";
-export const MOTIVO_SIN_RESPUESTA = "La app no alcanzó a completar esta receta: toca «Reintentar» o escribe los ingredientes a mano.";
+export { MOTIVO_NO_CONOCIDO, MOTIVO_SIN_RESPUESTA };
 
 export interface DepsVarias {
   reloj: Reloj;

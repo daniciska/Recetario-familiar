@@ -965,6 +965,10 @@ export type RespuestaVarias =
   | { recetas: RespuestaReceta[]; modelo?: string }
   | { codigo: CodigoError; reintentable: boolean; proximo?: number };
 
+/** Por qué una receta no se pudo completar (lo dice el servidor; la app también, si la respuesta no la trae). */
+export const MOTIVO_NO_CONOCIDO = "La app no reconoció este plato: escribe sus ingredientes a mano.";
+export const MOTIVO_SIN_RESPUESTA = "La app no alcanzó a completar esta receta: toca «Reintentar» o escribe los ingredientes a mano.";
+
 /** Porciones de una tarjeta (la suya o la de arriba). */
 export const porcionesDe = (t: Pick<Tarjeta, "porciones">, arriba: number) => t.porciones ?? arriba;
 
@@ -1109,6 +1113,8 @@ export function recetasAGuardar(tarjetas: Tarjeta[], arriba: number, existentes:
       porciones: Math.min(MAX_PORCIONES, Math.max(1, Math.round(porcionesDe(t, arriba)))),
       ingredientes,
       pasos: t.pasos.filter((p) => p.trim()),
+      // Lo que no se entendió y nadie completó no se pierde: queda «Por confirmar» en la receta.
+      ...(t.dudosas.length ? { dudas: t.dudosas.map((d) => `No se entendió: «${d}»`) } : {}),
     });
   }
   return { nuevas, completadas, saltadas };

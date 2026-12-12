@@ -198,6 +198,14 @@ await caso("filas sin nombre no se guardan; desmarcadas tampoco", () => {
   ok("sin la desmarcada", g.nuevas.length === 2 && g.saltadas === 2, g);
   ok("sin la fila vacía", g.nuevas[0].ingredientes.every((i) => i.nombre.trim()));
 });
+await caso("líneas que nadie entendió quedan como dudas de la receta", () => {
+  const t = tarjetas.map((x, i) => (i === 1 ? { ...x, dudosas: ["y eso que la abuela le echaba"] } : x));
+  const g = recetasAGuardar(t, 4, EXISTENTES, nuevoId);
+  igual("dudas", g.nuevas[0].dudas, ["No se entendió: «y eso que la abuela le echaba»"]);
+  ok("las demás sin dudas", g.nuevas.slice(1).every((r) => !r.dudas));
+  const norm = normalizarReceta(JSON.parse(JSON.stringify(g.nuevas[0])));
+  ok("válida en el esquema 3", norm?.dudas?.length === 1, norm);
+});
 
 seccion("4. Deshacer");
 await caso("deshacer quita las nuevas", () => {

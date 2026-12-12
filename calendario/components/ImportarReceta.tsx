@@ -14,6 +14,7 @@ import * as cliente from "@/lib/dictados/cliente";
 import type { Importacion } from "@/lib/dictados/cliente";
 import { TEXTOS, TEXTOS_IMPORTAR as T } from "@/lib/dictados/textos";
 import { FOTO_LADO_MAX, MAX_AUDIO, MAX_TEXTO, MIN_TEXTO, type DictadoPublico, type EstadoGemini } from "@/lib/dictados/tipos";
+import { TEXTOS_VARIAS } from "@/lib/varias-cliente";
 import { AreaTexto, Boton, Entrada, Modal } from "./ui";
 
 type Paso = "inicio" | "enlace" | "texto";
@@ -74,12 +75,15 @@ export default function ImportarReceta({
   gemini,
   alCerrar,
   alListo,
+  alVarias,
 }: {
   /** ¿Hay clave de Gemini? (de la lista de dictados; null: todavía no se sabe). */
   gemini: EstadoGemini | null;
   alCerrar: () => void;
   /** Ya está en la nube: la ventana se cierra y se sigue en la lista. */
   alListo: (d: DictadoPublico) => void;
+  /** «📋 Varias recetas» (otra ventana; funciona también sin la nube). */
+  alVarias?: () => void;
 }) {
   const [paso, setPaso] = useState<Paso>("inicio");
   const [enlace, setEnlace] = useState("");
@@ -199,12 +203,26 @@ export default function ImportarReceta({
     </>
   );
 
+  // Varias recetas de una vez: se leen en el equipo (sin Gemini), así que va también sin la nube.
+  const opcionVarias = alVarias && (
+    <button
+      type="button"
+      disabled={!!ocupado}
+      onClick={alVarias}
+      className="w-full rounded-2xl border-2 border-acento bg-acento-suave p-3 text-left transition active:scale-[0.98] disabled:opacity-50"
+    >
+      <span className="block text-xl font-extrabold cel:text-lg">{TEXTOS_VARIAS.opcion}</span>
+      <span className="block text-base text-tinta-suave cel:text-sm">{TEXTOS_VARIAS.opcionLinea}</span>
+    </button>
+  );
+
   if (!conNube)
     return (
       <Modal titulo={T.titulo} alCerrar={alCerrar}>
         <div className="space-y-4 text-lg cel:text-base">
           <p>{T.sinNube}</p>
-          <Boton variante="primario" onClick={alCerrar}>
+          {opcionVarias}
+          <Boton variante={opcionVarias ? "suave" : "primario"} onClick={alCerrar}>
             {TEXTOS.entendido}
           </Boton>
         </div>
@@ -247,6 +265,7 @@ export default function ImportarReceta({
                 <span className="block text-base text-tinta-suave cel:text-sm">{T.textoLinea}</span>
               </button>
             </div>
+            {opcionVarias}
             {avisos}
             <p className="text-base text-tinta-suave cel:text-sm">{T.limites}</p>
             <p className="text-base text-tinta-suave cel:text-sm">{T.privacidad}</p>
