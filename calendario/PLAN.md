@@ -283,6 +283,30 @@ Rediseñado sólo para el celular, sin cambiar la pared (ver README → Celular 
 - Queda para después: permitir el zoom con los dedos en el celular (hoy `maximumScale: 1` en `app/layout.tsx`, que
   la pared necesita) y, si la familia quiere, pasar «Familia» a un ⚙ arriba para dejar 5 pestañas.
 
+### Hecho (sin publicar) · Arreglos del probador (12 dic 2026)
+Lo que encontraron los probadores, reproducido en el navegador antes y después (ver README → Datos y Compras):
+- **Bloqueaba:** con la familia en la nube, *Volver a los datos de ejemplo* borraba lo de todos los equipos sin vuelta
+  atrás. Ahora no aparece con la nube (sin nube sigue, con *↩ Deshacer*), el texto de *Respaldo* dice que los datos
+  están en la nube, y *Cargar respaldo* con la nube pide confirmar «para toda la familia», ofrece descargar antes una
+  copia y después *↩ Deshacer* (trae lo último de la nube antes de preguntar, para que deshacer no pise lo de otros).
+- **Primer uso:** la franja de la familia de ejemplo trae *Empezar mi familia* (nombre de la familia y nombres de
+  quienes son; empieza vacía y no sube lo inventado), *Unirme con un código* y *Usar sólo en este equipo*. Si ya hay
+  una familia en el sitio, lo dice y lleva a unirse; sin nube, *Empezarla sólo aquí*. El nombre de la familia que se
+  ve al unirse es el de *Familia → Nombre* de hoy, no el que tenía al crearse.
+- **Invitar:** un solo QR, con la invitación; escanearlo no gasta el código y en Safari del iPhone/iPad explica
+  primero cómo dejarla como app, con el código a la vista (antes el QR de arriba unía Safari y no la app, y había
+  un segundo QR sólo con la dirección).
+- **Compras:** lo que se marca se queda en su lugar hasta 4 s sin tocar la lista (antes el de abajo subía bajo el
+  dedo y dos toques marcaban dos cosas); lo mismo no se repite al agregar (se junta o avisa «ya está en la lista»,
+  con *＋ Agregar igual*); quitar y *Sacar comprados* tienen *↩ Deshacer* 10 s.
+- **Prueba `pruebas/google/rezagadas.test.ts`, caso 6:** fallaba por la fecha, no por el motor. El día que Google
+  rechaza (19-nov-2026) quedó en el pasado y `prioridad()` lo deja al final, así que la primera sincronización ya no
+  lo alcanzaba y un solo intento cubría los dos cambios (lo correcto). La prueba ahora fija el reloj
+  (`pruebas/reloj.ts`) y comprueba que la primera sincronización sí intenta ese día.
+- Queda: *Generar lista* (Menú) puede dejar un ítem del menú junto a uno igual escrito a mano (es del módulo de
+  Menú y cantidades); *Empezar mi familia* no guarda las recetas de ejemplo; la barra de pestañas del celular usa
+  letra de 12 px desde antes (6 pestañas en 320 px).
+
 ### Pendiente · Cambiar sólo un día de un evento que se repite (pedido de la familia, 10 nov 2026)
 Ejemplo: las niñas van al colegio de 8:30 a 15:00 todos los días, pero hoy salen más temprano; o hay un feriado
 interno del colegio y la clase de ese día no va.
@@ -294,6 +318,7 @@ interno del colegio y la clase de ese día no va.
   evento con `externo.recurrencia` = la fecha original, como ya se hace con los días que se cambian desde el iPhone),
   y se sincroniza como un día cambiado de la serie (RECURRENCE-ID en iCloud; instancia en Google Calendar), no como un
   evento suelto. Que mover o borrar la serie entera arrastre también sus días cambiados.
+- Los probadores lo volvieron a pedir (12 dic 2026): sigue pendiente, tal como está descrito aquí.
 
 ### Después
 - Avisos en el teléfono: los eventos ya avisan por el Calendario de iOS (fase 2); para quehaceres, Web Push en la app
