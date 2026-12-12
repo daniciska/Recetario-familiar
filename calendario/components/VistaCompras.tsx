@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import type { CategoriaCompra, ItemCompra, Unidad } from "@/lib/datos/tipos";
 import { CATEGORIAS, adivinarCategoria, agruparPorCategoria, textoCantidad } from "@/lib/compras";
+import { agregarSinRepetir, avisoAgregar } from "@/lib/comprasAgregar";
 import { nuevoId } from "@/lib/ejemplo";
 import { hoy, lunesDe, semanaCorta } from "@/lib/fechas";
 import { useCelular } from "@/lib/hooks";
@@ -69,40 +70,87 @@ export function interpretar(texto: string): Pick<ItemCompra, "nombre" | "cantida
   return { nombre: resto, cantidad, unidad };
 }
 
-/** "2–8 nov" para distinguir ítems del menú de distintas semanas. */
+/**
+ * Lo que se acaba de marcar o desmarcar se queda donde estaba (tachado arriba, o en el carro) hasta que
+ * pasa este rato sin tocar la lista: así no se corre lo de abajo bajo el dedo y dos toques seguidos no
+ * marcan otra cosa. Al salir de Compras, todo queda en su lugar.
+ */
+const PAUSA_ANTES_DE_ORDENAR = 4000;
+
 export default function VistaCompras() {
   const { estado, actualizar } = useDatos();
   const celular = useCelular();
   const [texto, setTexto] = useState("");
   const [categoria, setCategoria] = useState<CategoriaCompra | "auto">("auto");
+  /** «Ya está en la lista»: el aviso y, si se puede, lo escrito para «Agregar igual». */
+  const [aviso, setAviso] = useState<{ texto: string; igual?: ItemCompra } | null>(null);
+  /** El ítem que se juntó o que ya estaba: se marca un rato para encontrarlo. */
+  const [resaltado, setResaltado] = useState<string | null>(null);
+  /** id → dónde se veía al tocarlo (true: en el carro). Ver PAUSA_ANTES_DE_ORDENAR. */
+  const [fijos, setFijos] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const pausa = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const tocando = useRef(false);
+  const ordenarLuego = useCallback(() => {
+    clearTimeout(pausa.current);
+    const esperar = () => {
+      pausa.current = setTimeout(() => (tocando.current ? esperar() : setFijos(new Map())), PAUSA_ANTES_DE_ORDENAR);
+    };
+    esperar();
+  }, []);
+  useEffect(() => () => clearTimeout(pausa.current), []);
+  useEffect(() => {
+    if (!resaltado) return;
+    document.getElementById(`compra-${resaltado}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const t = setTimeout(() => setResaltado(null), 2500);
+    return () => clearTimeout(t);
+  }, [resaltado]);
+
   // Los "ocultos" son comprados que se sacaron de la vista; se guardan para descontarlos si se regenera la lista.
   const visibles = estado.compras.filter((c) => !c.oculto);
-  const pendientes = visibles.filter((c) => !c.comprado);
-  const comprados = visibles.filter((c) => c.comprado);
+  const enElCarro = (c: ItemCompra) => fijos.get(c.id) ?? c.comprado;
+  const pendientes = visibles.filter((c) => !enElCarro(c));
+  const comprados = visibles.filter(enElCarro);
+  const nPorComprar = visibles.filter((c) => !c.comprado).length;
+  const nComprados = visibles.length - nPorComprar;
   const variasSemanas = new Set(visibles.filter((c) => c.origen === "menu" && c.semana).map((c) => c.semana)).size > 1;
 
   const agregar = (e: React.FormEvent) => {
     e.preventDefault();
     if (!texto.trim()) return;
     const base = interpretar(texto);
-    actualizar("compras", (l) => [
-      ...l,
-      {
-        id: nuevoId("com"),
-        ...base,
-        categoria: categoria === "auto" ? adivinarCategoria(base.nombre) : categoria,
-        comprado: false,
-        origen: "manual",
-      },
-    ]);
+    const nuevo: ItemCompra = {
+      id: nuevoId("com"),
+      ...base,
+      categoria: categoria === "auto" ? adivinarCategoria(base.nombre) : categoria,
+      comprado: false,
+      origen: "manual",
+    };
+    // Lo mismo por comprar no se repite: se junta con lo escrito a mano o se avisa (lib/comprasAgregar.ts).
+    const r = agregarSinRepetir(estado.compras, nuevo);
+    if (r.tipo !== "ya-esta")
+      actualizar("compras", (l) => {
+        const r2 = agregarSinRepetir(l, nuevo);
+        return r2.tipo === "ya-esta" ? l : r2.lista;
+      });
+    const msg = avisoAgregar(r, texto);
+    setAviso(msg ? { texto: msg, igual: r.tipo === "ya-esta" && r.sePuedeIgual ? nuevo : undefined } : null);
+    setResaltado(r.tipo === "nuevo" ? null : r.item.id);
     setTexto("");
     // En el celular la categoría elegida se ve sólo como un ícono: vuelve a automática para lo siguiente.
     if (celular) setCategoria("auto");
   };
+  const agregarIgual = (nuevo: ItemCompra) => {
+    actualizar("compras", (l) => [...l, nuevo]);
+    setAviso(null);
+    setResaltado(nuevo.id);
+  };
   const elegida = categoria === "auto" ? null : CATEGORIAS.find((c) => c.nombre === categoria);
 
-  const alternar = (id: string) =>
-    actualizar("compras", (l) => l.map((c) => (c.id === id ? { ...c, comprado: !c.comprado } : c)));
+  const alternar = (item: ItemCompra) => {
+    setFijos((m) => (m.has(item.id) ? m : new Map(m).set(item.id, enElCarro(item))));
+    ordenarLuego();
+    actualizar("compras", (l) => l.map((c) => (c.id === item.id ? { ...c, comprado: !c.comprado } : c)));
+  };
 
   /** Un comprado del menú de esta semana o de una próxima se oculta (no se borra); lo demás se borra. */
   const lunesHoy = lunesDe(hoy());
@@ -113,10 +161,12 @@ export default function VistaCompras() {
     actualizar("compras", (l) =>
       sinViejos(l).flatMap((c) => (c.id !== id ? [c] : seGuarda(c) ? [{ ...c, oculto: true }] : [])),
     );
-  const sacarComprados = () =>
-    actualizar("compras", (l) =>
+  const sacarComprados = () => {
+    setFijos(new Map());
+    return actualizar("compras", (l) =>
       sinViejos(l).flatMap((c) => (!c.comprado || c.oculto ? [c] : seGuarda(c) ? [{ ...c, oculto: true }] : [])),
     );
+  };
 
   return (
     <section className="flex h-full flex-col gap-3 cel:gap-2">
@@ -124,11 +174,11 @@ export default function VistaCompras() {
           al lado; «Sacar comprados» va en «En el carro»). */}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 font-display text-2xl font-semibold md:text-3xl cel:text-[1.375rem]">
-          Lista de compras <span className="num text-tinta-suave">· {pendientes.length}</span>
+          Lista de compras <span className="num text-tinta-suave">· {nPorComprar}</span>
         </h1>
-        {comprados.length > 0 && (
+        {nComprados > 0 && (
           <Boton className="ml-auto cel:hidden" onClick={sacarComprados}>
-            🧹 Sacar comprados ({comprados.length})
+            🧹 Sacar comprados ({nComprados})
           </Boton>
         )}
       </div>
@@ -136,7 +186,10 @@ export default function VistaCompras() {
       <form onSubmit={agregar} className="grid gap-2 md:grid-cols-[1fr_auto_auto] cel:grid-cols-[minmax(0,1fr)_auto_auto]">
         <Entrada
           value={texto}
-          onChange={(e) => setTexto(e.target.value)}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setAviso(null);
+          }}
           placeholder={celular ? "Ej.: 2 kg papas" : "Agregar: “2 kg papas”, “leche”, “detergente”…"}
           aria-label="Agregar a la lista"
           enterKeyHint="done"
@@ -180,7 +233,30 @@ export default function VistaCompras() {
         </Boton>
       </form>
 
-      <div className="desliza min-h-0 flex-1 overflow-y-auto">
+      {aviso && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-acento-suave px-4 py-2 cel:gap-x-2 cel:rounded-xl cel:px-3 cel:py-1.5">
+          <p className="min-w-0 flex-[1_1_14rem] text-lg font-bold cel:text-[0.9375rem] cel:leading-snug">{aviso.texto}</p>
+          {aviso.igual && (
+            <Boton onClick={() => agregarIgual(aviso.igual!)} className="bg-superficie">
+              ＋ Agregar igual
+            </Boton>
+          )}
+          <BotonIcono etiqueta="Cerrar aviso" className="bg-transparent text-xl" onClick={() => setAviso(null)}>
+            ✕
+          </BotonIcono>
+        </div>
+      )}
+
+      <div
+        className="desliza min-h-0 flex-1 overflow-y-auto"
+        // Mientras se toca la lista (o se desliza) no se reordena; la pausa vuelve a empezar.
+        onPointerDown={() => {
+          tocando.current = true;
+          if (fijos.size) ordenarLuego();
+        }}
+        onPointerUp={() => (tocando.current = false)}
+        onPointerCancel={() => (tocando.current = false)}
+      >
         {visibles.length === 0 ? (
           <Vacio emoji="🛒" texto="La lista está vacía. Genérala desde el Menú o agrega cosas arriba." />
         ) : (
@@ -192,7 +268,7 @@ export default function VistaCompras() {
                 </h2>
                 <div className="space-y-1 cel:space-y-0">
                   {g.items.map((c) => (
-                    <Fila key={c.id} item={c} conSemana={variasSemanas} alAlternar={() => alternar(c.id)} alQuitar={() => quitar(c.id)} />
+                    <Fila key={c.id} item={c} conSemana={variasSemanas} resaltada={resaltado === c.id} alAlternar={() => alternar(c)} alQuitar={() => quitar(c.id)} />
                   ))}
                 </div>
               </div>
@@ -206,12 +282,12 @@ export default function VistaCompras() {
                     onClick={sacarComprados}
                     className="-mr-1 hidden min-h-11 items-center rounded-xl px-2 text-[0.9375rem] font-bold normal-case tracking-normal text-acento active:bg-superficie-2 cel:inline-flex"
                   >
-                    🧹 Sacar ({comprados.length})
+                    🧹 Sacar ({nComprados})
                   </button>
                 </h2>
                 <div className="space-y-1 cel:space-y-0">
                   {comprados.map((c) => (
-                    <Fila key={c.id} item={c} conSemana={variasSemanas} alAlternar={() => alternar(c.id)} alQuitar={() => quitar(c.id)} />
+                    <Fila key={c.id} item={c} conSemana={variasSemanas} resaltada={resaltado === c.id} alAlternar={() => alternar(c)} alQuitar={() => quitar(c.id)} />
                   ))}
                 </div>
               </div>
@@ -226,16 +302,18 @@ export default function VistaCompras() {
 function Fila({
   item,
   conSemana,
+  resaltada,
   alAlternar,
   alQuitar,
 }: {
   item: ItemCompra;
   conSemana: boolean;
+  resaltada?: boolean;
   alAlternar: () => void;
   alQuitar: () => void;
 }) {
   return (
-    <div className="flex items-center gap-1">
+    <div id={`compra-${item.id}`} className={cx("flex items-center gap-1 rounded-2xl cel:rounded-xl", resaltada && "bg-acento-suave ring-2 ring-acento")}>
       <button
         type="button"
         onClick={alAlternar}
