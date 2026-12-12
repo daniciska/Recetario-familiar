@@ -116,13 +116,14 @@ export default function VistaRecetas() {
 
   return (
     <section className="flex h-full flex-col gap-3 cel:gap-2">
-      {/* Celular: título, 🎙️ y ＋ en una fila; el buscador debajo, a todo el ancho. */}
+      {/* Celular y pared vertical: título, 🎙️ y ＋ en una fila; el buscador debajo, a todo el ancho (al lado de los
+          botones quedaba de 40 px y no se leía lo buscado). Pared horizontal: todo en una fila. */}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 font-display text-2xl font-semibold md:text-3xl cel:text-[1.375rem]">Recetario</h1>
         <Entrada
           type="search"
           aria-label={TEXTOS_RECETAS.buscar}
-          className="max-w-sm flex-1 cel:order-last cel:max-w-none cel:basis-full"
+          className="max-w-sm flex-1 max-lg:order-last max-lg:max-w-none max-lg:basis-full"
           placeholder={TEXTOS_RECETAS.buscarEjemplo}
           enterKeyHint="search"
           value={busqueda}
@@ -1097,11 +1098,12 @@ function EditorReceta({
                 setTimeout(() => document.getElementById(`nota-${i.id}`)?.focus(), 0);
               };
               return (
-                // Celular: nombre y ✕ / cantidad y unidad / categoría y 📝. Pared vertical: nombre, 📝 y ✕ / cantidad,
-                // unidad y categoría (enteras). Pared horizontal (lg, ventana más ancha): todo en una fila.
+                // Celular: nombre, 📝 y ✕ / cantidad y unidad / categoría (unidad y categoría a todo el ancho, como
+                // antes del 📝). Pared vertical: nombre, 📝 y ✕ / cantidad, unidad y categoría (enteras). Pared
+                // horizontal (lg, ventana más ancha): todo en una fila.
                 <div
                   key={i.id}
-                  className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] gap-2 rounded-2xl bg-superficie-2 p-2 md:grid-cols-[6rem_auto_minmax(0,1fr)_3rem_3rem] lg:grid-cols-[minmax(0,1fr)_6rem_auto_auto_3rem_3rem]"
+                  className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto_auto] gap-2 rounded-2xl bg-superficie-2 p-2 md:grid-cols-[6rem_auto_minmax(0,1fr)_3rem_3rem] lg:grid-cols-[minmax(0,1fr)_6rem_auto_auto_3rem_3rem]"
                 >
                   <Entrada
                     aria-label="Ingrediente"
@@ -1140,7 +1142,7 @@ function EditorReceta({
                   />
                   <Selector
                     aria-label="Unidad"
-                    className="col-span-2 col-start-2 row-start-2 md:col-span-1 md:col-start-2 md:row-start-2 lg:col-start-3 lg:row-start-1"
+                    className="col-span-3 col-start-2 row-start-2 md:col-span-1 md:col-start-2 md:row-start-2 lg:col-start-3 lg:row-start-1"
                     value={i.unidad}
                     onChange={(e) => {
                       const u = e.target.value as Unidad;
@@ -1161,7 +1163,7 @@ function EditorReceta({
                   </Selector>
                   <Selector
                     aria-label="Categoría"
-                    className="col-span-2 col-start-1 row-start-3 md:col-span-3 md:col-start-3 md:row-start-2 lg:col-span-1 lg:col-start-4 lg:row-start-1"
+                    className="col-span-4 col-start-1 row-start-3 md:col-span-3 md:col-start-3 md:row-start-2 lg:col-span-1 lg:col-start-4 lg:row-start-1"
                     value={i.categoria}
                     onChange={(e) => setIng(i.id, { categoria: e.target.value as Ingrediente["categoria"] })}
                     onFocus={() => setFraccionesDe(null)}
@@ -1177,7 +1179,7 @@ function EditorReceta({
                     aria-pressed={extra}
                     aria-controls={extra ? `nota-${i.id}` : undefined}
                     className={cx(
-                      "col-start-3 row-start-3 md:col-start-4 md:row-start-1 lg:col-start-5",
+                      "col-start-3 row-start-1 md:col-start-4 lg:col-start-5",
                       (i.nota || notasAbiertas.has(i.id)) && "bg-acento-suave ring-2 ring-acento cel:bg-acento-suave",
                     )}
                     onClick={abrirNota}
@@ -1186,13 +1188,13 @@ function EditorReceta({
                   </BotonIcono>
                   <BotonIcono
                     etiqueta="Quitar ingrediente"
-                    className="col-start-3 row-start-1 md:col-start-5 lg:col-start-6"
+                    className="col-start-4 row-start-1 md:col-start-5 lg:col-start-6"
                     onClick={() => set("ingredientes", r.ingredientes.filter((x) => x.id !== i.id))}
                   >
                     ✕
                   </BotonIcono>
                   {ayuda && (
-                    <div className="col-span-3 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 md:row-start-3 lg:col-span-6 lg:row-start-2">
+                    <div className="col-span-4 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 md:row-start-3 lg:col-span-6 lg:row-start-2">
                       {conFracciones && (
                         <div data-fracciones={i.id} className="flex flex-wrap gap-1.5" role="group" aria-label="Fracciones">
                           {FRACCIONES_BOTONES.map(([g, nombre]) => (
@@ -1221,7 +1223,7 @@ function EditorReceta({
                   {extra && (
                     <div
                       className={cx(
-                        "col-span-3 col-start-1 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 lg:col-span-6",
+                        "col-span-4 col-start-1 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 lg:col-span-6",
                         ayuda ? "row-start-5 md:row-start-4 lg:row-start-3" : "row-start-4 md:row-start-3 lg:row-start-2",
                       )}
                     >

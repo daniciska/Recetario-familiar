@@ -464,7 +464,7 @@ export const TEXTOS = {
   subiendo: "⬆️ Subiendo a la nube…",
   // El paso de la nube cuando no está subiendo (lib/dictados/textos.ts, vistaAvance).
   esperaInternet: "📶 Se sube cuando vuelva internet",
-  esperaCupo: "⏸ Espera lugar en la nube",
+  esperaCupo: "⏸️ Espera lugar en la nube",
   noSubio: "⚠️ No se pudo subir",
   guardadoNube: "✅ Guardado en la nube",
   escribiendo: "🧑‍🍳 Gemini está escribiendo la receta… (suele tardar menos de un minuto)",
