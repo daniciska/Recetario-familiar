@@ -147,6 +147,8 @@ export const TEXTOS_VARIAS = {
   veces: (n: number) => `Venía ${n} veces: quedó una sola.`,
   conPasos: (n: number) => `📝 ${plural(n, "Trae 1 paso escrito", "Trae # pasos escritos")} (se guardan).`,
   editar: "✏️ Cambiar",
+  editarPalabra: "Cambiar",
+  porcionesDe: (n: number) => (n === 1 ? "1 porción" : `${n} porciones`),
   listo: "✓ Listo",
   nombreReceta: "Nombre de la receta",
   ingrediente: "＋ Ingrediente",

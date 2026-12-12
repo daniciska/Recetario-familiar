@@ -268,8 +268,12 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
       ancho="max-w-4xl"
       pie={
         <>
-          <Boton variante="fantasma" onClick={() => setTarjetas(null)} disabled={!!progreso || guardando} className="mr-auto">
-            {T.volver}
+          <Boton variante="fantasma" onClick={() => setTarjetas(null)} disabled={!!progreso || guardando} className="mr-auto" aria-label={T.volver}>
+            {/* Teléfono angosto: «← Volver» (que quepa en una fila con «Guardar N recetas»). */}
+            {/* Un solo hijo: el botón separa sus hijos con gap y dejaba un espacio doble. */}
+            <span>
+              ← Volver<span className="cel:max-[22rem]:hidden"> al texto</span>
+            </span>
           </Boton>
           <Boton variante="primario" onClick={() => void guardar()} disabled={!cuantas || !!progreso || guardando || errores.size > 0}>
             {progreso ? T.esperar : cuantas ? T.guardar(cuantas) : T.nadaQueGuardar}
@@ -438,12 +442,23 @@ function TarjetaVarias({
             onChange={(e) => alCambiar((x) => ({ ...x, nombre: e.target.value }))}
           />
         ) : (
-          <h3 className={cx("min-w-0 flex-1 break-words text-xl font-extrabold leading-tight cel:text-lg", !guarda && "line-through decoration-2")}>{t.nombre}</h3>
+          // Teléfono: las porciones van debajo del nombre (al lado no le dejan espacio).
+          <div className="min-w-0 flex-1">
+            <h3 className={cx("break-words text-xl font-extrabold leading-tight cel:text-lg", !guarda && "line-through decoration-2")}>{t.nombre}</h3>
+            <span className="num hidden text-sm font-bold text-tinta-suave cel:block">👥 {T.porcionesDe(porcionesDe(t, arriba))}</span>
+          </div>
         )}
-        {!editando && <span className="num shrink-0 text-base font-bold text-tinta-suave cel:text-sm">👥 {porcionesDe(t, arriba)}</span>}
+        {!editando && <span className="num shrink-0 text-base font-bold text-tinta-suave cel:hidden">👥 {porcionesDe(t, arriba)}</span>}
         {guarda && (
-          <Boton variante="fantasma" className="shrink-0" onClick={alEditar} disabled={t.estado === "completando"}>
-            {editando ? T.listo : T.editar}
+          // Teléfono angosto (≤ 352 px): sólo el lápiz.
+          <Boton variante="fantasma" className="shrink-0 cel:max-[22rem]:px-2.5" onClick={alEditar} disabled={t.estado === "completando"} aria-label={editando ? T.listo : T.editar}>
+            {editando ? (
+              T.listo
+            ) : (
+              <>
+                ✏️<span className="cel:max-[22rem]:hidden"> {T.editarPalabra}</span>
+              </>
+            )}
           </Boton>
         )}
       </div>
@@ -750,7 +765,7 @@ function FilaEditable({
                   title={nombre}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => ponerFraccion(g)}
-                  className="num inline-flex min-h-11 min-w-12 items-center justify-center rounded-xl bg-superficie-2 px-3 text-xl font-extrabold text-tinta shadow-sm transition active:scale-[0.96]"
+                  className="num inline-flex min-h-11 min-w-12 items-center justify-center rounded-xl bg-superficie-2 px-3 text-xl font-extrabold text-tinta shadow-sm transition active:scale-[0.96] cel:max-[22rem]:min-w-11 cel:max-[22rem]:px-2"
                 >
                   {g}
                 </button>

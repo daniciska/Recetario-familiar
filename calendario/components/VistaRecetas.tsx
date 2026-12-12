@@ -332,7 +332,7 @@ export function RecetaDetalle({
         <div>
           <h3 className="mb-2 text-lg font-extrabold uppercase text-acento cel:mb-1.5 cel:text-[0.8125rem] cel:tracking-wide">Preparación</h3>
           {receta.pasos.length === 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-superficie-2 p-3 text-lg text-tinta-suave cel:text-base">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border-2 border-dashed border-borde p-3 text-lg text-tinta-suave cel:text-base">
               <span>{TEXTOS_SIN_PASOS.detalle}</span>
               {alEditar && <Boton onClick={alEditar}>{TEXTOS_SIN_PASOS.agregar}</Boton>}
             </div>
