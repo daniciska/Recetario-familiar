@@ -5,6 +5,7 @@ import { useDatos } from "@/lib/store";
 import { TecladoPin, codigoDestrabe, huellaPin, useCandado, usePedirPinEnEquipo } from "@/lib/candado";
 import type { EstadoApp, Miembro, Tema } from "@/lib/datos/tipos";
 import { normalizarRespaldo } from "@/lib/datos/normalizar";
+import { nombreFamiliaVisible } from "@/lib/datos/nube";
 import { COLORES_MIEMBRO, EMOJIS_MIEMBRO, estadoEjemplo, nuevoId } from "@/lib/ejemplo";
 import { descargarRespaldo } from "@/lib/respaldo";
 import { SeccionNube } from "./Nube";
@@ -52,6 +53,7 @@ export default function VistaAjustes() {
   const archivo = useRef<HTMLInputElement>(null);
   const a = estado.ajustes;
   const setA = (cambios: Partial<EstadoApp["ajustes"]>) => actualizar("ajustes", (p) => ({ ...p, ...cambios }));
+  const nombreNube = nube ? nombreFamiliaVisible(a.nombreFamilia, nube.familia.nombre) : "";
 
   const exportar = () => descargarRespaldo(estado);
 
@@ -90,8 +92,12 @@ export default function VistaAjustes() {
     if ("error" in r) return setMsg(r.error);
     // El PIN es de la casa, no de los datos: un respaldo no lo quita ni pone uno que nadie conoce.
     const nuevo = { ...r.estado, ajustes: { ...r.estado.ajustes, pin: estado.ajustes.pin } };
-    // Con la nube cambia los datos de todos los equipos: primero se confirma.
-    if (nube) return setPorCargar({ estado: nuevo, archivo: f.name });
+    // Con la nube cambia los datos de todos los equipos: primero se confirma. Mientras tanto se trae lo
+    // último de los otros equipos, para que «Deshacer» vuelva a eso y no a una copia de hace unos segundos.
+    if (nube) {
+      nube.revisar();
+      return setPorCargar({ estado: nuevo, archivo: f.name });
+    }
     await cargarRespaldo(nuevo);
   };
 
@@ -204,7 +210,7 @@ export default function VistaAjustes() {
           <h2 className="mb-1 text-xl font-extrabold">Respaldo</h2>
           <p className="mb-3 text-base text-tinta-suave">
             {nube
-              ? `Los datos de «${nube.familia.nombre}» están en la nube y se ven en todos los equipos unidos. Igual conviene descargar un respaldo de vez en cuando, por si algo se borra sin querer. ${TEXTOS_DICTADOS.respaldo}`
+              ? `Los datos de «${nombreNube}» están en la nube y se ven en todos los equipos unidos. Igual conviene descargar un respaldo de vez en cuando, por si algo se borra sin querer. ${TEXTOS_DICTADOS.respaldo}`
               : "Por ahora los datos se guardan en este dispositivo. Descarga un respaldo para pasarlos a otro (p. ej. del tablet al teléfono) o por si se borra el navegador."}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -288,7 +294,7 @@ export default function VistaAjustes() {
         >
           <div className="space-y-3 text-lg">
             <p>
-              Todo lo de <strong>«{nube.familia.nombre}»</strong> se reemplaza por lo del respaldo{" "}
+              Todo lo de <strong>«{nombreNube}»</strong> se reemplaza por lo del respaldo{" "}
               <strong className="break-all">{porCargar.archivo}</strong> <strong>en todos los equipos unidos</strong>: integrantes,
               eventos, menú, recetas, compras, quehaceres y premios.
             </p>

@@ -17,6 +17,7 @@ import {
   guardarSesion,
   leerSesion,
   nombreDeEsteEquipo,
+  nombreFamiliaVisible,
 } from "@/lib/datos/nube";
 import { descargarRespaldo } from "@/lib/respaldo";
 import { esFamiliaDeEjemplo } from "@/lib/ejemplo";
@@ -215,7 +216,7 @@ export function EmpezarFamiliaModal({ alCerrar }: { alCerrar: () => void }) {
               Volver
             </Boton>
             <Boton variante="primario" disabled={ocupado} onClick={soloAqui}>
-              Empezar sólo en este equipo
+              Empezarla sólo aquí
             </Boton>
           </>
         ) : (
@@ -468,7 +469,7 @@ export function UnirseModal({ codigo, alCerrar }: { codigo: string; alCerrar: ()
     >
       {nube ? (
         <p className="text-lg">
-          Este equipo ya está conectado a «{nube.familia.nombre}». Para unirlo a otra familia, primero desconéctalo en Familia →
+          Este equipo ya está conectado a «{nombreFamiliaVisible(estado.ajustes.nombreFamilia, nube.familia.nombre)}». Para unirlo a otra familia, primero desconéctalo en Familia →
           Compartir entre equipos.
         </p>
       ) : msg ? (
@@ -498,10 +499,15 @@ export function UnirseModal({ codigo, alCerrar }: { codigo: string; alCerrar: ()
             {safariIOS ? "Si la vas a usar aquí en Safari: este" : "Este"} equipo va a ver y cambiar los datos de{" "}
             <strong>«{familia}»</strong>.
           </p>
-          <p className="rounded-2xl bg-acento-suave px-4 py-3">
-            Lo que hay ahora en este equipo se reemplaza por lo de la familia. Si quieres guardarlo, descarga una copia antes.
-          </p>
-          <Boton onClick={() => descargarRespaldo(estado)}>⬇️ Descargar una copia de este equipo</Boton>
+          {/* Con la familia de ejemplo no hay nada que guardar. */}
+          {!esFamiliaDeEjemplo(estado) && (
+            <>
+              <p className="rounded-2xl bg-acento-suave px-4 py-3">
+                Lo que hay ahora en este equipo se reemplaza por lo de la familia. Si quieres guardarlo, descarga una copia antes.
+              </p>
+              <Boton onClick={() => descargarRespaldo(estado)}>⬇️ Descargar una copia de este equipo</Boton>
+            </>
+          )}
         </div>
       )}
     </Modal>
@@ -516,7 +522,7 @@ interface EquipoLista {
 }
 
 function FamiliaConectada() {
-  const { nube } = useDatos();
+  const { estado, nube } = useDatos();
   const [equipos, setEquipos] = useState<EquipoLista[] | null>(null);
   const [invitando, setInvitando] = useState(false);
   const [quitar, setQuitar] = useState<EquipoLista | null>(null);
@@ -564,7 +570,7 @@ function FamiliaConectada() {
   return (
     <>
       <p className="mb-3 text-lg">
-        Conectado a <strong>«{nube.familia.nombre}»</strong>{" "}
+        Conectado a <strong>«{nombreFamiliaVisible(estado.ajustes.nombreFamilia, nube.familia.nombre)}»</strong>{" "}
         <span className={cx("ml-1 whitespace-nowrap text-base font-bold", nube.conectado ? "text-ok" : "text-tinta-suave")}>
           {nube.conectado ? "● en línea" : "● sin conexión (se muestra la copia de este equipo)"}
         </span>

@@ -13,6 +13,7 @@ import {
   esIPhoneOIPad,
   esIconoDeInicioIOS,
   leerRecienUnido,
+  nombreFamiliaVisible,
   ocultarAvisoSinFamilia,
   olvidarRecienUnido,
 } from "@/lib/datos/nube";
@@ -154,12 +155,13 @@ export function AvisoSinFamilia({ compacto }: { compacto: boolean }) {
 
 /** "Listo: este equipo quedó unido" después de la recarga que sigue a unirse o a crear la familia. */
 export function AvisoRecienUnido() {
-  const { nube } = useDatos();
+  const { estado, nube } = useDatos();
   // Se lee una vez al abrir y se borra enseguida: es para esta recarga, no para la próxima.
   const [como, setComo] = useState(leerRecienUnido);
   const [safariIOS] = useState(() => esIPhoneOIPad() && !esIconoDeInicioIOS());
   useEffect(() => olvidarRecienUnido(), []);
   if (!nube || !como) return null;
+  const nombre = nombreFamiliaVisible(estado.ajustes.nombreFamilia, nube.familia.nombre);
 
   return (
     <section
@@ -170,8 +172,8 @@ export function AvisoRecienUnido() {
       <div className="min-w-0 flex-1 space-y-1">
         <p className="text-lg font-extrabold">
           {como === "creada"
-            ? `✅ Listo: «${nube.familia.nombre}» quedó en la nube. Para sumar otro equipo: ${DONDE_INVITAR}.`
-            : `✅ Listo: este equipo quedó unido a «${nube.familia.nombre}».`}
+            ? `✅ Listo: «${nombre}» quedó en la nube. Para sumar otro equipo: ${DONDE_INVITAR}.`
+            : `✅ Listo: este equipo quedó unido a «${nombre}».`}
         </p>
         {safariIOS && (
           <p className="text-base">

@@ -234,13 +234,15 @@ export default function VistaCompras() {
       </form>
 
       {aviso && (
-        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-acento-suave px-4 py-2 cel:gap-x-2 cel:rounded-xl cel:px-3 cel:py-1.5">
-          <p className="min-w-0 flex-[1_1_14rem] text-lg font-bold cel:text-[0.9375rem] cel:leading-snug">{aviso.texto}</p>
-          {aviso.igual && (
-            <Boton onClick={() => agregarIgual(aviso.igual!)} className="bg-superficie">
-              ＋ Agregar igual
-            </Boton>
-          )}
+        <div role="status" className="flex items-start gap-2 rounded-2xl bg-acento-suave py-1 pl-4 pr-1 cel:rounded-xl cel:pl-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 py-2 cel:py-1.5">
+            <p className="min-w-0 flex-[1_1_14rem] text-lg font-bold cel:text-[0.9375rem] cel:leading-snug">{aviso.texto}</p>
+            {aviso.igual && (
+              <Boton onClick={() => agregarIgual(aviso.igual!)} className="bg-superficie">
+                ＋ Agregar igual
+              </Boton>
+            )}
+          </div>
           <BotonIcono etiqueta="Cerrar aviso" className="bg-transparent text-xl" onClick={() => setAviso(null)}>
             ✕
           </BotonIcono>
