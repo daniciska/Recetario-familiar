@@ -1611,9 +1611,10 @@ export const sinDudas = (t: Tarjeta) =>
   t.ingredientes.length > 0 &&
   !!nombreParaPedir(t.nombre) &&
   t.ingredientes.every((f) => !porAceptar(f) && !!f.nombre.trim()) &&
-  // Un plato entre los ingredientes («Cazuela: Charquicán, Lentejas») puede ser una receta que el lector juntó con
-  // la de arriba: la tarjeta queda abierta para que se vea.
-  !t.ingredientes.some((f) => esPlato(f.nombre));
+  // Un plato sin cantidad entre los ingredientes («Cazuela: Charquicán, Lentejas») puede ser una receta que el
+  // lector juntó con la de arriba: la tarjeta queda abierta para que se vea. Con cantidad («500 g porotos
+  // granados») es un ingrediente.
+  !t.ingredientes.some((f) => f.cantidad == null && esPlato(f.nombre));
 
 /** «3 ingredientes (1 sin cantidad): Pollo, Papas, Zapallo · 2 pasos». */
 export function resumenTarjeta(t: Pick<Tarjeta, "ingredientes" | "pasos">): string {

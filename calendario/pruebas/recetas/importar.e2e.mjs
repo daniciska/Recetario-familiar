@@ -11,7 +11,7 @@
 // Necesita Playwright (global) y ffmpeg (para fabricar la foto). Imprime OK/MAL y sale con 1 si hubo algún MAL.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -30,11 +30,13 @@ const PUERTO = Number(arg("--puerto", "8911"));
 const CAPTURAS = arg("--capturas", mkdtempSync(join(tmpdir(), "importar-capturas-")));
 mkdirSync(CAPTURAS, { recursive: true });
 const RAIZ = new URL("../../", import.meta.url).pathname; // calendario/
-const OUT = join(RAIZ, "out");
-if (!existsSync(join(OUT, "index.html"))) {
+if (!existsSync(join(RAIZ, "out", "index.html"))) {
   console.log("Falta out/: corre `npm run build` primero.");
   process.exit(1);
 }
+// Se sirve una copia (el build de otra prueba puede reescribir out/ mientras ésta corre).
+const OUT = mkdtempSync(join(tmpdir(), "importar-out-"));
+cpSync(join(RAIZ, "out"), OUT, { recursive: true });
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const CLAVE = `${"AI" + "za"}SyPRUEBA-importar-e2e-no-es-real_0123`;

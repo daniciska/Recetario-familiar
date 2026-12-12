@@ -373,8 +373,9 @@ await caso("plegar las tarjetas sin dudas (ronda 3)", () => {
   ok("sin nombre: abierta", !sinDudas({ ...cazuela, nombre: "🍲" }));
   // Ronda 3b: un plato entre los ingredientes puede ser otra receta que el lector juntó: la tarjeta no se pliega
   // (plegada, «3 ingredientes (3 sin cantidad): L…» escondía los platos perdidos).
-  const conPlato = { ...cazuela, ingredientes: cazuela.ingredientes.map((f, i) => (i === 1 ? { ...f, nombre: "Ensalada chilena" } : f)) };
+  const conPlato = { ...cazuela, ingredientes: cazuela.ingredientes.map((f, i) => (i === 1 ? { ...f, nombre: "Ensalada chilena", cantidad: null } : f)) };
   ok("con un plato entre los ingredientes: abierta", !sinDudas(conPlato), conPlato.ingredientes.map((f) => f.nombre));
+  ok("«500 g porotos granados» (con cantidad) es un ingrediente: plegada", sinDudas({ ...cazuela, ingredientes: cazuela.ingredientes.map((f, i) => (i === 1 ? { ...f, nombre: "Porotos granados", cantidad: 500, unidad: "g" } : f)) }));
   ok("«Crema de leche» es un ingrediente, no un plato: plegada", sinDudas({ ...cazuela, ingredientes: cazuela.ingredientes.map((f, i) => (i === 1 ? { ...f, nombre: "Crema de leche" } : f)) }));
   // El resumen dice cuántos ingredientes, cuáles y si alguno va sin cantidad.
   igual("resumen", resumenTarjeta(cazuela), "3 ingredientes (1 sin cantidad): Pollo, Papas, Zapallo");
