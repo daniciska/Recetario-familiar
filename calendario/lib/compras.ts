@@ -473,6 +473,21 @@ export function generarLista(
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
 
+/** Los ingredientes «No se compra» de las recetas del menú de la semana (para decir que no van a la lista). */
+export function noSeCompranDeSemana(plan: PlanComidas, recetas: Receta[], lunes: string): string[] {
+  const porId = new Map(recetas.map((r) => [r.id, r]));
+  const nombres = new Map<string, string>();
+  for (const comida of comidasDeSemana(plan, lunes))
+    for (const item of itemsLlenos(comida)) {
+      const receta = item.recetaId ? porId.get(item.recetaId) : undefined;
+      for (const ing of receta?.ingredientes ?? []) {
+        const n = ing.nombre.trim().replace(/\s+/g, " ");
+        if (ing.categoria === NO_SE_COMPRA && n && !nombres.has(claveIngrediente(n))) nombres.set(claveIngrediente(n), n);
+      }
+    }
+  return [...nombres.values()].sort((a, b) => a.localeCompare(b, "es"));
+}
+
 export function agruparPorCategoria<T extends { categoria: CategoriaCompra }>(items: T[]) {
   return CATEGORIAS.map((c) => ({ ...c, items: items.filter((i) => i.categoria === c.nombre) })).filter(
     (g) => g.items.length > 0,

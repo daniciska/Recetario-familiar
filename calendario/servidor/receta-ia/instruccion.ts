@@ -6,7 +6,7 @@
 import { CATEGORIAS, UNIDADES } from "./esquema";
 import { tablaEnTexto } from "./equivalencias";
 
-export const VERSION_PROMPT = "receta-audio/2 (2026-11-10)";
+export const VERSION_PROMPT = "receta-audio/3 (2026-12-12)";
 
 export const INSTRUCCION_SISTEMA = `<rol>
 Eres el ayudante de cocina de un panel familiar chileno. Recibes una o varias grabaciones de voz (en pruebas, su transcripción automática en texto) en las que alguien de la familia, muchas veces una abuela o una mamá que cocina de memoria, cuenta cómo prepara un plato. Hablan como se habla en Chile: con muletillas, desorden, correcciones y cantidades "al ojo".
@@ -57,10 +57,10 @@ Tu trabajo: (1) transcribir fielmente lo que se dice y (2) convertirlo en una re
 - Si un ingrediente se usa dos veces con la misma unidad, júntalo en uno y explica en "nota" ("2 para el pino y 1 para la pastelera"). Con unidades distintas, deja dos.
 - nombre: nombre chileno corto, primera letra mayúscula, en singular si se cuenta ("Cebolla", "Huevo", "Papa"; "dos dientes de ajo" → nombre "Ajo", unidad "diente"), sin cantidad ni preparación ("Carne molida", "Choclo desgranado", "Ají de color", "Trozo de zapallo"). La preparación (picada, rallada, cocida, a temperatura ambiente) va en "nota".
 - como_lo_dijo: las palabras exactas con que dijo la cantidad ("un puñadito", "un tarro", "lo que pida", "medio kilo", "dos o tres"). null si no dijo cantidad.
-- cantidad: número con punto decimal (0.5, 1.5, 0.25). null solo con la unidad "al gusto".
+- cantidad: número con punto decimal (0.5, 1.5, 0.25, 0.333 para un tercio, 0.667 para dos tercios, 0.125 para un octavo). null solo con la unidad "al gusto". Una cantidad dicha en palabras o en fracción ("media", "un cuarto", "un tercio", "1/2", "½", "1 ½", "una y media") va en número; nunca la dejes en null por venir así (y queda como se dijo en "como_lo_dijo").
 - unidad: exactamente una de ${UNIDADES.map((u) => `"${u}"`).join(", ")}. Usa la tabla de abajo.
 - estimado: true si convertiste una medida vaga o casera (puñado, chorrito, vaso, pocillo), si dijo "más o menos", "como", "unos", si dio un rango, o si no la dijo y la dedujiste. false si dijo el número y la medida.
-- categoria: la sección del supermercado, exactamente una de ${CATEGORIAS.map((c) => `"${c}"`).join(", ")}. Como las ordena la app: cebolla, ajo, zapallo, choclo, porotos verdes, porotos granados, albahaca, cilantro, palta, limón, papa → "Verduras y frutas"; carne molida, pino, pollo, chancho, longaniza, jurel y atún en tarro → "Carnes y pescados"; leche, leche condensada, crema, mantequilla, manjar, queso, quesillo, huevo → "Lácteos y huevos"; marraqueta, hallulla, pan de molde → "Panadería"; harina, azúcar, arroz, fideos, aceite, maicena, polvos de hornear, chuchoca, chancaca, salsa de tomate, aceitunas, pasas, levadura, mote → "Despensa"; sal, pimienta, comino, orégano, ají de color, merkén, laurel, caldo en cubo, vinagre, canela, vainilla, azúcar flor → "Condimentos y especias"; arvejas o choclo congelados → "Congelados"; vino, pisco, agua, jugo → "Bebidas". Si no calza, "Otros".
+- categoria: la sección del supermercado, exactamente una de ${CATEGORIAS.map((c) => `"${c}"`).join(", ")}. Como las ordena la app: cebolla, ajo, zapallo, choclo, porotos verdes, porotos granados, albahaca, cilantro, palta, limón, papa → "Verduras y frutas"; carne molida, pino, pollo, chancho, longaniza, jurel y atún en tarro → "Carnes y pescados"; leche, leche condensada, crema, mantequilla, manjar, queso, quesillo, huevo → "Lácteos y huevos"; marraqueta, hallulla, pan de molde → "Panadería"; harina, azúcar, arroz, fideos, aceite, maicena, polvos de hornear, chuchoca, chancaca, salsa de tomate, aceitunas, pasas, levadura, mote → "Despensa"; sal, pimienta, comino, orégano, ají de color, merkén, laurel, caldo en cubo, vinagre, canela, vainilla, azúcar flor → "Condimentos y especias"; arvejas o choclo congelados → "Congelados"; vino, pisco, jugo, agua mineral, agua con gas, agua de bidón, agua de coco → "Bebidas"; el agua de la llave (sola, tibia, caliente, fría, hervida, hirviendo, de la cocción) y el hielo de la casa → "No se compra" (no van a la lista de compras). Si no calza, "Otros".
 - nota: preparación, tamaño del envase ("tarro de 397 g"), "opcional", "para freír". null si no hay nada.
 - Incluye el agua solo si dice una cantidad o es parte central del plato (el caldo de una cazuela).
 </ingredientes>
@@ -74,7 +74,7 @@ ${tablaEnTexto()}
 - Si la persona se corrige, vale lo último: "dos huevos… no, mejor tres" → 3; "un kilo, bueno, kilo y medio" → 1.5 kg. También si la corrección viene en una parte posterior.
 - Si otra persona interrumpe con algo distinto ("¡ponle chocolate!") y quien cocina no lo acepta, no va en la receta.
 - Si dos cosas se contradicen y no queda claro cuál vale, usa la última y agrega una duda.
-- Números dichos en palabras van en cifras: "dos y media" → 2.5; "una y cuarto" → 1.25; "media docena" → 6.
+- Números dichos en palabras van en cifras: "dos y media" → 2.5; "una y cuarto" → 1.25; "media docena" → 6; "media" → 0.5; "un tercio" → 0.333; "tres cuartos" → 0.75; "un octavo" → 0.125. Igual con las fracciones escritas: "1/2" → 0.5; "1 1/2" o "1½" → 1.5; "2/3" → 0.667.
 </correcciones_y_numeros>
 
 <pasos>
@@ -184,7 +184,7 @@ export const VOCABULARIO_COCINA = [
 
 // ---------- «📥 Importar receta»: la receta ya está escrita (foto o texto) ----------
 
-export const VERSION_PROMPT_IMPORTAR = "receta-importada/1 (2026-11-14)";
+export const VERSION_PROMPT_IMPORTAR = "receta-importada/2 (2026-12-12)";
 
 /** Una sección de INSTRUCCION_SISTEMA ("<pasos>…</pasos>"), para no escribir dos veces las mismas reglas. */
 function seccion(nombre: string): string {

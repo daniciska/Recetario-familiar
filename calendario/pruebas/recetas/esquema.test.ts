@@ -2,7 +2,7 @@
 // el modelo de datos de la app y que no usen lo que Gemini no soporta en salida estructurada.
 //   node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/recetas/esquema.test.ts
 import { readFileSync } from "node:fs";
-import { CATEGORIAS as CATEGORIAS_APP, UNIDADES as UNIDADES_APP } from "../../lib/compras.ts";
+import { CATEGORIAS_INGREDIENTE as CATEGORIAS_APP, UNIDADES as UNIDADES_APP } from "../../lib/compras.ts";
 import {
   CATEGORIAS,
   CLAVES,
@@ -21,14 +21,15 @@ const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b
 seccion("Enums iguales a los de la app");
 {
   ok("unidades = UNIDADES de lib/compras.ts (mismo orden)", igual([...UNIDADES], UNIDADES_APP.map((u) => u.valor)), UNIDADES);
-  ok("categorías = CATEGORIAS de lib/compras.ts (mismo orden)", igual([...CATEGORIAS], CATEGORIAS_APP.map((c) => c.nombre)), CATEGORIAS);
+  ok("categorías = CATEGORIAS_INGREDIENTE de lib/compras.ts (mismo orden, con «No se compra» al final)", igual([...CATEGORIAS], CATEGORIAS_APP.map((c) => c.nombre)), CATEGORIAS);
   const tipos = readFileSync(new URL("../../lib/datos/tipos.ts", import.meta.url), "utf8");
   const union = (nombre: string) => {
     const m = new RegExp(`export type ${nombre} =([^;]+);`).exec(tipos);
     return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [];
   };
   ok("unidades = tipo Unidad de lib/datos/tipos.ts", igual(union("Unidad"), [...UNIDADES]), union("Unidad"));
-  ok("categorías = tipo CategoriaCompra de lib/datos/tipos.ts", igual(union("CategoriaCompra"), [...CATEGORIAS]), union("CategoriaCompra"));
+  const deIngrediente = [...union("CategoriaCompra"), ...union("CategoriaIngrediente")];
+  ok("categorías = tipo CategoriaIngrediente de lib/datos/tipos.ts (CategoriaCompra + «No se compra»)", igual(deIngrediente, [...CATEGORIAS]), deIngrediente);
   const ing = (ESQUEMA_JSON as O).properties.ingredientes.items.properties;
   ok("el enum de unidad del esquema es UNIDADES", igual(ing.unidad.enum, [...UNIDADES]));
   ok("el enum de categoria del esquema es CATEGORIAS", igual(ing.categoria.enum, [...CATEGORIAS]));
@@ -96,7 +97,13 @@ seccion("Variante OpenAPI (responseSchema; no se usa, pero sigue la misma defini
 
 seccion("Instrucción de sistema");
 {
-  ok("VERSION_PROMPT = receta-audio/2 (2026-11-10)", VERSION_PROMPT === "receta-audio/2 (2026-11-10)", VERSION_PROMPT);
+  ok("VERSION_PROMPT = receta-audio/3 (2026-12-12)", VERSION_PROMPT === "receta-audio/3 (2026-12-12)", VERSION_PROMPT);
+  ok(
+    "agua de la llave y hielo → «No se compra»; agua mineral, con gas, bidón y de coco → Bebidas",
+    /el agua de la llave \(sola, tibia, caliente, fría, hervida, hirviendo, de la cocción\) y el hielo de la casa → "No se compra"/.test(INSTRUCCION_SISTEMA) &&
+      /agua mineral, agua con gas, agua de bidón, agua de coco → "Bebidas"/.test(INSTRUCCION_SISTEMA),
+  );
+  ok("las cantidades en palabras o fracciones van en número (no en null)", /nunca la dejes en null por venir así/.test(INSTRUCCION_SISTEMA) && /"un tercio" → 0\.333/.test(INSTRUCCION_SISTEMA));
   // En la app las porciones son personas (las compras se escalan por personas): nunca las unidades que salen.
   ok(
     "porciones = personas, nunca las unidades que salen (van en la nota, con una duda)",

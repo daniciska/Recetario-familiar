@@ -10,6 +10,7 @@ import {
   comidasDeSemana,
   generarLista,
   lineaAItem,
+  noSeCompranDeSemana,
   sinTildes,
   textoCantidad,
   type LineaGenerada,
@@ -826,13 +827,16 @@ function EspacioFila({
 /**
  * Al abrir, parte marcado lo que tiene cantidad y no está en el carro. Lo "al gusto" normalmente ya está
  * en casa y parte desmarcado, salvo que ya se haya mandado y siga pendiente en la lista (se acabó la sal).
+ * El agua de la llave que una receta de antes tiene en Bebidas parte desmarcada (se marca si se compra).
  */
-const parteMarcada = (l: LineaGenerada) => !l.yaComprado && (l.cantidad != null || !!l.enLista);
+const parteMarcada = (l: LineaGenerada) => !l.yaComprado && !l.deLaLlave && (l.cantidad != null || !!l.enLista);
 
 function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: () => void; alEnviar: () => void }) {
   const { estado, actualizar } = useDatos();
   // Se calcula una vez al abrir: descuenta lo que ya está en el carro de esta semana.
   const [lineas] = useState(() => generarLista(estado.plan, estado.recetas, lunes, estado.compras));
+  // Lo «No se compra» (agua de la llave, hielo de la casa) no aparece en la lista: se dice abajo.
+  const [noSeCompran] = useState(() => noSeCompranDeSemana(estado.plan, estado.recetas, lunes));
   // Qué parte marcado al abrir: ver parteMarcada.
   const [incluir, setIncluir] = useState<Set<string>>(() => new Set(lineas.filter(parteMarcada).map((l) => l.clave)));
   const grupos = agruparPorCategoria(lineas);
@@ -941,6 +945,7 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
                         )}
                       </div>
                       <div className="truncate text-sm text-tinta-suave">
+                        {l.deLaLlave && "🚰 márcala sólo si la compras · "}
                         {l.descontado && !todoComprado && `ya compraste ${l.descontado} · `}
                         {l.recetas.join(" · ")}
                       </div>
@@ -952,6 +957,11 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
           </div>
         ))}
       </div>
+      {noSeCompran.length > 0 && (
+        <p className="mt-4 text-base text-tinta-suave cel:mt-3 cel:text-sm">
+          🚰 No van a la lista (no se compran): {noSeCompran.join(", ")}.
+        </p>
+      )}
     </Modal>
   );
 }

@@ -9,6 +9,7 @@
 
 import { CATEGORIAS, UNIDADES, type CategoriaIA, type UnidadIA } from "./esquema";
 import { SINONIMOS_UNIDAD } from "./equivalencias";
+import { cantidadAlComienzo, leerCantidad } from "../../lib/cantidades";
 import type { Ingrediente, Receta } from "../../lib/datos/tipos";
 
 export interface IngredienteBorrador {
@@ -138,10 +139,22 @@ const PALABRAS: Record<string, number> = {
 };
 const FRACCIONES: Record<string, number> = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3 };
 
-/** Número de Gemini o texto ("1/2", "1 1/2", "1,5", "½", "2-3", "dos") → número; `rango` si venía un rango. */
+/**
+ * Número de Gemini o texto ("1/2", "1 1/2", "1,5", "½", "⅓", "2-3", "dos", "una y media", "un tercio") → número;
+ * `rango` si venía un rango. Lo escrito lo lee el mismo lector que el editor de recetas (lib/cantidades.ts).
+ */
 export function numero(x: unknown): { n: number | null; rango?: boolean } {
   if (typeof x === "number") return { n: Number.isFinite(x) ? x : null };
   if (typeof x !== "string") return { n: null };
+  const leido = leerCantidad(x.replace(/[≈~]/g, ""), { cero: true });
+  if (leido.ok && leido.valor != null) return { n: leido.valor };
+  // Rango en palabras o con fracciones: «dos o tres», «1/2 a 1».
+  const partes = sinTildes(x).replace(/[≈~]/g, "").trim().match(/^(.+?)\s+(?:a|o)\s+(.+)$/);
+  if (partes) {
+    const a = leerCantidad(partes[1], { cero: true });
+    const b = leerCantidad(partes[2], { cero: true });
+    if (a.ok && b.ok && a.valor != null && b.valor != null) return { n: Math.max(a.valor, b.valor), rango: true };
+  }
   let s = sinTildes(x).replace(/[≈~]/g, "").trim();
   for (const [f, v] of Object.entries(FRACCIONES)) s = s.replace(f, ` ${v}`);
   const r = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:-|a|o)\s*(\d+(?:[.,]\d+)?)$/);
@@ -199,7 +212,13 @@ function ingrediente(x: unknown, op: Required<OpcionesNormalizar>, transcripcion
 
   const un = unidad(x.unidad);
   if (!un.conocida) avisos.push(`Unidad desconocida ("${linea(x.unidad, 20)}")`);
-  const num = numero(x.cantidad);
+  let num = numero(x.cantidad);
+  // Sin número, pero lo dijo («media taza», «un tercio», «1 ½»): no se pierde. Sólo si lo dicho empieza con la
+  // cantidad y es de una unidad de verdad (no «al gusto»).
+  if (num.n == null && comoLoDijo && un.u !== "al gusto") {
+    const c = cantidadAlComienzo(comoLoDijo);
+    if (c) num = { n: c.valor, ...(/(?:^|\s)(?:o|a)\s+\d|-\s*\d/.test(c.resto) ? { rango: true } : {}) };
+  }
   let cantidad = num.n;
   let u = un.u;
   if (cantidad != null) cantidad *= un.factor;

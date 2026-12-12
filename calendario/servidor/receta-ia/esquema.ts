@@ -9,7 +9,7 @@
 //                         `propertyOrdering`. Va en generationConfig.responseSchema (generateContent, forma antigua).
 //
 // Las listas UNIDADES y CATEGORIAS tienen que ser EXACTAMENTE las de calendario/lib/datos/tipos.ts
-// (la prueba lo comprueba leyendo ese archivo).
+// (CATEGORIAS: las de un ingrediente, CategoriaIngrediente; la prueba lo comprueba leyendo ese archivo).
 //
 // El orden de las propiedades importa: Gemini escribe el JSON en el orden de las claves del esquema
 // ("the model will produce outputs in the same order as the keys in the schema"). Por eso va primero
@@ -44,6 +44,8 @@ export const CATEGORIAS = [
   "Bebidas",
   "Aseo y hogar",
   "Otros",
+  // Esquema de datos 3: el agua de la llave y el hielo de la casa (no van a la lista de compras).
+  "No se compra",
 ] as const;
 
 export type UnidadIA = (typeof UNIDADES)[number];
@@ -101,7 +103,7 @@ const INGREDIENTE: Campo = {
     ],
     [
       "cantidad",
-      { t: "number", nulo: true, d: 'Número con punto decimal (0.5, 1.5, 0.25). null solo si la unidad es "al gusto".' },
+      { t: "number", nulo: true, d: 'Número con punto decimal (0.5, 1.5, 0.25, 0.333 para un tercio). null solo si la unidad es "al gusto".' },
     ],
     ["unidad", { t: "string", enum: UNIDADES, d: "Unidad de la app; ver la tabla de cantidades de la instrucción." }],
     [
@@ -111,7 +113,7 @@ const INGREDIENTE: Campo = {
         d: 'true si la cantidad salió de una medida vaga (puñado, chorrito, vaso, pocillo…), de "más o menos/como/unos", de un rango, o si no la dijo y la dedujiste. false si dijo número y medida.',
       },
     ],
-    ["categoria", { t: "string", enum: CATEGORIAS, d: "Sección del supermercado para la lista de compras." }],
+    ["categoria", { t: "string", enum: CATEGORIAS, d: 'Sección del supermercado para la lista de compras; "No se compra" para el agua de la llave y el hielo de la casa.' }],
     ["nota", texto('Preparación ("picada en cubitos"), tamaño del envase ("tarro de 397 g"), "opcional", "para freír". null si nada.', true)],
   ],
 };

@@ -2,72 +2,14 @@
 
 import { useState } from "react";
 import { useDatos } from "@/lib/store";
-import type { CategoriaCompra, ItemCompra, Unidad } from "@/lib/datos/tipos";
+import type { CategoriaCompra, ItemCompra } from "@/lib/datos/tipos";
 import { CATEGORIAS, adivinarCategoria, agruparPorCategoria, textoCantidad } from "@/lib/compras";
+// «2 kg de papas», «1 1/2 kg de papas», «½ kg», «2 cdas. de azúcar», «medio kilo de carne».
+import { interpretarCompra as interpretar } from "@/lib/cantidades";
 import { nuevoId } from "@/lib/ejemplo";
 import { hoy, lunesDe, semanaCorta } from "@/lib/fechas";
 import { useCelular } from "@/lib/hooks";
 import { Boton, BotonIcono, Casilla, Entrada, Selector, Vacio, cx } from "./ui";
-
-/** Unidades que se entienden al escribir a mano ("2 kilos de papas", "1 docena de huevos"). */
-const ALIAS: [RegExp, Unidad, number][] = [
-  [/^(kg|kgs|kilos?)$/i, "kg", 1],
-  [/^(g|gr|grs|gramos?)$/i, "g", 1],
-  [/^(l|lt|lts|litros?)$/i, "l", 1],
-  [/^(ml|cc)$/i, "ml", 1],
-  [/^(un|und|unid|unidad(es)?)$/i, "unidad", 1],
-  [/^docenas?$/i, "unidad", 12],
-  [/^paquetes?$/i, "paquete", 1],
-  [/^latas?$/i, "lata", 1],
-  [/^atados?$/i, "atado", 1],
-  [/^tazas?$/i, "taza", 1],
-  [/^dientes?$/i, "diente", 1],
-];
-
-/** Número escrito en Chile: "1.000" son mil, "1,5" es uno y medio, "1/2" es medio. */
-function numeroCL(s: string): number {
-  if (s === "½") return 0.5;
-  if (s === "¼") return 0.25;
-  if (s === "¾") return 0.75;
-  const fr = s.match(/^(\d+)\/(\d+)$/);
-  if (fr) return Number(fr[1]) / Number(fr[2] || 1);
-  // El punto separa miles sólo si no parte con 0 ("0.500" es medio, "1.000" son mil).
-  if (/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, "");
-  return Number(s.replace(",", "."));
-}
-
-/**
- * "2 kg de papas" → { cantidad: 2, unidad: "kg", nombre: "papas" }.
- * El número puede ir pegado a una unidad ("2kg"), pero no a otra palabra ("7up" queda tal cual).
- * "3x arroz" o "3 x arroz" son 3 de arroz.
- */
-export function interpretar(texto: string): Pick<ItemCompra, "nombre" | "cantidad" | "unidad"> {
-  const t = texto.trim().replace(/\s+/g, " ");
-  const sin = { nombre: t, cantidad: null, unidad: "unidad" as Unidad };
-  // La fracción va primero en la alternancia: si no, "1" calza solo y "/2" queda en el nombre.
-  const m = t.match(/^(\d+\/\d+|\d+(?:[.,]\d+)*|½|¼|¾)(\s*)(.*)$/);
-  if (!m || !m[3]) return sin;
-  let cantidad = numeroCL(m[1]);
-  if (!Number.isFinite(cantidad) || cantidad <= 0) return sin;
-  let unidad: Unidad = "unidad";
-  let resto = m[3];
-  const pegado = m[2] === "";
-  const w = resto.match(/^([a-záéíóúñ]+)\.?(?:\s+(.*))?$/i);
-  const alias = w ? ALIAS.find(([re]) => re.test(w[1])) : undefined;
-  if (w && alias) {
-    if (!w[2]) return sin; // "2 kg" sin decir de qué
-    unidad = alias[1];
-    cantidad *= alias[2];
-    resto = w[2];
-  } else if (/^x(\s+|$)/i.test(resto)) {
-    resto = resto.replace(/^x\s*/i, ""); // "3x arroz"
-  } else if (pegado) {
-    return sin; // "7up", "4x4": el número es parte del nombre
-  }
-  resto = resto.replace(/^de\s+/i, "").trim();
-  if (!resto) return sin;
-  return { nombre: resto, cantidad, unidad };
-}
 
 /** "2–8 nov" para distinguir ítems del menú de distintas semanas. */
 export default function VistaCompras() {

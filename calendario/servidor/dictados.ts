@@ -34,7 +34,7 @@
 
 import { getStore } from "@netlify/blobs";
 import { createHash } from "node:crypto";
-import { adivinarCategoria } from "../lib/compras";
+import { adivinarCategoriaIngrediente } from "../lib/compras";
 import {
   ID_DICTADO,
   MAX_AUDIO,
@@ -695,7 +695,7 @@ async function pedirYOrdenar(d: Dictado, deps: DepsDictados, log: (l: string) =>
   };
   if (r.tipo === "ok") {
     const crudo = textoOriginal != null ? { ...r.datos, transcripcion: textoOriginal } : r.datos;
-    return listo(normalizar(crudo, { adivinarCategoria, nuevoId: (p) => `${p}_${idAzar(10)}`, fuente: d.fuente ?? "audio" }), r.modelo, r.ms);
+    return listo(normalizar(crudo, { adivinarCategoria: adivinarCategoriaIngrediente, nuevoId: (p) => `${p}_${idAzar(10)}`, fuente: d.fuente ?? "audio" }), r.modelo, r.ms);
   }
   if (r.tipo === "rescate") return listo(borradorRescate(textoOriginal ?? r.transcripcion, !!d.fuente), r.modelo, undefined, true);
   return { estado: "error", error: { codigo: r.codigo, reintentable: r.reintentable, ...(r.proximo ? { proximo: r.proximo } : {}) } };

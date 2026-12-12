@@ -69,15 +69,20 @@ export function borradorVacio(
   };
 }
 
-/** Un ingrediente como se guarda: nombre recortado, sin claves vacías y «estimado» sólo con cantidad. */
+/**
+ * Un ingrediente como se guarda: nombre recortado, sin claves vacías, «estimado» sólo con cantidad y una cantidad
+ * que tenga sentido (un número mayor que 0; «al gusto» va sin cantidad).
+ */
 export function limpiarIngrediente({ comoLoDijo, estimado, nota, ...i }: Ingrediente): Ingrediente {
   const como = comoLoDijo?.trim().slice(0, 200);
   const n = nota?.trim().slice(0, 200);
+  const cantidad = i.unidad === "al gusto" || typeof i.cantidad !== "number" || !Number.isFinite(i.cantidad) || i.cantidad <= 0 ? null : i.cantidad;
   return {
     ...i,
+    cantidad,
     nombre: i.nombre.trim(),
     ...(como ? { comoLoDijo: como } : {}),
-    ...(estimado && i.cantidad != null ? { estimado: true as const } : {}),
+    ...(estimado && cantidad != null ? { estimado: true as const } : {}),
     ...(n ? { nota: n } : {}),
   };
 }

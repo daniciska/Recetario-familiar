@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
 import type { Ingrediente, Receta, Unidad } from "@/lib/datos/tipos";
-import { CATEGORIAS, UNIDADES, adivinarCategoria, escalar, sinTildes, textoCantidad } from "@/lib/compras";
+import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, sinTildes, textoCantidad } from "@/lib/compras";
+import { leerCantidad, redondeoCocina, textoParaEditar } from "@/lib/cantidades";
 import { quitarRecetaDelPlan } from "@/lib/comidas";
 import { nuevoId } from "@/lib/ejemplo";
 import { subirFoto } from "@/lib/datos/nube";
@@ -227,10 +228,12 @@ export function RecetaDetalle({
           <ul className="space-y-1.5">
             {receta.ingredientes.map((i) => {
               const cant = escalar(i.cantidad, receta, porciones);
+              // En sus propias porciones, lo que dice la receta, exacto; al cambiarlas, a una medida de cocina.
+              const mostrar = cant == null ? null : porciones === receta.porciones ? cant : redondeoCocina(cant, i.unidad, i.nombre);
               return (
                 <li key={i.id} className="flex gap-2 border-b border-borde pb-1.5 text-lg cel:pb-1">
                   <span className="num min-w-24 shrink-0 font-extrabold cel:min-w-20">
-                    {conAprox(textoCantidad(cant != null ? redondeo(cant) : null, i.unidad), i.estimado === true && cant != null)}
+                    {conAprox(textoCantidad(mostrar, i.unidad), i.estimado === true && cant != null)}
                   </span>
                   <span className="min-w-0">
                     {i.nombre}
@@ -298,12 +301,16 @@ export function RecetaDetalle({
   );
 }
 
-function redondeo(n: number) {
-  if (n <= 0) return 0;
-  return n >= 10 ? Math.round(n) : Math.max(0.25, Math.round(n * 4) / 4);
-}
-
 // ---------- Editor ----------
+
+/** Los botones de fracción del campo de cantidad (el ⅛ se muestra, pero sin botón). */
+const FRACCIONES_BOTONES: [string, string][] = [
+  ["¼", "un cuarto"],
+  ["⅓", "un tercio"],
+  ["½", "un medio"],
+  ["⅔", "dos tercios"],
+  ["¾", "tres cuartos"],
+];
 
 const EMOJIS_RECETA = ["🍲", "🥘", "🌽", "🫘", "🥗", "🍝", "🍗", "🐟", "🥩", "🥑", "🥞", "🍰", "🍞", "🥧", "🍳", "🍜", "🟠", "🍎"];
 
@@ -373,6 +380,11 @@ function EditorReceta({
   // «Guardar» espera a la nube (hasta 15 s con mala señal): mientras, el botón dice «Guardando…» y no se repite.
   const [guardando, setGuardando] = useState(false);
   const [confirmarOtra, setConfirmarOtra] = useState(false);
+  /** Cantidades que no se entienden (por id de ingrediente): borde rojo y no se puede guardar. */
+  const [errores, setErrores] = useState<Record<string, string>>({});
+  /** El ingrediente cuya cantidad se está escribiendo: muestra los botones ¼ ⅓ ½ ⅔ ¾. */
+  const [fraccionesDe, setFraccionesDe] = useState<string | null>(null);
+  const hayErrores = r.ingredientes.some((i) => errores[i.id] && i.unidad !== "al gusto");
   const revisar = dictado?.revisar ?? {};
   // Dictada o importada (de una foto o de un texto): mismas pantallas, con las palabras que tocan.
   const T = textosDe(dictado?.fuente ?? r.dictado?.fuente);
@@ -388,14 +400,47 @@ function EditorReceta({
   }, [r, dictado]);
 
   const set = <K extends keyof Receta>(k: K, v: Receta[K]) => setR((p) => ({ ...p, [k]: v }));
+  // Sobre lo último (no sobre lo dibujado): al cambiar la unidad se cambia también la cantidad en el mismo toque.
   const setIng = (id: string, cambios: Partial<Ingrediente>) =>
-    set(
-      "ingredientes",
-      r.ingredientes.map((i) => (i.id === id ? { ...i, ...cambios } : i)),
-    );
+    setR((p) => ({ ...p, ingredientes: p.ingredientes.map((i) => (i.id === id ? { ...i, ...cambios } : i)) }));
+
+  // ---- Cantidad de cada ingrediente: se escribe como texto y se guarda el número que se entiende ----
+  /** Lo escrito en cada campo de cantidad (sin valor: lo guardado, con coma o fracción). */
+  const [textosCant, setTextosCant] = useState<Record<string, string>>({});
+  const textoCant = (i: Ingrediente) => textosCant[i.id] ?? textoParaEditar(i.cantidad, i.unidad);
+  const marcarError = (id: string, err: string | null) =>
+    setErrores((x) => {
+      if ((x[id] ?? null) === err) return x;
+      const n = { ...x };
+      if (err) n[id] = err;
+      else delete n[id];
+      return n;
+    });
+  const escribirCantidad = (i: Ingrediente, t: string, unidad: Unidad = i.unidad) => {
+    setTextosCant((x) => ({ ...x, [i.id]: t }));
+    const l = leerCantidad(t, { unidad });
+    if (!l.ok) return marcarError(i.id, l.error);
+    marcarError(i.id, null);
+    // Una cantidad cambiada a mano ya no es la que calculó Gemini.
+    if (l.valor !== i.cantidad) setIng(i.id, { cantidad: l.valor, estimado: undefined });
+  };
+  /** ¼ ⅓ ½ ⅔ ¾: queda el entero que había más la fracción («1» + ½ → «1 ½»; «1 ½» + ¾ → «1 ¾»). */
+  const ponerFraccion = (i: Ingrediente, g: string) => {
+    const l = leerCantidad(textoCant(i), { unidad: i.unidad, cero: true });
+    const entero = l.ok && l.valor != null ? Math.floor(l.valor + 1e-9) : 0;
+    escribirCantidad(i, entero > 0 ? `${entero} ${g}` : g);
+    document.getElementById(`cant-${i.id}`)?.focus();
+  };
+  /** Al salir del campo se esconden los botones (con un respiro: un toque en uno de ellos llega después). */
+  const soltarCantidad = (id: string) =>
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (a?.id === `cant-${id}` || a?.closest?.(`[data-fracciones="${id}"]`)) return;
+      setFraccionesDe((x) => (x === id ? null : x));
+    }, 300);
 
   const guardar = async () => {
-    if (guardando) return;
+    if (guardando || hayErrores) return;
     setGuardando(true);
     setError(null);
     try {
@@ -510,9 +555,9 @@ function EditorReceta({
 
   const titulo = dictado ? T.tituloRevisar : receta ? "Editar receta" : "Nueva receta";
   // El error va en el pie, junto a los botones: arriba quedaba fuera de la vista en una receta larga.
-  const avisoError = error && (
+  const avisoError = (error || hayErrores) && (
     <p key="error" role="alert" className="basis-full rounded-2xl bg-red-600/15 px-4 py-2 text-lg font-bold text-red-700 noche:text-red-300">
-      {error}
+      {error ?? "Hay una cantidad que no se entiende (marcada en rojo): corrígela para poder guardar."}
     </p>
   );
   const pie = dictado ? (
@@ -555,7 +600,7 @@ function EditorReceta({
       <Boton variante="fantasma" onClick={alCerrar}>
         {T.despues}
       </Boton>
-      <Boton variante="primario" disabled={!r.nombre.trim() || ocupado || guardando} onClick={() => void guardar()}>
+      <Boton variante="primario" disabled={!r.nombre.trim() || ocupado || guardando || hayErrores} onClick={() => void guardar()}>
         {guardando ? T.guardando : T.guardarReceta}
       </Boton>
     </>
@@ -593,7 +638,7 @@ function EditorReceta({
       <Boton variante="fantasma" onClick={alCerrar}>
         Cancelar
       </Boton>
-      <Boton variante="primario" disabled={!r.nombre.trim() || guardando} onClick={() => void guardar()}>
+      <Boton variante="primario" disabled={!r.nombre.trim() || guardando || hayErrores} onClick={() => void guardar()}>
         {guardando ? T.guardando : "Guardar"}
       </Boton>
     </>
@@ -734,6 +779,9 @@ function EditorReceta({
           <div className="space-y-2">
             {r.ingredientes.map((i) => {
               const extra = !!r.dictado || !!i.comoLoDijo || !!i.estimado || !!i.nota;
+              const errorCant = i.unidad !== "al gusto" ? errores[i.id] : undefined;
+              const conFracciones = fraccionesDe === i.id && i.unidad !== "al gusto";
+              const ayuda = conFracciones || !!errorCant;
               return (
                 <div
                   key={i.id}
@@ -746,23 +794,33 @@ function EditorReceta({
                     value={i.nombre}
                     onChange={(e) => {
                       const nombre = e.target.value;
-                      // Mientras no se haya elegido a mano, la categoría se adivina por el nombre.
-                      const auto = i.categoria === "Otros" || i.categoria === adivinarCategoria(i.nombre);
-                      setIng(i.id, { nombre, ...(auto ? { categoria: adivinarCategoria(nombre) } : {}) });
+                      // Mientras no se haya elegido a mano, la categoría se adivina por el nombre (el agua de la
+                      // llave y el hielo quedan en «No se compra»).
+                      const auto = i.categoria === "Otros" || i.categoria === adivinarCategoriaIngrediente(i.nombre);
+                      setIng(i.id, { nombre, ...(auto ? { categoria: adivinarCategoriaIngrediente(nombre) } : {}) });
                     }}
+                    onFocus={() => setFraccionesDe(null)}
                   />
                   <Entrada
+                    id={`cant-${i.id}`}
                     aria-label="Cantidad"
-                    className={cx("col-start-1 row-start-2 md:col-start-2 md:row-start-1", i.estimado && "border-acento")}
-                    type="number"
+                    aria-invalid={!!errorCant}
+                    aria-describedby={errorCant ? `cant-error-${i.id}` : undefined}
+                    className={cx(
+                      "col-start-1 row-start-2 md:col-start-2 md:row-start-1",
+                      errorCant ? "border-red-600 focus:border-red-600 noche:border-red-400" : i.estimado && "border-acento",
+                    )}
+                    // Texto (no número): se puede escribir «1/2», «1 ½», «0,5» o «media»; los botones ponen ¼ ⅓ ½ ⅔ ¾.
+                    type="text"
                     inputMode="decimal"
-                    step="any"
-                    min={0}
+                    autoComplete="off"
+                    enterKeyHint="next"
                     placeholder="Cant."
                     disabled={i.unidad === "al gusto"}
-                    value={i.cantidad ?? ""}
-                    // Una cantidad cambiada a mano ya no es la que calculó Gemini.
-                    onChange={(e) => setIng(i.id, { cantidad: e.target.value === "" ? null : Number(e.target.value), estimado: undefined })}
+                    value={i.unidad === "al gusto" ? "" : textoCant(i)}
+                    onChange={(e) => escribirCantidad(i, e.target.value)}
+                    onFocus={() => setFraccionesDe(i.id)}
+                    onBlur={() => soltarCantidad(i.id)}
                   />
                   <Selector
                     aria-label="Unidad"
@@ -771,7 +829,13 @@ function EditorReceta({
                     onChange={(e) => {
                       const u = e.target.value as Unidad;
                       setIng(i.id, { unidad: u, cantidad: u === "al gusto" ? null : i.cantidad, estimado: undefined });
+                      // Con otra unidad cambia lo que se acepta («300» tazas es demasiado; 300 g no).
+                      if (u === "al gusto") {
+                        setTextosCant((x) => ({ ...x, [i.id]: "" }));
+                        marcarError(i.id, null);
+                      } else escribirCantidad(i, textoCant(i), u);
                     }}
+                    onFocus={() => setFraccionesDe(null)}
                   >
                     {UNIDADES.map((u) => (
                       <option key={u.valor} value={u.valor}>
@@ -784,8 +848,9 @@ function EditorReceta({
                     className="col-span-3 col-start-1 row-start-3 md:col-span-1 md:col-start-4 md:row-start-1"
                     value={i.categoria}
                     onChange={(e) => setIng(i.id, { categoria: e.target.value as Ingrediente["categoria"] })}
+                    onFocus={() => setFraccionesDe(null)}
                   >
-                    {CATEGORIAS.map((c) => (
+                    {CATEGORIAS_INGREDIENTE.map((c) => (
                       <option key={c.nombre} value={c.nombre}>
                         {c.emoji} {c.nombre}
                       </option>
@@ -798,8 +863,40 @@ function EditorReceta({
                   >
                     ✕
                   </BotonIcono>
-                  {extra && (
+                  {ayuda && (
                     <div className="col-span-3 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 md:row-start-2">
+                      {conFracciones && (
+                        <div data-fracciones={i.id} className="flex flex-wrap gap-1.5" role="group" aria-label="Fracciones">
+                          {FRACCIONES_BOTONES.map(([g, nombre]) => (
+                            <button
+                              key={g}
+                              type="button"
+                              aria-label={nombre}
+                              title={nombre}
+                              // Sin quitarle el foco al campo (así no se cierra el teclado ni desaparecen los botones).
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => ponerFraccion(i, g)}
+                              className="num inline-flex min-h-11 min-w-12 items-center justify-center rounded-xl bg-superficie px-3 text-xl font-extrabold text-tinta shadow-sm transition active:scale-[0.96]"
+                            >
+                              {g}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {errorCant && (
+                        <span id={`cant-error-${i.id}`} className="basis-full text-base font-bold text-red-700 noche:text-red-300">
+                          ⚠ {errorCant}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {extra && (
+                    <div
+                      className={cx(
+                        "col-span-3 col-start-1 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1",
+                        ayuda ? "row-start-5 md:row-start-3" : "row-start-4 md:row-start-2",
+                      )}
+                    >
                       <button
                         type="button"
                         aria-pressed={!!i.estimado}
