@@ -1,0 +1,449 @@
+// Cantidades de cocina: un solo lector para todo lo que se escribe a mano (el editor de recetas, Compras a
+// mano y las cantidades en palabras que devuelve Gemini) y un solo formato para mostrarlas (recetas, lista de
+// compras y Compras).
+//
+// Lo que se entiende: 2 · 0,5 · 0.5 · ,5 · 1.000 (mil) · 1/2 · 3/2 · ½ ¼ ¾ ⅓ ⅔ ⅛ · 1½ · 1 ½ · 1 1/2 · 1-1/2 ·
+// 1 y 1/2 · 1 y ½ · «media» · «medio» · «un cuarto» · «tres cuartos» · «un tercio» · «dos tercios» ·
+// «un octavo» · «una y media» · «dos y cuarto» · «1 y media» · «un par» · «media docena» · «una docena» · «dos».
+// Lo que no: rangos («2-3»), negativos, cero donde no corresponde y cantidades imposibles (con un aviso que
+// dice qué escribir).
+//
+// Cómo se muestran: g, kg, ml y l con coma decimal («1,5 kg», «0,25 litros», «1.500 g»); lo demás (taza, cda.,
+// cdta., pizca y lo que se cuenta) con fracciones de cocina («½ taza», «1 ½ tazas», «¾ cda.»), y con coma sólo
+// si no es una fracción de cocina («0,4 tazas»). Singular con 1 o con una fracción sola.
+
+import type { Unidad } from "./datos/tipos";
+
+// ---------- Leer ----------
+
+/** Fracciones escritas con un solo carácter. */
+export const GLIFOS: Record<string, number> = {
+  "½": 1 / 2,
+  "¼": 1 / 4,
+  "¾": 3 / 4,
+  "⅓": 1 / 3,
+  "⅔": 2 / 3,
+  "⅛": 1 / 8,
+  "⅜": 3 / 8,
+  "⅝": 5 / 8,
+  "⅞": 7 / 8,
+  "⅕": 1 / 5,
+  "⅖": 2 / 5,
+  "⅗": 3 / 5,
+  "⅘": 4 / 5,
+  "⅙": 1 / 6,
+  "⅚": 5 / 6,
+};
+const CLASE_GLIFOS = Object.keys(GLIFOS).join("");
+
+/** Números en palabras (los de cocina). */
+const ENTEROS: Record<string, number> = {
+  un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+  once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19,
+  veinte: 20, veinticinco: 25, treinta: 30, cuarenta: 40, cincuenta: 50, cien: 100, ciento: 100, doscientos: 200,
+  doscientas: 200, trescientos: 300, trescientas: 300, cuatrocientos: 400, quinientos: 500, quinientas: 500, mil: 1000,
+};
+/** «cuarto», «tercio», «octavo» (con su plural) → el denominador. */
+const PARTES: Record<string, number> = { medio: 2, media: 2, medios: 2, medias: 2, tercio: 3, tercios: 3, cuarto: 4, cuartos: 4, octavo: 8, octavos: 8 };
+
+/** Minúsculas, sin tildes, sin espacios de sobra; las barras de fracción raras pasan a «/». */
+function limpiar(t: string): string {
+  return t
+    .normalize("NFC")
+    .replace(/[⁄∕／]/g, "/")
+    .replace(/[   ]/g, " ")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const PALABRA_ENTERA = Object.keys(ENTEROS).join("|");
+const PALABRA_PARTE = Object.keys(PARTES).join("|");
+
+/**
+ * Número escrito en Chile, sin fracciones: «2», «0,5», «0.5», «,5», «1.000» (mil), «1.500,5».
+ * El punto separa miles sólo si después vienen grupos de 3 y no parte con 0 («0.500» es medio, «1.000» son mil).
+ */
+function decimal(s: string): number {
+  if (/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, "");
+  return Number(s.replace(",", "."));
+}
+
+type Prefijo = { valor: number; largo: number; negativo?: boolean; rango?: boolean };
+
+const RE = {
+  // 1 1/2 · 1-1/2 · 1 y 1/2 · 1½ · 1 ½ · 1 y ½
+  mixto: new RegExp(`^(\\d+)(?:\\s*-\\s*|\\s+y\\s+|\\s*)(?:(\\d+)\\s*/\\s*(\\d+)|([${CLASE_GLIFOS}]))`),
+  // 1 y media · 2 y cuarto · 1 y tres cuartos · 1 y un tercio
+  mixtoPalabras: new RegExp(`^(\\d+|${PALABRA_ENTERA})\\s+y\\s+(?:(un|una|${PALABRA_ENTERA})\\s+)?(${PALABRA_PARTE})(?![a-z])`),
+  fraccion: /^(\d+)\s*\/\s*(\d+)/,
+  glifo: new RegExp(`^[${CLASE_GLIFOS}]`),
+  numero: /^(?:[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?|[.,]\d+)/,
+  // media · medio · un cuarto · tres cuartos · dos tercios · un medio · media docena · un par · una docena
+  partes: new RegExp(`^(?:(un|una|${PALABRA_ENTERA})\\s+)?(${PALABRA_PARTE})(?![a-z])`),
+  entero: new RegExp(`^(${PALABRA_ENTERA})(?![a-z])`),
+};
+
+/**
+ * La cantidad del comienzo de `t` (ya limpio) y cuántos caracteres ocupa, o null si no empieza con una.
+ * `docena` y `par` se aplican después de un número («media docena» = 6, «un par» = 2).
+ */
+function prefijo(t: string): Prefijo | null {
+  let s = t;
+  let largo = 0;
+  let negativo = false;
+  const signo = /^(?:≈|~|aprox\.?\s*|aproximadamente\s+|como\s+|unos?\s+(?=\d))/;
+  const ms = s.match(signo);
+  if (ms) {
+    s = s.slice(ms[0].length);
+    largo += ms[0].length;
+  }
+  if (/^[-−–]\s*(?=[\d.,½¼¾⅓⅔⅛]|[a-z])/.test(s)) {
+    const m = s.match(/^[-−–]\s*/)!;
+    negativo = true;
+    s = s.slice(m[0].length);
+    largo += m[0].length;
+  }
+  let valor: number | null = null;
+  let usado = 0;
+  let m: RegExpMatchArray | null;
+  if ((m = s.match(RE.mixto))) {
+    const den = m[3] ? Number(m[3]) : 1;
+    const frac = m[4] ? GLIFOS[m[4]] : den ? Number(m[2]) / den : NaN;
+    // «1 3/2» o «1 2/2» no son una fracción mixta.
+    if (m[4] || (Number(m[2]) < den && den > 0)) {
+      valor = Number(m[1]) + frac;
+      usado = m[0].length;
+    }
+  }
+  if (valor == null && (m = s.match(RE.mixtoPalabras))) {
+    const ent = /^\d+$/.test(m[1]) ? Number(m[1]) : ENTEROS[m[1]];
+    const num = m[2] ? ENTEROS[m[2]] : 1;
+    const den = PARTES[m[3]];
+    // «una y media», «dos y cuarto», «1 y tres cuartos». «Y medio» es ½ (no 1 / 2 de algo).
+    valor = ent + (den === 2 ? 0.5 : num / den);
+    usado = m[0].length;
+  }
+  if (valor == null && (m = s.match(RE.fraccion))) {
+    valor = Number(m[2]) ? Number(m[1]) / Number(m[2]) : NaN;
+    usado = m[0].length;
+  }
+  if (valor == null && (m = s.match(RE.glifo))) {
+    valor = GLIFOS[m[0]];
+    usado = m[0].length;
+  }
+  if (valor == null && (m = s.match(RE.numero))) {
+    // «1.5», «1,5», «1.000». Un número seguido de otro dígito tras un punto raro («1.5.3») no es un número.
+    if (/^[.,]?\d*[.,]\d+[.,]\d/.test(s) && !/^[1-9]\d{0,2}(\.\d{3})+/.test(s)) return null;
+    valor = decimal(m[0]);
+    usado = m[0].length;
+  }
+  if (valor == null && (m = s.match(RE.partes))) {
+    const num = m[1] ? ENTEROS[m[1]] : 1;
+    const den = PARTES[m[2]];
+    // «un medio» = ½; «tres cuartos» = ¾; «media» = ½.
+    valor = num / den;
+    usado = m[0].length;
+  }
+  if (valor == null && (m = s.match(RE.entero))) {
+    valor = ENTEROS[m[1]];
+    usado = m[0].length;
+  }
+  if (valor == null) return null;
+  s = s.slice(usado);
+  largo += usado;
+  // «media docena», «1 docena», «un par».
+  const d = s.match(/^\s*(?:de\s+)?(docenas?|par(?:es)?)(?![a-z])/);
+  if (d) {
+    valor *= d[1].startsWith("docena") ? 12 : 2;
+    largo += d[0].length;
+    s = s.slice(d[0].length);
+  } else if (valor === 1 && /^(?:un|una|uno)$/.test(t.slice(largo - usado, largo).trim()) && /^\s*par(?:es)?(?![a-z])/.test(s)) {
+    // (cubierto arriba)
+  }
+  // ¿Viene un rango? «2-3», «2 a 3», «2 o 3».
+  const r = s.match(/^\s*(?:-|–|a|o)\s*(?=\d)/);
+  return { valor, largo, ...(negativo ? { negativo } : {}), ...(r ? { rango: true } : {}) };
+}
+
+/** Lo máximo que se acepta en cada unidad (más es casi seguro un error de tipeo). */
+export const MAXIMO: Record<Unidad, number> = {
+  g: 50000,
+  kg: 100,
+  ml: 50000,
+  l: 100,
+  unidad: 500,
+  taza: 100,
+  cda: 200,
+  cdta: 200,
+  diente: 200,
+  atado: 50,
+  lata: 100,
+  paquete: 100,
+  pizca: 20,
+  "al gusto": 0,
+};
+
+export type Lectura = { ok: true; valor: number | null } | { ok: false; error: string };
+
+const EJEMPLO = "Escribe un número como 2, ½, 1 ½ o 0,5.";
+
+/**
+ * Lee una cantidad escrita a mano. Vacío = sin cantidad (`valor: null`).
+ * `cero`: si se acepta 0 (en una receta no: sin cantidad se deja vacío o «al gusto»).
+ * `unidad`: para rechazar cantidades imposibles («5000 tazas»).
+ */
+export function leerCantidad(texto: string, op: { cero?: boolean; unidad?: Unidad } = {}): Lectura {
+  const t = limpiar(texto);
+  if (!t) return { ok: true, valor: null };
+  const p = prefijo(t);
+  if (!p || p.largo < t.length) {
+    if (p?.rango || /^\d+([.,]\d+)?\s*(?:-|–|a|o)\s*\d/.test(t)) return { ok: false, error: "Escribe un solo número (por ejemplo, el mayor)." };
+    return { ok: false, error: `No se entiende «${texto.trim().slice(0, 20)}». ${EJEMPLO}` };
+  }
+  if (!Number.isFinite(p.valor)) return { ok: false, error: `No se entiende «${texto.trim().slice(0, 20)}». ${EJEMPLO}` };
+  if (p.negativo && p.valor !== 0) return { ok: false, error: "La cantidad no puede ser negativa." };
+  if (p.valor === 0 && !op.cero) return { ok: false, error: "Tiene que ser más que 0. Si no lleva cantidad, déjalo vacío." };
+  const max = op.unidad ? MAXIMO[op.unidad] : 100000;
+  if (op.unidad !== "al gusto" && p.valor > max)
+    return { ok: false, error: `Es demasiado: revisa la cantidad (como mucho ${formatoNumero(max, op.unidad ?? "g")}${op.unidad ? ` ${palabraUnidad(op.unidad, max)}` : ""}).` };
+  return { ok: true, valor: p.valor };
+}
+
+/** La cantidad con que empieza un texto libre («1 1/2 kg de papas»): el valor y el resto, o null. */
+export function cantidadAlComienzo(texto: string): { valor: number; resto: string; pegado: boolean; palabras: boolean } | null {
+  const original = texto.trim().replace(/\s+/g, " ");
+  const t = limpiar(original);
+  const p = prefijo(t);
+  if (!p || p.negativo || p.rango || !Number.isFinite(p.valor) || p.valor <= 0) return null;
+  // `limpiar` no cambia el largo de lo que se lee como número (sólo tildes y espacios, que ya se juntaron).
+  const resto = original.slice(p.largo);
+  return { valor: p.valor, resto: resto.trim(), pegado: !/^\s/.test(resto), palabras: /^[a-z]/.test(t) };
+}
+
+// ---------- Mostrar ----------
+
+const FRACCIONES_COCINA: [number, string][] = [
+  [1 / 8, "⅛"],
+  [1 / 4, "¼"],
+  [1 / 3, "⅓"],
+  [1 / 2, "½"],
+  [2 / 3, "⅔"],
+  [3 / 4, "¾"],
+];
+
+/** El glifo de una parte fraccionaria que está a menos de `tol` de una fracción de cocina, o null. */
+function glifoDe(parte: number, tol = 0.012): string | null {
+  for (const [v, g] of FRACCIONES_COCINA) if (Math.abs(parte - v) <= tol) return g;
+  return null;
+}
+
+const fmtDec = (max: number, miles = true) => new Intl.NumberFormat("es-CL", { maximumFractionDigits: max, useGrouping: miles });
+const DEC2 = fmtDec(2);
+const DEC2_SIN_MILES = fmtDec(2, false);
+
+/** Unidades métricas: con coma decimal, nunca con fracción. */
+export const METRICAS = new Set<Unidad>(["g", "kg", "ml", "l"]);
+
+/** Entero y fracción de cocina si `n` es eso («1 ½», «¾», «3»), o null. */
+export function enFraccion(n: number): { entero: number; glifo: string | null } | null {
+  if (!(n > 0) || !Number.isFinite(n)) return null;
+  const ent = Math.floor(n + 1e-9);
+  const parte = n - ent;
+  if (parte < 0.005) return { entero: ent, glifo: null };
+  if (parte > 0.995) return { entero: ent + 1, glifo: null };
+  const g = glifoDe(parte);
+  return g ? { entero: ent, glifo: g } : null;
+}
+
+/** Sólo el número, como se lee en la unidad: «1 ½», «¾», «0,4», «1,5», «1.500». */
+export function formatoNumero(n: number, unidad: Unidad, op: { miles?: boolean } = {}): string {
+  const dec = op.miles === false ? DEC2_SIN_MILES : DEC2;
+  if (METRICAS.has(unidad)) return dec.format(n);
+  const f = enFraccion(n);
+  if (!f) return dec.format(n);
+  if (!f.glifo) return dec.format(f.entero);
+  return f.entero ? `${dec.format(f.entero)} ${f.glifo}` : f.glifo;
+}
+
+/** Para el campo de cantidad del editor: lo guardado con coma o fracción («1 ½», «0,5»), sin separador de miles. */
+export function textoParaEditar(n: number | null, unidad: Unidad): string {
+  if (n == null) return "";
+  return formatoNumero(n, unidad, { miles: false });
+}
+
+const FORMAS: Record<Unidad, [string, string]> = {
+  g: ["g", "g"],
+  kg: ["kg", "kg"],
+  ml: ["ml", "ml"],
+  l: ["litro", "litros"],
+  unidad: ["", ""],
+  taza: ["taza", "tazas"],
+  cda: ["cda.", "cdas."],
+  cdta: ["cdta.", "cdtas."],
+  diente: ["diente", "dientes"],
+  atado: ["atado", "atados"],
+  lata: ["lata", "latas"],
+  paquete: ["paquete", "paquetes"],
+  pizca: ["pizca", "pizcas"],
+  "al gusto": ["al gusto", "al gusto"],
+};
+
+/**
+ * ¿Va en singular? Con exactamente 1, o con una fracción sola («½ taza», «¾ cda.»). «1 ½ tazas», «0,4 tazas»
+ * y «0,5 litros» van en plural.
+ */
+export function esSingular(n: number, unidad: Unidad): boolean {
+  if (Math.abs(n - 1) < 0.005) return true;
+  if (METRICAS.has(unidad) || n > 1) return false;
+  const f = enFraccion(n);
+  return !!f && f.entero === 0 && !!f.glifo;
+}
+
+export function palabraUnidad(unidad: Unidad, n: number): string {
+  const [s, p] = FORMAS[unidad];
+  return esSingular(n, unidad) ? s : p;
+}
+
+/** «½ taza», «1 ½ tazas», «1,5 kg», «2 dientes», «3» (unidades), «al gusto». */
+export function textoCantidad(cantidad: number | null, unidad: Unidad): string {
+  if (unidad === "al gusto" || cantidad == null) return "al gusto";
+  const num = formatoNumero(cantidad, unidad);
+  const palabra = palabraUnidad(unidad, cantidad);
+  return palabra ? `${num} ${palabra}` : num;
+}
+
+// ---------- Redondeo a medidas de cocina (sólo al cambiar las porciones) ----------
+
+/** Lo que no se parte: huevos, cubos de caldo, sobres, hojas de laurel, clavos de olor… */
+const NO_SE_PARTE = /(^| )(huevos?|cubos?|sobres?|hojas?|clavos?|bolsitas?|yemas?|claras?|marraquetas?|hallullas?|panes?|tortillas?|laminas?|rodajas?)( |$)/;
+
+const sinTildes = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** El múltiplo de `paso` más cercano (`min` como mínimo). */
+const cercano = (n: number, paso: number, min = paso) => Math.max(min, Math.round(n / paso + 1e-9) * paso);
+
+/** La fracción de cocina (cuartos o tercios) más cercana. */
+function fraccionCocina(n: number, conOctavo = false): number {
+  const cands = new Set<number>();
+  const base = Math.floor(n);
+  for (const e of [base - 1, base, base + 1]) {
+    if (e < 0) continue;
+    for (const f of [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, ...(conOctavo && e === 0 ? [1 / 8] : [])]) cands.add(e + f);
+  }
+  let mejor = conOctavo ? 1 / 8 : 1 / 4;
+  for (const c of cands) if (c > 0 && Math.abs(c - n) < Math.abs(mejor - n) - 1e-9) mejor = c;
+  return mejor;
+}
+
+/**
+ * Una cantidad escalada, llevada a algo que se puede medir en la cocina. Al mostrar la receta en sus propias
+ * porciones NO se usa: ahí va lo que dice la receta, exacto.
+ * - g y ml: 1 g / 1 ml bajo 10; de a 5 bajo 100; de a 10 bajo 1.000; de a 50 desde ahí.
+ * - kg y l: de a 0,05 (bajo 0,1, con dos decimales).
+ * - taza, cda.: la fracción más cercana (cuartos o tercios); desde 5, de a ½; desde 10, enteros.
+ * - cdta. y pizca: igual, y también ⅛ bajo 1.
+ * - Lo que se cuenta: dientes y lo que no se parte (huevos, cubos, sobres, hojas), entero y como mínimo 1;
+ *   atados de a ¼; latas y paquetes de a ½; lo demás (cebollas, papas, limones) de a ½ bajo 3 y entero desde 3.
+ */
+export function redondeoCocina(n: number, unidad: Unidad, nombre = ""): number {
+  if (!(n > 0) || !Number.isFinite(n)) return 0;
+  switch (unidad) {
+    case "g":
+    case "ml":
+      if (n < 10) return cercano(n, 1);
+      if (n < 100) return cercano(n, 5);
+      if (n < 1000) return cercano(n, 10);
+      return cercano(n, 50);
+    case "kg":
+    case "l":
+      if (n < 0.1) return Math.max(0.01, Math.round(n * 100) / 100);
+      return Math.round(cercano(n, 0.05) * 100) / 100;
+    case "taza":
+    case "cda":
+      if (n >= 10) return cercano(n, 1);
+      if (n >= 5) return cercano(n, 0.5);
+      return fraccionCocina(n);
+    case "cdta":
+    case "pizca":
+      if (n >= 10) return cercano(n, 1);
+      if (n >= 5) return cercano(n, 0.5);
+      return fraccionCocina(n, true);
+    case "diente":
+      return cercano(n, 1);
+    case "atado":
+      return cercano(n, 0.25);
+    case "lata":
+    case "paquete":
+      return cercano(n, 0.5);
+    case "unidad":
+      if (NO_SE_PARTE.test(sinTildes(nombre))) return cercano(n, 1);
+      return n < 3 ? cercano(n, 0.5) : cercano(n, 1);
+    default:
+      return n;
+  }
+}
+
+// ---------- Compras a mano ----------
+
+/** Unidades que se entienden al escribir a mano («2 kilos de papas», «1 docena de huevos», «2 cdas. de azúcar»). */
+const ALIAS: [RegExp, Unidad, number][] = [
+  [/^(kg|kgs|kilos?|kilogramos?)$/i, "kg", 1],
+  [/^(g|gr|grs|gramos?)$/i, "g", 1],
+  [/^(l|lt|lts|litros?)$/i, "l", 1],
+  [/^(ml|cc|mililitros?)$/i, "ml", 1],
+  [/^(un|und|unid|unidad(es)?)$/i, "unidad", 1],
+  [/^docenas?$/i, "unidad", 12],
+  [/^paquetes?$/i, "paquete", 1],
+  [/^latas?$/i, "lata", 1],
+  [/^atados?$/i, "atado", 1],
+  [/^tazas?$/i, "taza", 1],
+  [/^dientes?$/i, "diente", 1],
+  [/^(cda|cdas|cucharadas?)$/i, "cda", 1],
+  [/^(cdta|cdtas|cdita|cditas|cucharaditas?)$/i, "cdta", 1],
+  [/^pizcas?$/i, "pizca", 1],
+];
+
+/**
+ * Lo que se escribe a mano en Compras: «2 kg de papas» → { cantidad: 2, unidad: "kg", nombre: "papas" }.
+ * Entiende fracciones y mixtos («1 1/2 kg de papas», «½ kg», «1½ kg»), coma o punto («1,5 kg»), cucharadas
+ * («2 cdas. de azúcar») y palabras antes de una unidad («medio kilo de carne», «media docena de huevos»,
+ * «kilo y medio de papas»). El número puede ir pegado a una unidad («2kg»), pero no a otra palabra («7up» queda
+ * tal cual). «3x arroz» o «3 x arroz» son 3 de arroz. Sin un número claro, todo es el nombre.
+ */
+export function interpretarCompra(texto: string): { nombre: string; cantidad: number | null; unidad: Unidad } {
+  const t = texto.trim().replace(/\s+/g, " ");
+  const sin = { nombre: t, cantidad: null, unidad: "unidad" as Unidad };
+  // «Kilo y medio de papas», «litro y medio de leche»: la unidad va primero.
+  const km = t.match(/^(kilos?|litros?)\s+y\s+(medio|un cuarto|cuarto)\s+(?:de\s+)?(.+)$/i);
+  if (km) {
+    const unidad: Unidad = /^k/i.test(km[1]) ? "kg" : "l";
+    return { nombre: km[3].trim(), cantidad: 1 + (/medio/i.test(km[2]) ? 0.5 : 0.25), unidad };
+  }
+  const c = cantidadAlComienzo(t);
+  if (!c || !c.resto) return sin;
+  let cantidad = c.valor;
+  let unidad: Unidad = "unidad";
+  let resto = c.resto.replace(/^de\s+/i, "");
+  const w = resto.match(/^([a-záéíóúñ]+)\.?(?:\s+(.*))?$/i);
+  const alias = w ? ALIAS.find(([re]) => re.test(w[1])) : undefined;
+  // «media docena de huevos»: la docena ya la multiplicó el lector.
+  if (w && alias) {
+    if (!w[2]) return sin; // «2 kg» sin decir de qué
+    unidad = alias[1];
+    cantidad *= alias[2];
+    resto = w[2];
+  } else if (c.palabras) {
+    return sin; // «una lechuga», «media luna»: las palabras sólo cuentan delante de una unidad
+  } else if (/^x(\s+|$)/i.test(resto)) {
+    resto = resto.replace(/^x\s*/i, ""); // «3x arroz»
+  } else if (c.pegado && !/^[½¼¾⅓⅔⅛]/.test(t.slice(t.length - c.resto.length - 1))) {
+    return sin; // «7up», «4x4»: el número es parte del nombre
+  }
+  resto = resto.replace(/^de\s+/i, "").trim();
+  if (!resto || !(cantidad > 0) || cantidad > 100000) return sin;
+  return { nombre: resto, cantidad, unidad };
+}
