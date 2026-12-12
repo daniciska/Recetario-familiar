@@ -7,6 +7,10 @@ Publicado el 10 de noviembre (falta que la familia lo pruebe): menú por ítems,
 Google Calendar (Fase 2b; publicado el 11 nov con 55acb33 y **conectado por la familia**: el calendario se ve en el
 iPhone de la dueña; falta invitar al otro adulto y probar en los dos sentidos).
 Publicado en https://calendario-familiar-pared.netlify.app (Netlify, proyecto `calendario-familiar-pared`).
+Publicado el 12 de diciembre de 2026 (todo junto, con Next.js 16.4.6): Importar receta, vista del celular, rotación de
+modelos de Gemini, fracciones y «🚰 No se compra», Agregar varias recetas, arreglos de Recetas, del probador y de las
+tres vueltas de las verificadoras. Revisado en el sitio publicado (iPhone y pared, sin errores; `/api/salud` con Blobs y
+Gemini «ok»). Los equipos que tenían la app abierta toman la versión nueva al recargar.
 
 ## Decisiones de la familia
 
@@ -247,7 +251,7 @@ varios días, lugar, "cada N" y varios días de la semana. Falta que la familia 
   Apple como Mela, Paprika o Crouton la importan desde el enlace), archivo `.json` (schema.org/Recipe), PDF/imprimir,
   e importar con un toque si otra familia usa la app.
 
-### Hecho (sin publicar) · Importar receta desde una foto, un enlace o un texto (14 nov 2026)
+### Publicado el 12 dic 2026 · Importar receta desde una foto, un enlace o un texto (14 nov 2026)
 Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall importan recetas; ver
 `negocio/notas/competencia_05_alimentacion.md`): era lo que más se repetía y lo que al panel le faltaba.
 - *📖 Recetas → 📥 Importar receta*: foto o captura, enlace de una página, o texto pegado. Entra por el mismo
@@ -255,13 +259,13 @@ Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall impor
   original (ver README → Importar receta).
 - Probado sin red (`pruebas/recetas/importar.test.ts`), en un navegador con el simulador de Gemini
   (`importar.e2e.mjs`, tablet y iPhone) y el lector de páginas contra sitios chilenos de verdad.
-- **Falta:** publicarlo y que la familia lo pruebe con la clave real (letra manuscrita, capturas de Instagram).
+- **Falta:** que la familia lo pruebe con la clave real (letra manuscrita, capturas de Instagram).
 - **Después** (en este orden, según el plan de comidas del 14 nov): la foto del menú del casino del colegio
   que llena el almuerzo de la semana (reutiliza esto), mandar la lista al carro de Jumbo, «Proponme la semana»
   con las recetas propias, modo compra en el celular y «ya lo tengo» en la vista previa de la lista. Y de
   importar: varias fotos por receta y enlaces de YouTube (medir el costo antes).
 
-### Hecho (sin publicar) · Cantidades con fracciones y «🚰 No se compra» (parte 1, 12 dic 2026)
+### Publicado el 12 dic 2026 · Cantidades con fracciones y «🚰 No se compra» (parte 1, 12 dic 2026)
 - Un lector y un formato comunes (`lib/cantidades.ts`) para el editor de recetas, el detalle, Generar lista y
   Compras: «1 ½», «1 1/2», «½», «0,5», «media», «tres cuartos», «una y media»; rechaza negativos, cero, rangos y
   cantidades imposibles con un aviso. Se muestra con fracción (tazas, cucharadas, lo que se cuenta) o con coma
@@ -276,9 +280,9 @@ Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall impor
   espacio del menú y las colecciones `alimentos` y `glosario`, con el servidor que repone lo que borraría un
   equipo con la versión publicada (tabla en `servidor/conservar.ts`; ver README → Datos). Probado con la
   versión publicada de verdad (`base/out`) contra la nube local: guarda recetas y menú y no se pierde nada.
-- **Falta:** publicarlo (con la actualización de Next.js) y que la familia lo pruebe en la cocina.
+- **Falta:** que la familia lo pruebe en la cocina (y en un celular de verdad que ¼ ½ ¾ se vean con el teclado abierto).
 
-### Hecho (sin publicar) · Agregar varias recetas (12 dic 2026)
+### Publicado el 12 dic 2026 · Agregar varias recetas (12 dic 2026)
 Pedido de la familia: «quiero agregar masivamente recetas, pero más que la preparación deberían ser los
 ingredientes que involucran esa receta». Ver README → Varias recetas.
 - *📥 Importar → 📋 Varias recetas* (y un botón en el recetario vacío: así quedó decidido dónde va). En una sola
@@ -299,10 +303,10 @@ ingredientes que involucran esa receta». Ver README → Varias recetas.
   deshacer, Menú y Generar lista; un iPhone; una falla de Gemini). Recorrido en teléfono (390, 360, 320 y de noche)
   y en la pared (1280×800 y 800×1280) sin desbordes ni errores; Calendario, Tareas y Familia de la pared idénticos
   píxel a píxel a la versión publicada.
-- **Falta:** publicarlo (con la actualización de Next.js), medir con la clave real qué tan buenos son los
+- **Falta:** medir con la clave real (también cuántas tandas aguanta el tope de 80 al día) qué tan buenos son los
   ingredientes y cantidades que propone Gemini para platos chilenos, y que la familia lo pruebe con su lista.
 
-### Hecho (sin publicar) · Arreglos de Recetas (12 dic 2026)
+### Publicado el 12 dic 2026 · Arreglos de Recetas (12 dic 2026)
 Lo que encontró la revisión de Recetas («bugs-recetas»), con lo que ahí se recomendó. Ver README → Qué trae y Datos.
 - **Editor:** con cambios sin guardar, ✕, *Cancelar*, tocar afuera o Escape preguntan «¿Salir sin guardar?» (sin
   cambios se cierra no más; arrastrar desde un campo y soltar afuera ya no cierra). Mientras se confirma *Borrar*,
@@ -329,7 +333,7 @@ Lo que encontró la revisión de Recetas («bugs-recetas»), con lo que ahí se 
   en el celular (390 desde el ícono, 360, 320, de noche) y en la pared (1280×800 y 800×1280): dos equipos, choques,
   borrada, menú, fotos, dictadas, importadas y *Varias*, sin desbordes ni errores. Calendario, Tareas y Familia
   de la pared idénticos píxel a píxel a la versión publicada.
-- **Falta:** publicarlo (con la actualización de Next.js) y que la familia lo pruebe con dos teléfonos.
+- **Falta:** que la familia lo pruebe con dos teléfonos.
 
 ### Siguiente · Alimentos de la casa y Palabras de la familia (parte 2)
 Lo que deja preparado la parte 1 (no hay que volver a subir el esquema):
@@ -351,7 +355,7 @@ Lo que deja preparado la parte 1 (no hay que volver a subir el esquema):
 - Protector de pantalla en la pared tras N minutos sin tocar, con hora, clima y próximos eventos encima; no se
   activa con una ventana abierta. De noche, apagado o atenuado.
 
-### Hecho (sin publicar) · Vista del celular más amigable (pedido de la familia, 12 nov 2026)
+### Publicado el 12 dic 2026 · Vista del celular más amigable (pedido de la familia, 12 nov 2026)
 En el celular «todo se ve muy gigante y no se ve bien»: los tamaños estaban pensados para la tablet de la pared.
 Rediseñado sólo para el celular, sin cambiar la pared (ver README → Celular y pared):
 - Variante `cel:` (la negación exacta de `md`) y, en el celular, la escala de letra de una app de teléfono por
@@ -367,7 +371,7 @@ Rediseñado sólo para el celular, sin cambiar la pared (ver README → Celular 
 - Queda para después: permitir el zoom con los dedos en el celular (hoy `maximumScale: 1` en `app/layout.tsx`, que
   la pared necesita) y, si la familia quiere, pasar «Familia» a un ⚙ arriba para dejar 5 pestañas.
 
-### Hecho (sin publicar) · Arreglos del probador (12 dic 2026)
+### Publicado el 12 dic 2026 · Arreglos del probador (12 dic 2026)
 Lo que encontraron los probadores, reproducido en el navegador antes y después (ver README → Datos y Compras):
 - **Bloqueaba:** con la familia en la nube, *Volver a los datos de ejemplo* borraba lo de todos los equipos sin vuelta
   atrás. Ahora no aparece con la nube (sin nube sigue, con *↩ Deshacer*), el texto de *Respaldo* dice que los datos
@@ -395,7 +399,7 @@ Lo que encontraron los probadores, reproducido en el navegador antes y después 
 - Queda: *Empezar mi familia* no guarda las recetas de ejemplo; la barra de pestañas del celular usa letra de
   12 px desde antes (6 pestañas en 320 px).
 
-### Hecho (sin publicar) · Arreglos de las verificadoras (12 dic 2026)
+### Publicado el 12 dic 2026 · Arreglos de las verificadoras (12 dic 2026)
 Las tres verificadoras (Familia, Datos, Código) revisaron cantidades, *Varias recetas*, Recetas y Compras. Se
 juntaron los repetidos, se reprodujo cada uno (antes/después en `pruebas/`) y se corrigieron todos (ver README →
 Varias recetas, Datos y la fila de Menú/Recetas):
@@ -418,7 +422,7 @@ Varias recetas, Datos y la fila de Menú/Recetas):
   corren a la vista si hace falta; una receta nueva parte con las porciones de la familia; «Sí» y los demás
   segmentos tienen 44 px de ancho en el teléfono; buscar «tres» ya no encuentra «trigo».
 
-### Hecho (sin publicar) · Segunda vuelta de las verificadoras (12 dic 2026)
+### Publicado el 12 dic 2026 · Segunda vuelta de las verificadoras (12 dic 2026)
 La segunda revisión encontró 13 cosas (3 medianas, 10 menores); se reprodujo cada una y se corrigieron todas (ver
 README → Varias recetas, la fila de Compras y Respaldo):
 - **Varias recetas** (antes de tocar el lector se armó `pruebas/varias/corpus.test.ts`, 82 textos como llegan de
@@ -441,7 +445,7 @@ README → Varias recetas, la fila de Compras y Respaldo):
   y 320×568 de noche) y pared (1280×800 y 800×1280); Calendario, Tareas, Familia, Compras y Menú de la pared
   idénticos píxel a píxel a la versión publicada.
 
-### Hecho (sin publicar) · Tercera vuelta de las verificadoras (12 dic 2026)
+### Publicado el 12 dic 2026 · Tercera vuelta de las verificadoras (12 dic 2026)
 La familia pidió acortar a una sola revisión más, así que ésta fue la última corrección antes de mostrarle el panel.
 La tercera revisión encontró 16 cosas (1 grave, 10 medianas, 5 menores); se reprodujo y corrigió cada una, y cada
 caso quedó en las pruebas (ver README → Varias recetas):
