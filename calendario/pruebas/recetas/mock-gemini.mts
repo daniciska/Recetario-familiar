@@ -18,6 +18,10 @@
 //   (image/jpeg, image/png o image/webp; un audio → falta) o ningún inlineData (un texto: tiene que venir
 //   entre <texto>…</texto>); `importar` dice cuál y `texto` trae lo que venía. Con la instrucción de los
 //   audios, una imagen → falta.
+//   «📋 Varias recetas»: con systemInstruction = INSTRUCCION_VARIAS y el esquema ESQUEMA_VARIAS_JSON, sin
+//   inlineData; el pedido viene como JSON entre <pedido>…</pedido> (`varias` lo trae). "ok" contesta cada receta
+//   según lo pedido: «proponer» → ingredientes de RECETARIO_SIMULADO (o genéricos; «conocido»: false si el
+//   nombre no dice qué plato es), «leer» → un ingrediente por línea, «cantidades» → 1 unidad de cada uno.
 //
 // Guion: cola de acciones por modelo ("*" = cualquiera); cada generateContent toma la primera que calce.
 // Sin guion responde "ok". Acciones:
@@ -43,8 +47,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
-import { ESQUEMA_JSON } from "../../servidor/receta-ia/esquema.ts";
-import { INSTRUCCION_IMPORTAR, INSTRUCCION_SISTEMA } from "../../servidor/receta-ia/instruccion.ts";
+import { ESQUEMA_JSON, ESQUEMA_VARIAS_JSON } from "../../servidor/receta-ia/esquema.ts";
+import { INSTRUCCION_IMPORTAR, INSTRUCCION_SISTEMA, INSTRUCCION_VARIAS } from "../../servidor/receta-ia/instruccion.ts";
 import { CASOS } from "./casos.ts";
 
 export type Accion =
@@ -95,6 +99,8 @@ export interface Pedido {
   importar?: "foto" | "texto";
   /** El texto importado (lo que venía entre <texto> y </texto>). */
   texto?: string;
+  /** «Varias recetas»: el pedido (lo que venía entre <pedido> y </pedido>). */
+  varias?: PedidoVariasSimulado[];
   accion?: string;
 }
 
@@ -151,6 +157,85 @@ const CUERPO_SIN_CLAVE = errorGoogle(
   "Method doesn't allow unregistered callers (callers without established identity). Please use API Key or other form of API consumer identity to call this API.",
 );
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+// ---------- «📋 Varias recetas» ----------
+
+export interface PedidoVariasSimulado {
+  clave: string;
+  nombre: string;
+  porciones: number;
+  pedido: ("proponer" | "leer" | "cantidades")[];
+  lineas?: string[];
+  sin_cantidad?: string[];
+}
+type IngSim = [string, number | null, string, string];
+/** Lo que «propone» el simulador para algunos platos (por porción: se multiplica por las porciones). */
+export const RECETARIO_SIMULADO: Record<string, { emoji: string; ingredientes: IngSim[] }> = {
+  charquican: {
+    emoji: "🥔",
+    ingredientes: [
+      ["Papa", 1.5, "unidad", "Verduras y frutas"],
+      ["Zapallo", 100, "g", "Verduras y frutas"],
+      ["Carne molida", 100, "g", "Carnes y pescados"],
+      ["Cebolla", 0.25, "unidad", "Verduras y frutas"],
+      ["Choclo", 0.25, "unidad", "Verduras y frutas"],
+      ["Ají de color", 0.25, "cdta", "Condimentos y especias"],
+      ["Sal", null, "al gusto", "Condimentos y especias"],
+    ],
+  },
+  lentejas: {
+    emoji: "🫘",
+    ingredientes: [
+      ["Lentejas", 80, "g", "Despensa"],
+      ["Arroz", 15, "g", "Despensa"],
+      ["Zanahoria", 0.25, "unidad", "Verduras y frutas"],
+      ["Cebolla", 0.25, "unidad", "Verduras y frutas"],
+      ["Longaniza", 0.25, "unidad", "Carnes y pescados"],
+      ["Sal", null, "al gusto", "Condimentos y especias"],
+    ],
+  },
+};
+const GENERICO: IngSim[] = [
+  ["Cebolla", 0.25, "unidad", "Verduras y frutas"],
+  ["Papa", 1, "unidad", "Verduras y frutas"],
+  ["Aceite", 0.5, "cda", "Despensa"],
+  ["Sal", null, "al gusto", "Condimentos y especias"],
+];
+const sinTildesSim = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const DESCONOCIDO = /\b(tia|receta \d+|cosa|ignora|xyz)\b/;
+
+/** La respuesta «ok» del simulador a un pedido de «Varias recetas». */
+export function respuestaVariasSimulada(pedido: PedidoVariasSimulado[]) {
+  return {
+    recetas: pedido.map((r) => {
+      const ingredientes: Record<string, unknown>[] = [];
+      const n = sinTildesSim(r.nombre);
+      if (r.pedido.includes("proponer")) {
+        if (DESCONOCIDO.test(n)) return { clave: r.clave, conocido: false, emoji: null, ingredientes: [] };
+        const base = Object.entries(RECETARIO_SIMULADO).find(([k]) => n.includes(k))?.[1];
+        for (const [nombre, cant, unidad, categoria] of base?.ingredientes ?? GENERICO)
+          ingredientes.push({
+            nombre,
+            como_lo_dijo: null,
+            cantidad: cant == null ? null : Math.round(cant * r.porciones * 100) / 100,
+            unidad,
+            estimado: cant != null,
+            categoria,
+            nota: null,
+            sugerido: true,
+          });
+        return { clave: r.clave, conocido: true, emoji: base?.emoji ?? "🍲", ingredientes };
+      }
+      for (const l of r.lineas ?? []) {
+        const nombre = l.replace(/^(un|una|unos|unas|el|la|lo que haya de)\s+/i, "").split(/[,.]/)[0].trim().slice(0, 40);
+        if (nombre) ingredientes.push({ nombre: nombre.charAt(0).toUpperCase() + nombre.slice(1), como_lo_dijo: l.slice(0, 40), cantidad: 1, unidad: "unidad", estimado: true, categoria: "Otros", nota: null, sugerido: false });
+      }
+      for (const nombre of r.sin_cantidad ?? [])
+        ingredientes.push({ nombre, como_lo_dijo: null, cantidad: 1, unidad: "unidad", estimado: true, categoria: "Otros", nota: null, sugerido: false });
+      return { clave: r.clave, conocido: true, emoji: null, ingredientes };
+    }),
+  };
+}
 
 export async function simuladorGemini(op: OpcionesSimulador) {
   const pedidos: Pedido[] = [];
@@ -237,8 +322,10 @@ export async function simuladorGemini(op: OpcionesSimulador) {
     p.ultimoTextoNoVacio = typeof parts.at(-1)?.text === "string" && parts.at(-1).text.trim().length > 0;
     const instruccion = j.systemInstruction?.parts?.[0]?.text;
     const esImportar = instruccion === INSTRUCCION_IMPORTAR;
-    p.instruccionExacta = instruccion === INSTRUCCION_SISTEMA || esImportar;
-    if (!p.instruccionExacta) faltas.push("la instrucción de sistema no es INSTRUCCION_SISTEMA ni INSTRUCCION_IMPORTAR");
+    const esVarias = instruccion === INSTRUCCION_VARIAS;
+    const esquemaEsperado = esVarias ? ESQUEMA_VARIAS_JSON : ESQUEMA_JSON;
+    p.instruccionExacta = instruccion === INSTRUCCION_SISTEMA || esImportar || esVarias;
+    if (!p.instruccionExacta) faltas.push("la instrucción de sistema no es INSTRUCCION_SISTEMA, INSTRUCCION_IMPORTAR ni INSTRUCCION_VARIAS");
     if ("temperature" in gc || "topP" in gc || "topK" in gc) faltas.push("mandó temperature/topP/topK (se ignoran desde 3.6)");
     if (turno?.role !== "user") faltas.push("el turno no es de role user");
 
@@ -254,13 +341,13 @@ export async function simuladorGemini(op: OpcionesSimulador) {
         );
       const t = gc.responseFormat?.text;
       p.forma = t?.mimeType === "APPLICATION_JSON" && t?.schema ? "responseFormat" : null;
-      p.esquemaExacto = isDeepStrictEqual(t?.schema, ESQUEMA_JSON);
+      p.esquemaExacto = isDeepStrictEqual(t?.schema, esquemaEsperado);
     } else if (gc.responseMimeType === "application/json" && gc.responseJsonSchema) {
       p.forma = "responseJsonSchema";
-      p.esquemaExacto = isDeepStrictEqual(gc.responseJsonSchema, ESQUEMA_JSON);
+      p.esquemaExacto = isDeepStrictEqual(gc.responseJsonSchema, esquemaEsperado);
     } else p.forma = null;
     if (!p.forma) faltas.push("sin salida estructurada");
-    else if (!p.esquemaExacto) faltas.push("el esquema no es ESQUEMA_JSON");
+    else if (!p.esquemaExacto) faltas.push(esVarias ? "el esquema no es ESQUEMA_VARIAS_JSON" : "el esquema no es ESQUEMA_JSON");
 
     if (!p.ultimoTextoNoVacio)
       return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", "The last content of the user turn must contain non-empty text."));
@@ -274,7 +361,17 @@ export async function simuladorGemini(op: OpcionesSimulador) {
       if (!m || parts.length !== 1) faltas.push("importar un texto: tiene que venir en un solo part, entre <texto> y </texto>");
       p.texto = m?.[1];
     }
-    if (!audio && !esImportar) return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", "Request contains an invalid argument."));
+    if (esVarias) {
+      if (audio) faltas.push("varias recetas: llegó un inlineData");
+      const m = /<pedido>\n([\s\S]*)\n<\/pedido>/.exec(String(parts[0]?.text ?? ""));
+      try {
+        p.varias = m ? (JSON.parse(m[1]) as PedidoVariasSimulado[]) : undefined;
+      } catch {
+        /* abajo */
+      }
+      if (!Array.isArray(p.varias) || parts.length !== 1) faltas.push("varias recetas: el pedido tiene que venir en un solo part, como JSON entre <pedido> y </pedido>");
+    }
+    if (!audio && !esImportar && !esVarias) return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", "Request contains an invalid argument."));
     const IMAGENES = ["image/jpeg", "image/png", "image/webp"];
     if (audio && esImportar && !IMAGENES.includes(String(audio.mimeType))) faltas.push(`importar: llegó ${audio.mimeType} en vez de una imagen`);
     if (audio && !esImportar && IMAGENES.includes(String(audio.mimeType))) faltas.push("llegó una imagen con la instrucción de los audios");
@@ -338,13 +435,14 @@ export async function simuladorGemini(op: OpcionesSimulador) {
       );
 
     if (typeof accion === "object" && "respuesta" in accion) return exito([{ text: JSON.stringify(accion.respuesta) }]);
+    const correcta = esVarias ? respuestaVariasSimulada(p.varias ?? []) : respuesta;
     switch (accion) {
       case "ok":
-        return exito([{ text: JSON.stringify(respuesta) }]);
+        return exito([{ text: JSON.stringify(correcta) }]);
       case "no_receta":
         return exito([{ text: JSON.stringify(NO_RECETA) }]);
       case "con_thought":
-        return exito([{ text: "Primero transcribo el audio y después ordeno la receta…", thought: true }, { text: JSON.stringify(respuesta) }]);
+        return exito([{ text: "Primero transcribo el audio y después ordeno la receta…", thought: true }, { text: JSON.stringify(correcta) }]);
       case "429min":
         return cuota(false);
       case "429dia":
@@ -379,14 +477,14 @@ export async function simuladorGemini(op: OpcionesSimulador) {
       case "rechaza_mime":
         return enviar(res, p, 400, errorGoogle(400, "INVALID_ARGUMENT", `Unsupported MIME type: ${audio.mimeType}`));
       case "max_tokens":
-        return exito([{ text: JSON.stringify(respuesta).slice(0, 900) }], "MAX_TOKENS");
+        return exito([{ text: JSON.stringify(correcta).slice(0, esVarias ? 120 : 900) }], "MAX_TOKENS");
       case "safety":
         return enviar(res, p, 200, { candidates: [{ finishReason: "SAFETY", content: { parts: [] }, safetyRatings: [{ category: "HARM_CATEGORY_DANGEROUS_CONTENT", probability: "HIGH" }] }], usageMetadata: uso });
       case "bloqueo_prompt":
         return enviar(res, p, 200, { promptFeedback: { blockReason: "PROHIBITED_CONTENT" }, usageMetadata: uso });
       case "json_malo": {
-        const t = JSON.stringify(respuesta);
-        return exito([{ text: `${t.slice(0, t.indexOf('"es_receta"') + 15)} ¡uy!` }]);
+        const t = JSON.stringify(correcta);
+        return exito([{ text: `${t.slice(0, esVarias ? 60 : t.indexOf('"es_receta"') + 15)} ¡uy!` }]);
       }
       case "texto_basura":
         return exito([{ text: "Lo siento, no puedo ayudar con eso." }]);

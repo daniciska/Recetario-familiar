@@ -328,6 +328,29 @@ function emoji(x: unknown, nombre: string): string {
 
 // ---------- 6. Todo ----------
 
+/**
+ * «📋 Varias recetas» (servidor/varias.ts): un ingrediente que devolvió Gemini, con las mismas reglas que en un
+ * dictado (unidad, cantidad, «al gusto», categoría de la app). `apareceEnTexto`: si su nombre está en `texto`
+ * (lo escrito); sin texto, true.
+ */
+export function ingredienteIA(
+  x: unknown,
+  opciones: Pick<OpcionesNormalizar, "adivinarCategoria" | "nuevoId"> = {},
+  texto = "",
+): (IngredienteBorrador & { apareceEnTexto: boolean }) | null {
+  const op: Required<OpcionesNormalizar> = {
+    adivinarCategoria: opciones.adivinarCategoria ?? (() => "Otros"),
+    nuevoId: opciones.nuevoId ?? idPorDefecto,
+    fuente: "texto",
+  };
+  const i = ingrediente(x, op, "");
+  if (!i) return null;
+  return { ...i, apareceEnTexto: !texto || apareceEn(i.nombre, texto) };
+}
+
+/** El emoji de Gemini (el primero que sea un emoji) o uno por el nombre del plato. */
+export const emojiIA = (x: unknown, nombre: string) => emoji(x, nombre);
+
 let contador = 0;
 const idPorDefecto = (p: string) => `${p}_ia${Date.now().toString(36)}${(contador++).toString(36)}`;
 const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

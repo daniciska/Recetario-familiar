@@ -214,3 +214,67 @@ export const ESQUEMA_OPENAPI = aOpenApi(RAIZ);
 /** Orden de las claves de primer nivel (para comprobar respuestas y para la doc). */
 export const CLAVES = (RAIZ as Extract<Campo, { t: "object" }>).props.map(([k]) => k);
 export const CLAVES_INGREDIENTE = (INGREDIENTE as Extract<Campo, { t: "object" }>).props.map(([k]) => k);
+
+// ---------- «📋 Varias recetas» ----------
+//
+// Varias recetas en un pedido (servidor/varias.ts): por cada una, la clave que vino en el pedido, si se conoce
+// el plato y sus ingredientes, con los mismos campos y reglas de un ingrediente de un dictado más `sugerido`
+// (lo propuso Gemini: no estaba escrito). Lo que no se pidió (pasos, tiempo, dudas) no va: menos tokens.
+
+export interface IngredienteVariasIA extends IngredienteIA {
+  sugerido: boolean;
+}
+export interface RecetaVariasIA {
+  clave: string;
+  conocido: boolean;
+  emoji: string | null;
+  ingredientes: IngredienteVariasIA[];
+}
+export interface RespuestaVariasIA {
+  recetas: RecetaVariasIA[];
+}
+
+const INGREDIENTE_VARIAS: Campo = {
+  t: "object",
+  props: [
+    ...(INGREDIENTE as Extract<Campo, { t: "object" }>).props,
+    [
+      "sugerido",
+      {
+        t: "boolean",
+        d: "true si el ingrediente no estaba escrito y lo propones tú (receta con solo el nombre). false si sale de las líneas escritas o es uno de los que venían sin cantidad.",
+      },
+    ],
+  ],
+};
+
+const RAIZ_VARIAS: Campo = {
+  t: "object",
+  props: [
+    [
+      "recetas",
+      {
+        t: "array",
+        d: "Una por cada receta del pedido, en el mismo orden, con su misma clave.",
+        items: {
+          t: "object",
+          props: [
+            ["clave", texto("La clave de la receta, exactamente como viene en el pedido.")],
+            [
+              "conocido",
+              {
+                t: "boolean",
+                d: 'Solo para "proponer": true si el nombre es un plato o preparación que conoces; false si no se sabe qué plato es (entonces "ingredientes" vacío). En "leer" y "cantidades": true.',
+              },
+            ],
+            ["emoji", texto("Un solo emoji de comida que represente el plato. null si no se sabe.", true)],
+            ["ingredientes", { t: "array", d: "Los ingredientes según lo que pide la receta (ver la instrucción).", items: INGREDIENTE_VARIAS }],
+          ],
+        },
+      },
+    ],
+  ],
+};
+
+export const ESQUEMA_VARIAS_JSON = aJson(RAIZ_VARIAS);
+export const CLAVES_INGREDIENTE_VARIAS = (INGREDIENTE_VARIAS as Extract<Campo, { t: "object" }>).props.map(([k]) => k);

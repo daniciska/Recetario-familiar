@@ -711,7 +711,13 @@ export type FormaSalida = "responseFormat" | "responseJsonSchema";
  * salida estructurada es responseFormat.text; si la API no la conoce (400 "Unknown name"), se usa
  * responseMimeType + responseJsonSchema.
  */
-export function cuerpoPedido(parts: Record<string, unknown>[], forma: FormaSalida, maxTokens: number, instruccion: string = INSTRUCCION_SISTEMA) {
+export function cuerpoPedido(
+  parts: Record<string, unknown>[],
+  forma: FormaSalida,
+  maxTokens: number,
+  instruccion: string = INSTRUCCION_SISTEMA,
+  esquema: Record<string, unknown> = ESQUEMA_JSON,
+) {
   return {
     systemInstruction: { parts: [{ text: instruccion }] },
     contents: [{ role: "user", parts }],
@@ -719,8 +725,8 @@ export function cuerpoPedido(parts: Record<string, unknown>[], forma: FormaSalid
       maxOutputTokens: maxTokens,
       thinkingConfig: { thinkingLevel: "low" },
       ...(forma === "responseFormat"
-        ? { responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: ESQUEMA_JSON } } }
-        : { responseMimeType: "application/json", responseJsonSchema: ESQUEMA_JSON }),
+        ? { responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: esquema } } }
+        : { responseMimeType: "application/json", responseJsonSchema: esquema }),
     },
   };
 }
@@ -820,11 +826,19 @@ export interface AudioPedido {
   fuente?: Fuente;
   /** La página de donde salió el texto (pista para Gemini). */
   enlace?: string;
+  /**
+   * Otro pedido que no es una receta de un audio, una foto o un texto («📋 Varias recetas»): su instrucción, su
+   * esquema y sus partes. Con esto, `datos` y `mime` no se usan; la rotación de modelos y los reintentos son
+   * los mismos.
+   */
+  pedido?: { instruccion: string; esquema: Record<string, unknown>; partes: Record<string, unknown>[]; maxTokens?: number };
 }
 
 export interface OpcionesPedido {
-  /** epoch ms (del reloj): no se empieza un pedido después de hasta − 20 s. */
+  /** epoch ms (del reloj): no se empieza un pedido después de hasta − margenMs. */
   hasta: number;
+  /** Por omisión 20 s (la corrida en segundo plano); menos en una función que contesta al tiro (servidor/varias.ts). */
+  margenMs?: number;
   /** Qué corrida es (`intentos` del dictado, desde 1): fija cuándo se reintenta un «ocupado» (esperaOcupadoMs). */
   corrida?: number;
   reloj?: Reloj;
@@ -872,16 +886,21 @@ export async function pedirReceta(cfg: ConfigLista, audio: AudioPedido, op: Opci
   const bufer = Buffer.from(audio.datos.buffer, audio.datos.byteOffset, audio.datos.byteLength);
   const base64 = audio.fuente === "texto" ? "" : bufer.toString("base64");
   const textoImportado = audio.fuente === "texto" ? bufer.toString("utf8") : "";
-  const instruccion = audio.fuente ? INSTRUCCION_IMPORTAR : INSTRUCCION_SISTEMA;
+  const instruccion = audio.pedido?.instruccion ?? (audio.fuente ? INSTRUCCION_IMPORTAR : INSTRUCCION_SISTEMA);
+  const esquema = audio.pedido?.esquema ?? ESQUEMA_JSON;
+  const margen = op.margenMs ?? MARGEN_MS;
   const armarPartes = (mimeAhora: string) =>
-    audio.fuente === "texto"
+    audio.pedido
+      ? audio.pedido.partes
+      : audio.fuente === "texto"
       ? partesImportarTexto(textoImportado, { fecha: audio.fecha, enlace: audio.enlace })
       : audio.fuente === "foto"
         ? partesImportarFoto([{ datos: base64, mime: mimeAhora }], { fecha: audio.fecha })
         : partesGenerateContent([{ datos: base64, mime: mimeAhora, nombreArchivo: audio.archivo }], { fecha: audio.fecha });
   let mime = audio.mime;
   let forma: FormaSalida = "responseFormat";
-  let maxTokens = MAX_TOKENS;
+  const tokensBase = audio.pedido?.maxTokens ?? MAX_TOKENS;
+  let maxTokens = tokensBase;
   let jsonReintentado = false;
   let alternoUsado = false;
   let pedidos = 0;
@@ -914,14 +933,14 @@ export async function pedirReceta(cfg: ConfigLista, audio: AudioPedido, op: Opci
         // Mismo modelo otra vez sólo por el pedido (otra forma de salida, el MIME alterno, más tokens, JSON
         // dañado); por Google ocupado, se pasa al siguiente.
         for (;;) {
-          if (pedidos >= MAX_PEDIDOS_CORRIDA || reloj.ahora() > op.hasta - MARGEN_MS) {
+          if (pedidos >= MAX_PEDIDOS_CORRIDA || reloj.ahora() > op.hasta - margen) {
             pasajero = true;
             break todo;
           }
           pedidos++;
           const t0 = reloj.ahora();
           const plazo = Math.min(cfg.timeoutMs, Math.max(1_000, op.hasta - t0));
-          const r = await intento(cfg, modelo, cuerpoPedido(armarPartes(mime), forma, maxTokens, instruccion), plazo);
+          const r = await intento(cfg, modelo, cuerpoPedido(armarPartes(mime), forma, maxTokens, instruccion, esquema), plazo);
           if (r.tipo === "ok") {
             m.pasos.push("ok");
             return terminar({ tipo: "ok", modelo, ms: reloj.ahora() - t0, datos: r.datos, tokens: r.tokens, pedidos, mime });
@@ -931,7 +950,7 @@ export async function pedirReceta(cfg: ConfigLista, audio: AudioPedido, op: Opci
             m.pasos.push(r.tipo);
             log(sanear(`gemini ${modelo} (vuelta ${vuelta}): ${r.tipo} (${r.detalle})`, cfg.clave));
             if (r.transcripcion && !rescate) rescate = { transcripcion: r.transcripcion, modelo };
-            if (r.tipo === "corte" && maxTokens === MAX_TOKENS) {
+            if (r.tipo === "corte" && maxTokens === tokensBase && tokensBase < MAX_TOKENS_LARGO) {
               maxTokens = MAX_TOKENS_LARGO;
               continue;
             }
@@ -1006,7 +1025,7 @@ export async function pedirReceta(cfg: ConfigLista, audio: AudioPedido, op: Opci
         algunoOcupado ? jitter(ESPERAS_VUELTA_MS[Math.min(vuelta, ESPERAS_VUELTA_MS.length) - 1]) : 0,
         ...quedan.map((m) => m.noAntesDe - ahora),
       );
-      if (pedidos >= MAX_PEDIDOS_CORRIDA || ahora + espera + MARGEN_MS >= op.hasta) {
+      if (pedidos >= MAX_PEDIDOS_CORRIDA || ahora + espera + margen >= op.hasta) {
         pasajero = true;
         break;
       }

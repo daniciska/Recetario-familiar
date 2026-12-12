@@ -21,6 +21,7 @@
 // nuevos): lo sugerido queda como un ingrediente más, con «≈» (estimado) si la cantidad la propuso la app.
 
 import type { CategoriaIngrediente, Ingrediente, Receta, Unidad } from "./datos/tipos";
+import type { CodigoError } from "./dictados/tipos";
 import { GLIFOS, aliasUnidad, cantidadAlComienzo, leerCantidad, MAXIMO } from "./cantidades";
 import { adivinarCategoriaIngrediente, claveIngrediente, sinTildes } from "./compras";
 
@@ -36,6 +37,9 @@ export const MAX_INGREDIENTES = 40;
 export const MAX_NOMBRE = 80;
 /** Recetas por pedido a Gemini: caben holgadas en el plazo de una función (ver servidor/varias.ts). */
 export const TANDA_GEMINI = 5;
+/** Líneas dudosas por receta (las que se le pasan a Gemini) y su largo. */
+export const MAX_DUDOSAS = 20;
+export const MAX_LARGO_LINEA = 200;
 /** Porciones de la app (como las de Gemini en normalizar-receta.ts). */
 export const MAX_PORCIONES = 100;
 
@@ -559,7 +563,7 @@ export function leerVarias(texto: string): Lectura {
   recetas = recetas.filter((r) => r.nombre && /\p{L}/u.test(r.nombre));
   for (const r of recetas) {
     if (r.ingredientes.length > MAX_INGREDIENTES) r.ingredientes = r.ingredientes.slice(0, MAX_INGREDIENTES);
-    r.dudosas = r.dudosas.slice(0, 20);
+    r.dudosas = r.dudosas.slice(0, MAX_DUDOSAS);
     r.pasos = r.pasos.slice(0, 40);
   }
   const juntas = juntarRepetidas(recetas);
@@ -953,10 +957,13 @@ export type RespuestaReceta =
   | { clave: string; ok: true; emoji?: string; ingredientes: IngredienteSugerido[] }
   | { clave: string; ok: false; motivo: string };
 
-export interface RespuestaVarias {
-  recetas: RespuestaReceta[];
-  modelo?: string;
-}
+/**
+ * Lo que contesta POST /api/varias (siempre 200 si el pedido estaba bien armado): las recetas completadas, o
+ * por qué Gemini no pudo (el mismo código que un dictado: sin_clave, ocupado, cuota_dia…).
+ */
+export type RespuestaVarias =
+  | { recetas: RespuestaReceta[]; modelo?: string }
+  | { codigo: CodigoError; reintentable: boolean; proximo?: number };
 
 /** Porciones de una tarjeta (la suya o la de arriba). */
 export const porcionesDe = (t: Pick<Tarjeta, "porciones">, arriba: number) => t.porciones ?? arriba;
