@@ -11,6 +11,7 @@ import {
   MAX_RECETAS_PEDIDO,
   MAX_TANDAS_DIA,
   MOTIVO_NO_CONOCIDO,
+  MOTIVO_SIN_NOMBRE,
   MOTIVO_SIN_RESPUESTA,
   manejarVarias,
   normalizarVarias,
@@ -87,9 +88,6 @@ await caso("V2", async () => {
     [`más de ${MAX_RECETAS_PEDIDO}`, { recetas: Array.from({ length: MAX_RECETAS_PEDIDO + 1 }, (_, i) => ({ ...CHARQUICAN, clave: `k${i}` })) }, 400],
     ["clave con símbolos", { recetas: [{ ...CHARQUICAN, clave: "k 1/<x>" }] }, 400],
     ["clave repetida", { recetas: [CHARQUICAN, { ...LENTEJAS, clave: "k1" }] }, 400],
-    ["sin nombre", { recetas: [{ ...CHARQUICAN, nombre: "  " }] }, 400],
-    ["nombre larguísimo", { recetas: [{ ...CHARQUICAN, nombre: "a".repeat(81) }] }, 400],
-    ["nombre sin letras", { recetas: [{ ...CHARQUICAN, nombre: "12345" }] }, 400],
     ["porciones 0", { recetas: [{ ...CHARQUICAN, porciones: 0 }] }, 400],
     ["porciones 101", { recetas: [{ ...CHARQUICAN, porciones: 101 }] }, 400],
     ["porciones 2,5", { recetas: [{ ...CHARQUICAN, porciones: 2.5 }] }, 400],
@@ -110,6 +108,23 @@ await caso("V2", async () => {
   ok("V2 nada de eso llegó a Gemini", sim.generar().length === 0, sim.generar().length);
   const v = validarPedido({ recetas: [{ clave: "a", nombre: "  Cazuela\u0007  de vacuno ", porciones: 4, lineas: ["  2 papas  "] }] });
   ok("V2 limpia espacios y caracteres de control", v.ok && v.recetas[0].nombre === "Cazuela de vacuno" && v.recetas[0].lineas?.[0] === "2 papas", v);
+});
+
+// =====================================================================================================
+seccion("V2b Una receta sin nombre no tumba la tanda");
+await caso("V2b", async () => {
+  // Antes: 400 «Una receta no trae nombre» y las 4 tarjetas de la tanda quedaban con error (verif2/v-nombre.cjs).
+  for (const [que, nombre] of [["vacío", "  "], ["sólo emojis", "❤️🍲"], ["sin letras", "12345"], ["larguísimo", "a".repeat(81)]] as const) {
+    antes();
+    const r = await pedir({ recetas: [{ ...CHARQUICAN, clave: "malo", nombre }, LENTEJAS] });
+    const malo = (r.datos.recetas as O[] | undefined)?.find((x) => x.clave === "malo");
+    const lentejas = (r.datos.recetas as O[] | undefined)?.find((x) => x.clave === "k2");
+    ok(`V2b nombre ${que}: 200, esa receta vuelve con «Ponle nombre» y las demás se completan`, r.status === 200 && malo?.ok === false && malo.motivo === MOTIVO_SIN_NOMBRE && lentejas?.ok === true && lentejas.ingredientes.length > 0, r);
+    ok(`V2b nombre ${que}: a Gemini llegó sólo la buena`, sim.generar().length === 1 && !JSON.stringify(sim.generar()[0]).includes('"malo"'), sim.generar().length);
+  }
+  antes();
+  const r = await pedir({ recetas: [{ ...CHARQUICAN, nombre: "🍲" }, { ...LENTEJAS, nombre: "" }] });
+  ok("V2b todas sin nombre: 200 con su motivo y sin llamar a Gemini", r.status === 200 && r.datos.recetas?.length === 2 && r.datos.recetas.every((x: O) => !x.ok && x.motivo === MOTIVO_SIN_NOMBRE) && sim.generar().length === 0, r);
 });
 
 // =====================================================================================================

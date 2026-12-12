@@ -26,6 +26,7 @@ import {
   MAX_NOMBRE,
   MAX_PORCIONES,
   MOTIVO_NO_CONOCIDO,
+  MOTIVO_SIN_NOMBRE,
   MOTIVO_SIN_RESPUESTA,
   TANDA_GEMINI,
   type IngredienteSugerido,
@@ -52,7 +53,7 @@ export const TOKENS_VARIAS = 16_384;
 /** Pedidos a Gemini por familia y día de Chile (80 tandas de 5 = 400 recetas; una familia normal usa pocas). */
 export const MAX_TANDAS_DIA = 80;
 
-export { MOTIVO_NO_CONOCIDO, MOTIVO_SIN_RESPUESTA };
+export { MOTIVO_NO_CONOCIDO, MOTIVO_SIN_NOMBRE, MOTIVO_SIN_RESPUESTA };
 
 export interface DepsVarias {
   reloj: Reloj;
@@ -97,21 +98,30 @@ function nombresSinCantidad(x: unknown): string[] | null {
   return r;
 }
 
-/** Revisa lo que mandó el equipo. Nada de lo que no pasa llega a Gemini. */
-export function validarPedido(x: unknown): { ok: true; recetas: PedidoReceta[] } | { ok: false; mensaje: string } {
+/**
+ * Revisa lo que mandó el equipo. Nada de lo que no pasa llega a Gemini. Una receta sin nombre (vacío, sólo un
+ * emoji o muy largo) no tumba el pedido: vuelve en `descartadas` con su motivo y las demás siguen.
+ */
+export function validarPedido(
+  x: unknown,
+): { ok: true; recetas: PedidoReceta[]; descartadas: RespuestaReceta[] } | { ok: false; mensaje: string } {
   const mal = (mensaje: string) => ({ ok: false as const, mensaje });
   if (!esObj(x) || !Array.isArray(x.recetas)) return mal("Falta la lista de recetas.");
   if (!x.recetas.length) return mal("No hay recetas que completar.");
   if (x.recetas.length > MAX_RECETAS_PEDIDO) return mal(`Son más de ${MAX_RECETAS_PEDIDO} recetas en un pedido.`);
   const claves = new Set<string>();
   const recetas: PedidoReceta[] = [];
+  const descartadas: RespuestaReceta[] = [];
   for (const r of x.recetas) {
     if (!esObj(r)) return mal("Una receta no viene bien.");
     const clave = typeof r.clave === "string" ? r.clave : "";
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(clave) || claves.has(clave)) return mal("Una receta trae una clave que no sirve.");
     claves.add(clave);
     const nombre = typeof r.nombre === "string" ? limpio(r.nombre) : "";
-    if (!nombre || nombre.length > MAX_NOMBRE || !/\p{L}/u.test(nombre)) return mal("Una receta no trae nombre, o es muy largo.");
+    if (!nombre || nombre.length > MAX_NOMBRE || !/\p{L}/u.test(nombre)) {
+      descartadas.push({ clave, ok: false, motivo: MOTIVO_SIN_NOMBRE });
+      continue;
+    }
     const p = r.porciones;
     if (typeof p !== "number" || !Number.isInteger(p) || p < 1 || p > MAX_PORCIONES) return mal(`Las porciones tienen que ser de 1 a ${MAX_PORCIONES}.`);
     const lineas = textos(r.lineas, MAX_DUDOSAS, MAX_LARGO_LINEA);
@@ -123,7 +133,7 @@ export function validarPedido(x: unknown): { ok: true; recetas: PedidoReceta[] }
       return mal(`Los ingredientes sin cantidad tienen que tener nombre, de hasta ${MAX_NOMBRE} letras.`);
     recetas.push({ clave, nombre, porciones: p, ...(lineas.length ? { lineas } : {}), ...(sinCantidad.length ? { sinCantidad } : {}) });
   }
-  return { ok: true, recetas };
+  return { ok: true, recetas, descartadas };
 }
 
 /**
@@ -243,6 +253,8 @@ export function manejarVarias(deps: DepsVarias) {
     }
     const v = validarPedido(cuerpo);
     if (!v.ok) return error(v.mensaje, 400);
+    // Todas sin nombre: no hay nada que pedirle a Gemini (ni se cuenta para el tope del día).
+    if (!v.recetas.length) return json({ recetas: v.descartadas } satisfies RespuestaVarias);
 
     const cfg = configGemini(deps.env);
     if (!cfg.ok) return json({ codigo: cfg.motivo, reintentable: true } satisfies RespuestaVarias);
@@ -266,7 +278,7 @@ export function manejarVarias(deps: DepsVarias) {
       return json({ codigo, reintentable: r.reintentable, ...(r.proximo ? { proximo: r.proximo } : {}) } satisfies RespuestaVarias);
     }
     if (r.tipo === "rescate") return json({ codigo: "incompleta", reintentable: true } satisfies RespuestaVarias);
-    const recetas = normalizarVarias(r.datos, v.recetas);
+    const recetas = [...normalizarVarias(r.datos, v.recetas), ...v.descartadas];
     log(`varias ${s.familiaId}: ${recetas.filter((x) => x.ok).length}/${recetas.length} con ${r.modelo} en ${r.ms} ms`);
     return json({ recetas, modelo: r.modelo } satisfies RespuestaVarias);
   };

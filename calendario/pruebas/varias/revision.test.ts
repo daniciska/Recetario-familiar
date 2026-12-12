@@ -9,6 +9,7 @@ import {
   MAX_NOMBRE,
   MOTIVO_NO_CONOCIDO,
   MOTIVO_NO_PLATO,
+  MOTIVO_SIN_NOMBRE,
   TANDA_GEMINI,
   aceptarFila,
   ajustarPorciones,
@@ -307,6 +308,26 @@ await caso("una fila vacía o un nombre larguísimo no rompen «Proponer cantida
     ],
   };
   igual("sólo se cuenta y se pide el zapallo", [sinCantidad(t).length, pedidoDe(t, 4, true).sinCantidad], [1, ["Zapallo"]]);
+});
+
+await caso("una tarjeta que es charla queda sin marcar y no se le pide a la app (ronda 3)", () => {
+  // Llega por la planilla (el lector de texto ya la deja fuera) o por «Receta: …»: sin ingredientes y con nombre de charla.
+  const ts = tarjetasDe(leerVarias("Gracias abuelita\t\nCarbonada\t\nDe nada mijita, un beso\t"), [], nuevoId);
+  igual("nombres", ts.map((t) => t.nombre), ["Gracias abuelita", "Carbonada", "De nada mijita, un beso"]);
+  const [g, c, d] = ts;
+  ok("«Gracias abuelita»: sin marcar, con el aviso de no-plato y sin Gemini", !g.incluir && g.aviso === MOTIVO_NO_PLATO && g.estado === "fallo" && !necesitaGemini(g), g);
+  ok("«De nada mijita, un beso»: igual", !d.incluir && d.aviso === MOTIVO_NO_PLATO && !necesitaGemini(d), d);
+  ok("el plato sí se pide", c.incluir && necesitaGemini(c), c);
+  ok("si la marcan a mano tampoco se pide (se completa a mano)", !necesitaGemini({ ...g, incluir: true, aviso: MOTIVO_NO_CONOCIDO }));
+  igual("sin nube: «Guardar 1 receta», no 3", recetasAGuardar(ts, 4, [], nuevoId).nuevas.map((r) => r.nombre), ["Carbonada"]);
+});
+await caso("un nombre vacío o sólo con emoji no se pide ni se guarda (ronda 3)", () => {
+  const ts = tarjetasDe(leerVarias("Charquicán\nLentejas\nCazuela\nPastel de choclo"), [], nuevoId);
+  const emoji = { ...ts[0], nombre: "❤️🍲" };
+  const vacio = { ...ts[1], nombre: "  " };
+  ok("no van a la tanda de «✨ Completar»", !necesitaGemini(emoji) && !necesitaGemini(vacio) && necesitaGemini(ts[2]) && necesitaGemini(ts[3]));
+  igual("no se guardan (la tarjeta dice «Ponle nombre»)", recetasAGuardar([emoji, vacio, ts[2]], 4, [], nuevoId).nuevas.map((r) => r.nombre), ["Cazuela"]);
+  ok("el motivo dice qué hacer", /Ponle nombre/.test(MOTIVO_SIN_NOMBRE));
 });
 
 seccion("5. Las recetas guardadas sirven en el Menú y en Generar lista");

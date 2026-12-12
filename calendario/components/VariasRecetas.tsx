@@ -22,6 +22,7 @@ import {
   MAX_PORCIONES,
   MOTIVO_NO_CONOCIDO,
   MOTIVO_NO_PLATO,
+  MOTIVO_SIN_NOMBRE,
   MOTIVO_SIN_RESPUESTA,
   aceptarFila,
   ajustarPorciones,
@@ -30,6 +31,7 @@ import {
   leerVarias,
   marcarFallo,
   necesitaGemini,
+  nombreParaPedir,
   pedidoDe,
   porAceptar,
   porcionesDe,
@@ -109,7 +111,9 @@ export default function VariasRecetas({
   };
 
   /** Pide a la app (en tandas) lo que les falta a estas tarjetas: ingredientes y líneas, o sólo cantidades. */
-  const completar = async (objetivo: Tarjeta[], soloCantidades: boolean) => {
+  const completar = async (todas: Tarjeta[], soloCantidades: boolean) => {
+    // Sin nombre (vacío o sólo un emoji) no se pide: la tarjeta dice «Ponle nombre».
+    const objetivo = todas.filter((t) => nombreParaPedir(t.nombre));
     if (!objetivo.length || progreso) return;
     const pedidos = objetivo.map((t) => pedidoDe(t, porciones, soloCantidades));
     const pedidoPor = new Map(pedidos.map((p) => [p.clave, p]));
@@ -443,7 +447,7 @@ function TarjetaVarias({
 
   return (
     <article
-      aria-label={t.nombre}
+      aria-label={t.nombre.trim() || T.sinNombre}
       className={cx("space-y-2 rounded-3xl border-2 border-transparent bg-superficie-2 p-3 cel:rounded-2xl cel:p-2.5", !guarda && "opacity-70")}
     >
       <div className="flex items-center gap-2">
@@ -474,7 +478,9 @@ function TarjetaVarias({
         ) : (
           // Teléfono: las porciones van debajo del nombre (al lado no le dejan espacio).
           <div className="min-w-0 flex-1">
-            <h3 className={cx("break-words text-xl font-extrabold leading-tight cel:text-lg", !guarda && "line-through decoration-2")}>{t.nombre}</h3>
+            <h3 className={cx("break-words text-xl font-extrabold leading-tight cel:text-lg", !guarda && "line-through decoration-2", !t.nombre.trim() && "italic text-tinta-suave")}>
+              {t.nombre.trim() || T.sinNombre}
+            </h3>
             <span className="num hidden text-sm font-bold text-tinta-suave cel:block">👥 {T.porcionesDe(porcionesDe(t, arriba))}</span>
           </div>
         )}
@@ -525,13 +531,19 @@ function TarjetaVarias({
               <Contador valor={porcionesDe(t, arriba)} alCambiar={(v) => alCambiar((x) => ajustarPorciones({ ...x, porciones: v }, v))} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
             </div>
           )}
+          {!editando && !nombreParaPedir(t.nombre) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-red-600/10 px-3 py-2">
+              <span className="min-w-0 flex-1 text-base font-bold text-red-700 noche:text-red-300 cel:text-sm">{MOTIVO_SIN_NOMBRE}</span>
+              <Boton onClick={alEditar}>{T.editar}</Boton>
+            </div>
+          )}
           {t.veces > 1 && <p className="text-base text-tinta-suave cel:text-sm">{T.veces(t.veces)}</p>}
           {t.estado === "completando" && (
             <p role="status" className="animate-pulse font-bold text-tinta-suave">
               {T.buscando}
             </p>
           )}
-          {t.aviso && t.estado !== "completando" && (
+          {t.aviso && t.aviso !== MOTIVO_SIN_NOMBRE && t.estado !== "completando" && (
             <div className={cx("flex flex-wrap items-center gap-2 rounded-xl px-3 py-2", t.estado === "fallo" ? "bg-red-600/10" : "bg-superficie")}>
               <span className={cx("min-w-0 flex-1 text-base cel:text-sm", t.estado === "fallo" && "font-bold text-red-700 noche:text-red-300")}>{t.aviso}</span>
               {t.estado === "fallo" && conNube && t.aviso !== MOTIVO_NO_CONOCIDO && (

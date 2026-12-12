@@ -551,10 +551,13 @@ function agregarLinea(r: RecetaLeida, t: string) {
   agregarIngrediente(r, t, true);
 }
 
-/** Un día o una comida delante de un nombre («Lunes: cazuela», «Almuerzo: charquicán»). */
-const DIA_O_COMIDA = /^(lunes|martes|miercoles|jueves|viernes|sabado|domingo|almuerzo|cena|once|desayuno|comida|plato de fondo|fondo|entrada|postre|semana \d+|dia \d+)$/;
+/** Un día o una comida delante de un nombre («Lunes: cazuela», «Almuerzo: charquicán», «Hoy: lentejas»). */
+const DIA_O_COMIDA = /^(lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana|pasado manana|almuerzo|cena|once|desayuno|comida|plato de fondo|fondo|entrada|postre|semana \d+|dia \d+)$/;
 
-/** «Charquicán, Cazuela, Pastel de choclo» → los nombres (sólo con comas; «Arroz con leche y canela» es uno). */
+/**
+ * «Charquicán, Cazuela, Pastel de choclo» → los nombres (sólo con comas; «Arroz con leche y canela» es uno). Los
+ * trozos que son charla («Cazuela, gracias mami») no son nombres: quedan fuera.
+ */
 function partirNombres(t: string): string[] {
   const partes = t
     .replace(/(\d),(\d)/g, "$1\u0001$2")
@@ -564,7 +567,7 @@ function partirNombres(t: string): string[] {
   if (partes.length < 2) return partes;
   // Si alguno es una cantidad o una oración, no es una lista de nombres.
   if (partes.some((p) => empiezaConCantidad(p) || palabras(p) > 8)) return [t];
-  return partes;
+  return partes.filter((p) => !esCharla(p) && !SALUDO_SIEMPRE.test(sinTildes(p)));
 }
 
 /** Una muletilla delante de un saludo («Ya, aquí van…», «Ok hija, te mando…»). */
@@ -574,33 +577,95 @@ const SALUDO = new RegExp(
   `^${MULETILLA}(hola|holi|buen[oa]s|aqui|aca|ahi van|te (mando|paso|dejo|envio|comparto)|les (mando|paso|dejo|envio|comparto)|estas son|esta es|mira |oye|besos|carinos|saludos|gracias|un beso|abrazo|chao|(mis |las |nuestras |unas )?recetas\\b|lista de recetas|menu\\b|minuta\\b|semana\\b)`,
   "i",
 );
-/** Un saludo que nunca es una receta, aunque venga después de una («aquí van más», «te mando otras»). */
-const SALUDO_SIEMPRE = new RegExp(`^${MULETILLA}(hola|holi|buen[oa]s (dias|tardes|noches)|(aqui|aca|ahi) van|te (mando|paso|dejo|envio|comparto)|les (mando|paso|dejo|envio|comparto))\\b`, "i");
+/** Un saludo que nunca es una receta, aunque venga después de una («aquí van más», «te mando otras», «aquí va otra»). */
+const SALUDO_SIEMPRE = new RegExp(
+  `^${MULETILLA}(hola|holi|buen[oa]s (dias|tardes|noches)|(aqui|aca|ahi) (van|va|te va|les va|tienes|tienen)|te (mando|paso|dejo|envio|comparto)|les (mando|paso|dejo|envio|comparto))\\b`,
+  "i",
+);
 
 /**
- * Charla de un chat (WhatsApp) que no es receta ni ingrediente: «Ok», «Ya», «Jajaja», «Bacán, gracias!», «Besos»,
- * «Un beso, cuídate», «Gracias mami ❤️». La línea entera tiene que ser eso (palabras de charla, y a lo más a quién
- * se le dice: «mami», «hija»…), así «Papas» o «Pan» nunca se pierden.
+ * Charla de un chat (WhatsApp) que no es receta ni ingrediente: «Ok», «Ya po», «Jajaja», «Bacán, gracias!», «Besos»,
+ * «Un beso, cuídate», «Gracias abuelita ❤️», «De nada mijita, un beso», «Wena», «Bkn», «Oki doki», «Graciaaas».
+ * Dos maneras:
+ * - la línea entera son palabras de charla y a quién se le dice («mami», «hija», «abuelita»…), en cualquier orden;
+ * - la línea EMPIEZA con algo que nunca empieza un plato ni un ingrediente («Gracias, la voy a hacer el domingo»,
+ *   «Te quiero mucho», «Un abrazo grande», «Que rico mami…», «Mmm qué rico», «Mañana lo hago», «Cuídate mucho»).
+ * Así «Papas», «Pan», «Rica torta de mil hojas» o «Super ocho» nunca se pierden. Con `wsp` (un mensaje de WhatsApp,
+ * que trae la fecha y quién lo mandó) también empiezan charla «Ya…», «Ok…», «Sí…», «Dale…» y las preguntas.
  */
 const CHARLA_FRASES = [
-  "muchas gracias", "mil gracias", "de nada", "un beso", "un besito", "un abrazo", "te quiero", "los quiero", "las quiero", "te amo",
-  "que rico", "que buena", "que bueno", "me encanta", "nos vemos", "buenas noches", "buenos dias", "buenas tardes", "mi amor",
-  "ok", "oki", "okey", "okay", "ya", "yapo", "dale", "listo", "lista", "bacan", "bacanes", "gracias", "besos", "beso", "besitos",
+  "muchas gracias", "mil gracias", "de nada", "un beso", "un besito", "un besote", "un abrazo", "un abrazote", "te quiero", "los quiero",
+  "las quiero", "te amo", "te adoro", "que rico", "que rica", "que ricos", "que ricas", "que buena", "que bueno", "que lindo", "que linda",
+  "que bien", "me encanta", "me encanto", "nos vemos", "buenas noches", "buenos dias", "buenas tardes", "mi amor", "oki doki", "ya po",
+  "ya pues", "si po", "obvio que si", "ok", "oki", "okis", "oka", "okey", "okay", "ya", "yapo", "dale", "listo", "lista", "bacan",
+  "bacanes", "bkn", "wena", "wenas", "weno", "buena", "bueno", "gracias", "gracia", "grax", "graxias", "besos", "beso", "besitos",
   "carinos", "abrazos", "abrazo", "chao", "chau", "adios", "cuidate", "cuidense", "saludos", "genial", "perfecto", "buenisimo",
-  "buenisima", "super", "excelente", "rico", "rica", "sipo", "si", "no", "vale", "hola", "holi", "jaja", "jeje", "jiji",
+  "buenisima", "super", "excelente", "rico", "rica", "riquisimo", "riquisima", "exquisito", "exquisita", "sipo", "sip", "si+", "no+",
+  "nop", "vale", "hola", "holi", "demas", "de mas", "obvio", "claro", "po", "pues", "m+", "j[aeiou](?:j[aeiou])+j?", "xd", "thanks",
 ];
-const CHARLA_A_QUIEN = ["mami", "mama", "mamita", "papi", "papa", "hija", "hijo", "mija", "mijo", "abuela", "abue", "tata", "tia", "tio", "amor", "linda", "lindo", "querida", "querido", "chiquillos", "chiquillas", "familia", "todos", "todas", "nuevamente", "otra vez", "tambien", "igual", "por todo", "por la receta", "por las recetas"];
-const RE_CHARLA = new RegExp(`^(?:(?:${[...CHARLA_FRASES, "j[aeiou](?:j[aeiou])+"].join("|")})(?:\\s+|$))+(?:(?:${CHARLA_A_QUIEN.join("|")})(?:\\s+|$))*$`);
+const CHARLA_A_QUIEN = [
+  "mami", "mama", "mamita", "ma", "papi", "papa", "papito", "pa", "hija", "hijo", "hijita", "hijito", "mija", "mijo", "mijita", "mijito",
+  "abuela", "abuelita", "abuelito", "abuelo", "abue", "abu", "tata", "tatita", "tia", "tio", "tita", "amor", "linda", "lindo",
+  "querida", "querido", "carino", "corazon", "preciosa", "bonita", "reina", "nena", "chiquillos", "chiquillas", "familia", "todos",
+  "todas", "nuevamente", "otra vez", "tambien", "igual", "mucho", "muchisimo", "harto", "por todo", "por la receta", "por las recetas",
+  "por avisar", "por mandarla", "por mandarlas", "a ti", "a todos",
+];
+const RE_CHARLA = new RegExp(`^(?:(?:${[...CHARLA_FRASES, ...CHARLA_A_QUIEN].join("|")})(?:\\s+|$))+$`);
 const RE_A_QUIEN = new RegExp(`^(?:(?:${CHARLA_A_QUIEN.join("|")})(?:\\s+|$))+$`);
+/** Lo que nunca empieza un plato ni un ingrediente (en cualquier texto pegado). */
+const ABRE_CHARLA = new RegExp(
+  "^(?:(?:muchas|mil) )?(?:" +
+    [
+      "gra(?:cia|xia|x)s?",
+      "te (?:quiero|amo|adoro|extrano|pasaste)",
+      "los quiero",
+      "las quiero",
+      "un (?:beso|besito|besote|abrazo|abrazote)",
+      "besos",
+      "besitos",
+      "abrazos",
+      "wena",
+      "wenas",
+      "bkn",
+      "cuidate",
+      "cuidense",
+      "de nada",
+      "que (?:rico|rica|ricos|ricas|bueno|buena|lindo|linda|bien|delicia|exquisito|exquisita)",
+      "m+",
+      "j[aeiou]j",
+      "oki",
+      "okis",
+      // «Mañana lo hago», «Ya, hoy la preparo», «La voy a hacer el domingo», «Me quedó rica».
+      "(?:ya )?(?:manana|hoy|ayer|despues|luego|al tiro|altiro) (?:lo|la|los|las|te|les|hago|hare|preparo|cocino|voy|vamos|hacemos|compro)",
+      "(?:ya )?(?:la|lo|las|los) (?:voy|vamos|hago|hare|hice|preparo|prepare|cocino|cocine)",
+      "(?:ya )?(?:voy|vamos) a (?:hacer|preparar|cocinar|probar)",
+      "(?:me|nos|te|le) (?:quedo|salio|encanto|gusto)",
+      "(?:quedo|salio) (?:rico|rica|bueno|buena|exquisit)",
+    ].join("|") +
+    ")(?:\\s|$)",
+);
+/** En un mensaje de WhatsApp, además: lo que empieza con «Ya…», «Ok…», «Sí…», «Dale…», «Qué…»; o una pregunta. */
+const ABRE_CHARLA_WSP = /^(?:ya|ok|oka|okey|okay|si|sip|sipo|dale|listo|lista|bueno|buena|vale|perfecto|genial|obvio|claro|oye|pucha|chuta|uy|ay|wow|que|q|y|pero|igual|cachai|sabes)(?:\s|$)/;
 
-export function esCharla(t: string): boolean {
-  const limpio = sinTildes(t)
-    .replace(/\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}\u200d\ufe0f]/gu, " ")
+/**
+ * ¿Es charla y no receta ni ingrediente? `wsp`: la línea era un mensaje de WhatsApp. `soloEntera`: sólo si la
+ * línea entera es charla (en una preparación, «Ya cocido el pollo…» es un paso).
+ */
+export function esCharla(t: string, op: { wsp?: boolean; soloEntera?: boolean } = {}): boolean {
+  const sinEmojis = sinTildes(t).replace(/\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}‍️]/gu, " ");
+  const limpio = sinEmojis
     .replace(/[^a-z0-9ñ ]+/g, " ")
+    // «Graciaaas», «Siii», «Holaaa»: las letras estiradas cuentan una vez.
+    .replace(/([a-zñ])\1{2,}/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
   if (!limpio || RE_A_QUIEN.test(limpio)) return false;
-  return RE_CHARLA.test(`${limpio} `.replace(/ $/, ""));
+  if (RE_CHARLA.test(limpio)) return true;
+  if (op.soloEntera) return false;
+  // «Gracias mamá: pollo, papas» u «Hoy: lentejas» traen una receta: no es charla.
+  if (separarNombre(t)) return false;
+  if (ABRE_CHARLA.test(limpio)) return true;
+  return !!op.wsp && (ABRE_CHARLA_WSP.test(limpio) || /^\s*¿|\?\s*$/.test(sinEmojis.trim()));
 }
 
 /** Datos de la receta que no son ingredientes. */
@@ -689,6 +754,65 @@ export function leerVarias(texto: string): Lectura {
   };
 }
 
+/**
+ * Platos que se llaman como su ingrediente principal («Lentejas», «Arroz», «Pollo», «Tallarines»): solos en un
+ * párrafo, después de ingredientes que traían cantidad, son otra receta y no un ingrediente más.
+ */
+const PLATO_SOLO =
+  /^(lentejas|porotos|garbanzos|arroz|arroz blanco|arroz graneado|tallarines|fideos|espaguetis?|spaghetti|pollo|pescado|tortillas?|papas fritas|papas cocidas|papas duquesas|pan amasado|milanesas?|hamburguesas?|vienesas|quinoa|cuscus|mote|panqueques|sopaipillas|ensaladas?|carne asada|pollo asado|pure)$/;
+
+/** Cómo venían escritos los ingredientes de la receta de arriba (para saber si un párrafo suelto es otro más). */
+interface Estilo {
+  /** Algún bloque traía dos o más ingredientes seguidos (sin línea en blanco entre ellos). */
+  varias: boolean;
+  /** Venían con viñeta o número. */
+  marcadas: boolean;
+  /** La viñeta de todos («-», «•»), si era una sola. */
+  vineta: string | null;
+  /** Hay ingredientes y todos traían cantidad. */
+  cantidades: boolean;
+  /** Ingredientes vistos. */
+  n: number;
+}
+
+const sinEstilo = (): Estilo => ({ varias: false, marcadas: false, vineta: null, cantidades: false, n: 0 });
+const evidente = (t: string) => empiezaConCantidad(t) || AL_GUSTO.test(` ${t}`);
+const minuscula = (t: string) => /^\p{Ll}/u.test(t);
+/** Un plato («Tres leches», «Crema de zapallo»), salvo que empiece con un número («1 crema de leche»). */
+const platoDeVerdad = (t: string) => esPlato(t) && !/^[\d½¼¾⅓⅔⅛]/.test(t);
+
+/** Suma al estilo las líneas de ingredientes de un bloque (sin las cabeceras ni los datos). */
+function sumarEstilo(e: Estilo, ls: Linea[]): Estilo {
+  const ings = ls.filter((l) => !CAB_INGREDIENTES.test(l.texto) && !CAB_PREPARACION.test(l.texto) && !CAB_PARTE.test(l.texto) && !META.test(l.texto));
+  if (!ings.length) return e;
+  const vinetas = new Set(ings.map((l) => (l.marca === "vineta" ? l.signo : "")));
+  const unaVineta = vinetas.size === 1 && !vinetas.has("") ? [...vinetas][0] : null;
+  return {
+    varias: e.varias || ings.length >= 2,
+    marcadas: e.marcadas || ings.some((l) => l.marca === "vineta" || l.marca === "num"),
+    vineta: e.n === 0 ? unaVineta : e.vineta === unaVineta ? unaVineta : null,
+    cantidades: (e.n === 0 || e.cantidades) && ings.every((l) => empiezaConCantidad(l.texto)),
+    n: e.n + ings.length,
+  };
+}
+
+/**
+ * Un párrafo de una sola línea, sin viñeta ni cantidad, después de una línea en blanco y de ingredientes de la
+ * receta de arriba: ¿es otro ingrediente suyo (Word y Google Docs dejan un blanco entre párrafos) o una receta
+ * nueva? Es ingrediente si los de arriba venían igual (uno por párrafo, sin viñeta) y la línea parece un
+ * ingrediente; un plato («Lentejas», «Tallarines») después de ingredientes con cantidad es otra receta.
+ */
+function sueltoEsIngrediente(l: Linea, e: Estilo): boolean {
+  const t = l.texto;
+  if (platoDeVerdad(t) || separarNombre(t)) return false;
+  if (evidente(t)) return true;
+  // Si arriba venían varios seguidos o con viñeta, el blanco separa recetas.
+  if (e.varias || e.marcadas) return false;
+  if (minuscula(t)) return pareceIngrediente(t);
+  if (PLATO_SOLO.test(claveNombre(t)) && e.cantidades) return false;
+  return pareceIngrediente(t);
+}
+
 /** Bloques separados por líneas en blanco. */
 function leerTexto(filas: string[], sinUsar: string[]): RecetaLeida[] {
   const bloques: Linea[][] = [];
@@ -710,34 +834,43 @@ function leerTexto(filas: string[], sinUsar: string[]): RecetaLeida[] {
   let ultima: RecetaLeida | null = null;
   let ultimaEnPrep = false;
   // El bloque anterior fueron ingredientes de `ultima` (o su «Ingredientes:»): lo que viene separado por líneas
-  // en blanco (Word y Google Docs dejan una entre párrafos) sigue siendo de ella mientras sean ingredientes.
+  // en blanco (Word y Google Docs dejan una entre párrafos) puede seguir siendo de ella (ver sueltoEsIngrediente).
   let pegando = false;
+  let estilo = sinEstilo();
   /** ¿Es un bloque de ingredientes sueltos («- 2 papas», «4 papas»), sin nombre arriba? */
   const deIngredientes = (b: Linea[]) =>
     b.every((l) => l.marca === "vineta" || empiezaConCantidad(l.texto)) && b.some((l) => empiezaConCantidad(l.texto) || pareceIngrediente(l.texto));
+  /**
+   * Después de una receta escrita en un bloque (nombre e ingredientes), un bloque que sólo trae más ingredientes:
+   * todos con cantidad («1 taza de arroz»), o con la misma viñeta que los de arriba y en minúscula («- arroz»).
+   */
+  const masIngredientes = (b: Linea[]) =>
+    !b.some((l) => platoDeVerdad(l.texto) || separarNombre(l.texto)) &&
+    (b.every((l) => l.marca !== "num" && evidente(l.texto)) ||
+      (!!estilo.vineta && b.every((l) => l.marca === "vineta" && l.signo === estilo.vineta && (minuscula(l.texto) || evidente(l.texto)))));
   for (const [k, b] of bloques.entries()) {
     const primera = b[0];
     if (ultima && (CAB_INGREDIENTES.test(primera.texto) || CAB_PREPARACION.test(primera.texto) || (ultimaEnPrep && esOracion(primera.texto)))) {
       const r = leerBloque(b, ultima, ultimaEnPrep, sinUsar);
       ultimaEnPrep = r.enPrep;
       pegando = !r.enPrep && CAB_INGREDIENTES.test(primera.texto);
+      estilo = pegando ? sumarEstilo(estilo, b) : estilo;
       continue;
     }
     // Un bloque de ingredientes sueltos («- 2 papas» sin nombre) después de un nombre solo (o de otros
     // ingredientes suyos separados por una línea en blanco): de esa receta. Una línea sola que parece
-    // ingrediente («zapallo») también, salvo que debajo vengan sus propios ingredientes (entonces es un nombre).
+    // ingrediente («zapallo») también (ver sueltoEsIngrediente), salvo que debajo vengan sus propios
+    // ingredientes (entonces es un nombre).
     const siguiente = bloques[k + 1];
-    const sueltoSolo =
-      pegando &&
-      b.length === 1 &&
-      !esPlato(primera.texto) &&
-      pareceIngrediente(primera.texto) &&
-      !separarNombre(primera.texto) &&
-      !(siguiente && deIngredientes(siguiente));
-    if (ultima && !ultimaEnPrep && (pegando || (!ultima.ingredientes.length && !ultima.pasos.length)) && (deIngredientes(b) || sueltoSolo)) {
+    const sueltoSolo = pegando && b.length === 1 && primera.marca !== "vineta" && !(siguiente && deIngredientes(siguiente)) && sueltoEsIngrediente(primera, estilo);
+    const vinetasSueltas = pegando && deIngredientes(b) && !(estilo.n > 0 && !estilo.marcadas && b.every((l) => l.marca === "vineta" && !evidente(l.texto)));
+    const sinNada = !!ultima && !ultima.ingredientes.length && !ultima.pasos.length && deIngredientes(b);
+    const despuesDeReceta = !!ultima && !pegando && ultima.ingredientes.length > 0 && recetas[recetas.length - 1] === ultima && masIngredientes(b);
+    if (ultima && !ultimaEnPrep && (sueltoSolo || vinetasSueltas || sinNada || despuesDeReceta)) {
       const r = leerBloque(b, ultima, false, sinUsar);
       ultimaEnPrep = r.enPrep;
       pegando = true;
+      estilo = sumarEstilo(estilo, b);
       continue;
     }
     const r = leerBloque(b, null, false, sinUsar);
@@ -745,6 +878,7 @@ function leerTexto(filas: string[], sinUsar: string[]): RecetaLeida[] {
     ultima = r.ultimaDeBloque;
     ultimaEnPrep = r.enPrep;
     pegando = false;
+    estilo = ultima ? sumarEstilo(sinEstilo(), b.slice(1)) : sinEstilo();
   }
   return recetas;
 }
@@ -807,7 +941,12 @@ function leerBloque(
     }
     // Charla del chat («Ok», «Ya», «Bacán, gracias!», «Un beso, cuídate») o un saludo en medio («Ya, aquí van
     // más»): no es receta ni ingrediente, aunque venga después de una receta.
-    if (esCharla(t) || (actual && SALUDO_SIEMPRE.test(sinTildes(t)) && !conComas(t))) {
+    if (esCharla(t, { wsp: l.wsp, soloEntera: enPrep && !!actual }) || (actual && SALUDO_SIEMPRE.test(sinTildes(t)) && !conComas(t))) {
+      sinUsar.push(t);
+      continue;
+    }
+    // «🍲: pollo, papas» (delante de los dos puntos sólo había un emoji): no hay nombre de receta.
+    if (/^(?::|=|→|->|=>)/.test(t)) {
       sinUsar.push(t);
       continue;
     }
@@ -905,12 +1044,12 @@ function leerBloque(
         empezar(l, t, true);
         continue;
       }
-      if (mismoNivel && !evidente && !cabecera && !sonIngredientes && l.marca !== "vineta") {
-        empezar(l, t, true);
-        continue;
-      }
-      if (mismoNivel && !evidente && !cabecera && !sonIngredientes && l.marca === "vineta" && nivelReceta === nivel(l)) {
-        empezar(l, t, true);
+      if (mismoNivel && !evidente && !cabecera && !sonIngredientes && (l.marca !== "vineta" || nivelReceta === nivel(l))) {
+        // Otro nombre de la lista («Cazuela, gracias» es sólo «Cazuela»; «Charquicán, Lentejas» son dos).
+        const nombres = partirNombres(t);
+        if (nombres.length === 1 && nombres[0] === t) empezar(l, t, true);
+        else if (!nombres.length) sinUsar.push(t);
+        else for (const n of nombres) empezar(l, n, false);
         continue;
       }
       agregarLinea(actual, t);
@@ -934,10 +1073,16 @@ function leerBloque(
       else sinUsar.push(t);
       continue;
     }
-    // «Charquicán, Cazuela, Pastel de choclo»: varios nombres en una línea.
+    // «Charquicán, Cazuela, Pastel de choclo»: varios nombres en una línea. «Cazuela, gracias mami»: el plato
+    // solo (la charla queda fuera); «Bueno, aquí va otra»: nada.
     const nombres = partirNombres(t);
     if (nombres.length > 1) {
       for (const n of nombres) empezar(l, n, false);
+      continue;
+    }
+    if (conComas(t) && nombres.length <= 1 && nombres[0] !== t) {
+      if (nombres.length) empezar(l, nombres[0], false);
+      else sinUsar.push(t);
       continue;
     }
     empezar(l, t, true);
@@ -1063,6 +1208,23 @@ export function tarjetasDe(lectura: Lectura, existentes: Pick<Receta, "id" | "no
     const existente = buscarExistente(existentes, r.nombre);
     const ingredientes = r.ingredientes.map((i) => aFila(i, nuevoId("ing")));
     const falta = faltaDe({ ingredientes, dudosas: r.dudosas });
+    // Sólo un nombre y es charla («Gracias abuelita»): sin marcar y sin pedírsela a la app (como MOTIVO_NO_PLATO).
+    if (!existente && !ingredientes.length && !r.dudosas.length && esCharla(r.nombre))
+      return {
+        clave: nuevoId("var"),
+        nombre: r.nombre,
+        emoji: r.emoji ?? emojiDe(r.nombre),
+        porciones: r.porciones ?? null,
+        ingredientes,
+        pasos: r.pasos,
+        dudosas: r.dudosas,
+        veces: r.veces,
+        incluir: false,
+        siExiste: "saltar",
+        falta,
+        estado: "fallo",
+        aviso: MOTIVO_NO_PLATO,
+      };
     return {
       clave: nuevoId("var"),
       nombre: r.nombre,
@@ -1084,6 +1246,8 @@ export function tarjetasDe(lectura: Lectura, existentes: Pick<Receta, "id" | "no
 /** ¿Hay que pedirle algo a la app (Gemini) para esta tarjeta? Sólo las incluidas que no se saltan. */
 export function necesitaGemini(t: Tarjeta): boolean {
   if (!t.incluir || t.falta === "nada") return false;
+  // Sin nombre (vacío o sólo un emoji): no se puede pedir; la tarjeta dice «Ponle nombre».
+  if (!nombreParaPedir(t.nombre)) return false;
   if (t.existente && t.siExiste === "saltar") return false;
   // Un plato que la app no reconoció: pedirlo otra vez daría lo mismo (se completa a mano).
   if (t.estado === "fallo" && (t.aviso === MOTIVO_NO_CONOCIDO || t.aviso === MOTIVO_NO_PLATO)) return false;
@@ -1145,6 +1309,8 @@ export type RespuestaVarias =
 /** Por qué una receta no se pudo completar (lo dice el servidor; la app también, si la respuesta no la trae). */
 export const MOTIVO_NO_CONOCIDO = "La app no reconoció este plato: escribe sus ingredientes a mano.";
 export const MOTIVO_SIN_RESPUESTA = "La app no alcanzó a completar esta receta: toca «Reintentar» o escribe los ingredientes a mano.";
+/** La receta no tiene nombre (vacío o sólo un emoji): no se le pide nada a la app. */
+export const MOTIVO_SIN_NOMBRE = "Ponle nombre a esta receta: sin nombre la app no la puede completar ni se guarda.";
 /** Venía sólo el nombre y la app no lo conoce como plato (un saludo, una frase): queda sin marcar. */
 export const MOTIVO_NO_PLATO = "No parece un plato (¿un saludo?): no se agrega. Márcala si sí es una receta.";
 
@@ -1309,7 +1475,8 @@ export function recetasAGuardar(tarjetas: Tarjeta[], arriba: number, existentes:
     // Las cantidades que propuso la app, para las porciones con que se guarda (por si cambiaron).
     const t = ajustarPorciones(t0, porcionesDe(t0, arriba));
     const ingredientes = t.ingredientes.filter((f) => f.nombre.trim()).map(filaAIngrediente);
-    if (!t.incluir || !t.nombre.trim()) {
+    // Sin nombre (vacío o sólo un emoji) no se guarda: la tarjeta dice «Ponle nombre».
+    if (!t.incluir || !/\p{L}/u.test(t.nombre)) {
       saltadas++;
       continue;
     }

@@ -153,6 +153,7 @@ export const TEXTOS_VARIAS = {
   porcionesDe: (n: number) => (n === 1 ? "1 porción" : `${n} porciones`),
   listo: "✓ Listo",
   nombreReceta: "Nombre de la receta",
+  sinNombre: "(sin nombre)",
   ingrediente: "＋ Ingrediente",
   guardar: (n: number) => (n === 1 ? "Guardar 1 receta" : `Guardar ${n} recetas`),
   nadaQueGuardar: "Nada que guardar",
