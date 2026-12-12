@@ -278,6 +278,30 @@ Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall impor
   versión publicada de verdad (`base/out`) contra la nube local: guarda recetas y menú y no se pierde nada.
 - **Falta:** publicarlo (con la actualización de Next.js) y que la familia lo pruebe en la cocina.
 
+### Hecho (sin publicar) · Agregar varias recetas (12 dic 2026)
+Pedido de la familia: «quiero agregar masivamente recetas, pero más que la preparación deberían ser los
+ingredientes que involucran esa receta». Ver README → Varias recetas.
+- *📥 Importar → 📋 Varias recetas* (y un botón en el recetario vacío: así quedó decidido dónde va). En una sola
+  ventana: lo pegado con ingredientes se usa tal cual (líneas «Nombre: a, b», «Nombre - 500 g
+  …», bloques, WhatsApp, listas numeradas o con viñetas, planillas); los nombres solos reciben ingredientes típicos
+  chilenos con cantidades para las porciones elegidas (por omisión, los integrantes de la familia, o 4).
+- Siempre se revisa antes de guardar: lo propuesto dice «sugerido» y se acepta o se quita, lo escrito por la
+  familia no se toca, las que ya existen ofrecen *No agregar* (por omisión) / *Agregar como nueva* / *Completar sus
+  ingredientes*, y las repetidas se juntan. Topes: 40 recetas y 20.000 letras por pegado. *Guardar N recetas* deja
+  el aviso «Se agregaron N recetas · Deshacer», como en el Menú.
+- El lector es local y determinista (`lib/varias.ts`); Gemini sólo completa lo que falta, en tandas de 5, por
+  `POST /api/varias` (con la clave del equipo y topes de tamaño) y su instrucción propia `recetas-varias/1`. Sin
+  nube o si Gemini falla, la app lo dice y esas recetas quedan sin ingredientes para completarlas a mano.
+- Una receta sin pasos se ve bien («Sin preparación escrita · ✏️ Agregar pasos») y entra al Menú y a Generar lista
+  como cualquier otra. Sigue el esquema de datos 3 (sin campos nuevos).
+- Probado: `bash pruebas/correr.sh varias` (lector, revisión y `/api/varias` con el simulador) y
+  `pruebas/varias/varias.e2e.mjs` en un Chromium de verdad (10 recetas mezcladas en la pared, revisión, guardar,
+  deshacer, Menú y Generar lista; un iPhone; una falla de Gemini). Recorrido en teléfono (390, 360, 320 y de noche)
+  y en la pared (1280×800 y 800×1280) sin desbordes ni errores; Calendario, Tareas y Familia de la pared idénticos
+  píxel a píxel a la versión publicada.
+- **Falta:** publicarlo (con la actualización de Next.js), medir con la clave real qué tan buenos son los
+  ingredientes y cantidades que propone Gemini para platos chilenos, y que la familia lo pruebe con su lista.
+
 ### Siguiente · Alimentos de la casa y Palabras de la familia (parte 2)
 Lo que deja preparado la parte 1 (no hay que volver a subir el esquema):
 - `Alimento` (`lib/datos/tipos.ts`): nombre, emoji, categoría de compra, porción por persona y unidad, cómo se
