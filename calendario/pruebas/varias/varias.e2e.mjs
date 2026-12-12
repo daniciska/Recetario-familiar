@@ -247,7 +247,9 @@ await caso("pegar y revisar", async () => {
   ok("…para las porciones de arriba", pedidas.every((x) => x.porciones === 4));
   ok("…la línea que no se entendió se mandó a leer", pedidas.some((x) => x.nombre === "Ensalada chilena" && x.pedido.includes("leer") && x.lineas?.length === 1));
   ok("…y nunca se le pidió «Cazuela» ni «Charquicán»", !pedidas.some((x) => /Cazuela|Charquic/.test(x.nombre)));
-  ok("«Cosa rica de la Meche»: avisa que no la reconoció", await ver(tarjeta(p, "Cosa rica de la Meche").getByText("La app no reconoció este plato: escribe sus ingredientes a mano.")));
+  // Sólo el nombre y la app no lo conoce: probablemente no es un plato (queda sin marcar, se puede marcar).
+  ok("«Cosa rica de la Meche»: avisa que no parece un plato y queda sin marcar", (await ver(tarjeta(p, "Cosa rica de la Meche").getByText("No parece un plato (¿un saludo?): no se agrega. Márcala si sí es una receta."))) && (await tarjeta(p, "Cosa rica de la Meche").getByRole("checkbox").getAttribute("aria-checked")) === "false");
+  ok("arriba explica «sugerido» y «≈»", await ver(d.getByText(/lo propuso la app: se guarda así si no lo quitas con ✕/)));
   ok("…sin ofrecer «Reintentar» (daría lo mismo), ni «✨ Completar» arriba", (await tarjeta(p, "Cosa rica de la Meche").getByRole("button", { name: "↻ Reintentar" }).count()) === 0 && (await d.getByRole("button", { name: /✨ Completar/ }).count()) === 0);
   const charq = tarjeta(p, "Charquicán");
   ok("«Charquicán» ya existe: «No agregar» viene elegido", (await ver(charq.getByText("Ya tienes una receta «Charquicán».") )) && (await charq.getByRole("radio", { name: "No agregar" }).getAttribute("aria-checked")) === "true");
@@ -258,7 +260,9 @@ await caso("pegar y revisar", async () => {
   ok("se quitó «Longaniza»", (await len.locator("li").count()) === 5);
   await len.getByRole("button", { name: "✓ Aceptar lo sugerido" }).click();
   ok("«✓ Aceptar lo sugerido» deja las demás sin la marca", (await len.getByText("sugerido", { exact: true }).count()) === 0);
-  // La de la tía no se agrega.
+  // La de la tía: se puede marcar (queda para escribir sus ingredientes a mano) y volver a desmarcar.
+  await tarjeta(p, "Cosa rica de la Meche").getByRole("checkbox").click();
+  ok("al marcarla queda para completarla a mano", (await tarjeta(p, "Cosa rica de la Meche").getByRole("checkbox").getAttribute("aria-checked")) === "true" && (await ver(tarjeta(p, "Cosa rica de la Meche").getByText("La app no reconoció este plato: escribe sus ingredientes a mano."))));
   await tarjeta(p, "Cosa rica de la Meche").getByRole("checkbox").click();
   ok("se puede desmarcar una receta", (await tarjeta(p, "Cosa rica de la Meche").getByRole("checkbox").getAttribute("aria-checked")) === "false");
   // Cambiar algo a mano: el nombre y una cantidad.
@@ -319,18 +323,22 @@ await caso("guardar y deshacer", async () => {
   ok("«Cazuela»: la cantidad aceptada con «≈», la quitada sin cantidad", ingN("Pollo")?.cantidad === 1 && ingN("Pollo")?.estimado === true && ingN("Arroz")?.cantidad === null && !ingN("Arroz")?.estimado, cazN?.ingredientes);
   await p.getByRole("button", { name: "Deshacer" }).click();
   ok("«Deshacer» las quita y lo dice", await ver(p.getByRole("status").filter({ hasText: "Listo: se quitaron 8 recetas." })));
+  ok("…y dice que lo revisado sigue en «📋 Varias recetas»", await ver(p.getByRole("status").filter({ hasText: "Lo que revisaste sigue en «📋 Varias recetas»." })));
   ok("ya no están en el recetario", (await p.getByRole("button", { name: /Porotos granados/ }).count()) === 0);
   await p.waitForTimeout(1500);
   ok("…ni en la nube", (await recetasEnNube())?.datos?.length === antes);
 });
 
 await caso("de nuevo, y en el Menú", async () => {
-  console.log("\n## Otra vez (sin el borrador) y al Menú");
-  const d = await pegarYLeer(p, TEXTO);
-  ok("se vuelve a leer y a completar", await ver(d.getByRole("button", { name: /^Guardar \d+ recetas$/ }), 20_000));
-  ok("lo de la vez anterior no quedó guardado como borrador", (await d.getByText("Seguías con lo que habías pegado.").count()) === 0);
-  await d.getByRole("button", { name: /^Guardar \d+ recetas$/ }).click();
-  ok("se agregaron (la sin ingredientes también: 9)", await ver(p.getByRole("status").filter({ hasText: "Se agregaron 9 recetas" })));
+  console.log("\n## Otra vez (con lo revisado de vuelta) y al Menú");
+  // Después de «Deshacer», lo revisado vuelve a la ventana: no hay que pegarlo ni revisarlo de nuevo.
+  await p.getByRole("button", { name: /📥 Importar/ }).first().click();
+  await dialogo(p).getByRole("button", { name: /📋 Varias recetas/ }).click();
+  const d = dialogo(p);
+  ok("al abrir, sigue la revisión de antes", (await ver(d.getByText("Seguías con lo que habías pegado."))) && (await ver(d.getByRole("button", { name: "Guardar 8 recetas" }))));
+  ok("…con lo que se cambió a mano («Queque de plátano de la Meche»)", await ver(tarjeta(p, "Queque de plátano de la Meche")));
+  await d.getByRole("button", { name: "Guardar 8 recetas" }).click();
+  ok("se agregaron de nuevo (8)", await ver(p.getByRole("status").filter({ hasText: "Se agregaron 8 recetas" })));
   // Detalle de una sin pasos.
   await p.getByRole("button", { name: /Porotos granados/ }).first().click();
   const det = dialogo(p);
