@@ -23,10 +23,17 @@
 //   cd calendario && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/google/rezagadas.test.ts
 import { createHash } from "node:crypto";
 import * as h from "../h.ts";
+import { correrRelojA } from "../reloj.ts";
 import { respuestas, type PedidoVisto } from "./mock-google.mts";
 import type { Evento } from "../../lib/datos/tipos.ts";
 
 const { ok, seccion, caso, ev, gid } = h;
+// Las fechas de esta suite (la serie «Teatro» desde el 12-nov-2026, sus jueves desde el 19-nov…) se
+// pensaron con «hoy» = 12-nov-2026. El motor atiende primero los días de hoy en adelante (prioridad() en
+// servidor/google/transporte.ts): con el reloj real, desde el 20-nov esos jueves pasan a ser «pasados»,
+// quedan al final de la vuelta y en 6a (12 fantasmas, latencia 400) el día rechazado ya no alcanza a
+// intentarse antes del segundo cambio. El reloj corre normal desde esa fecha.
+correrRelojA("2026-11-12T09:00:00-03:00");
 const sim = await h.arrancar({ semilla: 11 });
 type Con = ReturnType<typeof h.conexionGoogle>;
 const avisosDe = async (fam: string, con: Con) => (await h.estado(fam, con))?.avisos ?? [];
@@ -588,6 +595,8 @@ await caso("6a. Google rechaza una fantasma y la familia vuelve a cambiar (o bor
     try {
       await h.cambiarEvento(fam, id, { titulo: "Teatro v2" });
       await conLatencia(lat, () => h.sync(fam, con, 6500));
+      // Lo que sigue supone que el día rechazado ya se intentó antes del segundo cambio.
+      ok(`${tag}: la primera sincronización alcanza a intentar el día que Google rechaza`, rechazo.disparos === 1, { disparos: rechazo.disparos, dia: mala.originalStartTime?.dateTime });
       if (segundo === "borrar") await h.guardarEventos(fam, (l) => l.filter((e) => e.id !== id));
       else await h.cambiarEvento(fam, id, segundo === "lugar" ? { lugar: "Sala 9" } : { titulo: "Teatro v3" });
       await conLatencia(lat, () => h.sync(fam, con, 6500));
