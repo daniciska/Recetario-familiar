@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import type { CategoriaCompra, ItemCompra, Unidad } from "@/lib/datos/tipos";
 import { CATEGORIAS, adivinarCategoria, agruparPorCategoria, textoCantidad } from "@/lib/compras";
-import { agregarSinRepetir, avisoAgregar } from "@/lib/comprasAgregar";
+import { agregarSinRepetir, avisoAgregar, reponer } from "@/lib/comprasAgregar";
 import { nuevoId } from "@/lib/ejemplo";
 import { hoy, lunesDe, semanaCorta } from "@/lib/fechas";
 import { useCelular } from "@/lib/hooks";
@@ -76,6 +76,8 @@ export function interpretar(texto: string): Pick<ItemCompra, "nombre" | "cantida
  * marcan otra cosa. Al salir de Compras, todo queda en su lugar.
  */
 const PAUSA_ANTES_DE_ORDENAR = 4000;
+/** Cuánto se ofrece «↩ Deshacer» después de quitar algo o de sacar los comprados. */
+const DESHACER_DURANTE = 10000;
 
 export default function VistaCompras() {
   const { estado, actualizar } = useDatos();
@@ -84,6 +86,13 @@ export default function VistaCompras() {
   const [categoria, setCategoria] = useState<CategoriaCompra | "auto">("auto");
   /** «Ya está en la lista»: el aviso y, si se puede, lo escrito para «Agregar igual». */
   const [aviso, setAviso] = useState<{ texto: string; igual?: ItemCompra } | null>(null);
+  /** Lo último que se quitó o se sacó, para volver a ponerlo (abajo, unos segundos). */
+  const [deshacer, setDeshacer] = useState<{ texto: string; hacer: () => void } | null>(null);
+  useEffect(() => {
+    if (!deshacer) return;
+    const t = setTimeout(() => setDeshacer(null), DESHACER_DURANTE);
+    return () => clearTimeout(t);
+  }, [deshacer]);
   /** El ítem que se juntó o que ya estaba: se marca un rato para encontrarlo. */
   const [resaltado, setResaltado] = useState<string | null>(null);
   /** id → dónde se veía al tocarlo (true: en el carro). Ver PAUSA_ANTES_DE_ORDENAR. */
@@ -157,15 +166,30 @@ export default function VistaCompras() {
   const seGuarda = (c: ItemCompra) => c.comprado && c.origen === "menu" && !!c.semana && c.semana >= lunesHoy;
   /** Los ocultos de semanas pasadas ya no sirven para descontar nada: se limpian en cada cambio. */
   const sinViejos = (l: ItemCompra[]) => l.filter((c) => !(c.oculto && (!c.semana || c.semana < lunesHoy)));
-  const quitar = (id: string) =>
+  /** Vuelve a poner esos ítems como estaban en `antes`, sin tocar lo que cambió después (otro equipo, por ejemplo). */
+  const ofrecerDeshacer = (texto: string, antes: ItemCompra[], ids: Set<string>) =>
+    setDeshacer({
+      texto,
+      hacer: () => {
+        actualizar("compras", (l) => reponer(l, antes, ids));
+        setDeshacer(null);
+      },
+    });
+  const quitar = (item: ItemCompra) => {
+    const antes = estado.compras;
     actualizar("compras", (l) =>
-      sinViejos(l).flatMap((c) => (c.id !== id ? [c] : seGuarda(c) ? [{ ...c, oculto: true }] : [])),
+      sinViejos(l).flatMap((c) => (c.id !== item.id ? [c] : seGuarda(c) ? [{ ...c, oculto: true }] : [])),
     );
+    ofrecerDeshacer(`Quitaste «${item.nombre}».`, antes, new Set([item.id]));
+  };
   const sacarComprados = () => {
+    const antes = estado.compras;
+    const ids = new Set(visibles.filter((c) => c.comprado).map((c) => c.id));
     setFijos(new Map());
-    return actualizar("compras", (l) =>
+    actualizar("compras", (l) =>
       sinViejos(l).flatMap((c) => (!c.comprado || c.oculto ? [c] : seGuarda(c) ? [{ ...c, oculto: true }] : [])),
     );
+    if (ids.size) ofrecerDeshacer(ids.size === 1 ? "Sacaste 1 comprado de la lista." : `Sacaste ${ids.size} comprados de la lista.`, antes, ids);
   };
 
   return (
@@ -270,7 +294,7 @@ export default function VistaCompras() {
                 </h2>
                 <div className="space-y-1 cel:space-y-0">
                   {g.items.map((c) => (
-                    <Fila key={c.id} item={c} conSemana={variasSemanas} resaltada={resaltado === c.id} alAlternar={() => alternar(c)} alQuitar={() => quitar(c.id)} />
+                    <Fila key={c.id} item={c} conSemana={variasSemanas} resaltada={resaltado === c.id} alAlternar={() => alternar(c)} alQuitar={() => quitar(c)} />
                   ))}
                 </div>
               </div>
@@ -289,11 +313,25 @@ export default function VistaCompras() {
                 </h2>
                 <div className="space-y-1 cel:space-y-0">
                   {comprados.map((c) => (
-                    <Fila key={c.id} item={c} conSemana={variasSemanas} resaltada={resaltado === c.id} alAlternar={() => alternar(c)} alQuitar={() => quitar(c.id)} />
+                    <Fila key={c.id} item={c} conSemana={variasSemanas} resaltada={resaltado === c.id} alAlternar={() => alternar(c)} alQuitar={() => quitar(c)} />
                   ))}
                 </div>
               </div>
             )}
+          </div>
+        )}
+        {/* Abajo y pegado al borde (no empuja la lista): lo quitado se puede volver a poner unos segundos. */}
+        {deshacer && (
+          <div className="sticky bottom-2 z-10 mt-2 flex justify-center">
+            <div
+              role="status"
+              className="flex max-w-full items-center gap-3 rounded-2xl bg-tinta py-1.5 pl-4 pr-1.5 text-fondo shadow-lg cel:gap-2 cel:rounded-xl cel:pl-3"
+            >
+              <p className="min-w-0 text-lg font-bold cel:text-[0.9375rem] cel:leading-snug">{deshacer.texto}</p>
+              <Boton variante="primario" onClick={deshacer.hacer} className="shrink-0">
+                ↩ Deshacer
+              </Boton>
+            </div>
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 // Agregar a Compras sin repetir (lib/comprasAgregar.ts): lo mismo por comprar se junta o se avisa.
 //   cd calendario && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/compras/agregar.test.ts
-import { agregarSinRepetir, avisoAgregar, igualesPorComprar } from "@/lib/comprasAgregar";
+import { agregarSinRepetir, avisoAgregar, igualesPorComprar, reponer } from "@/lib/comprasAgregar";
 import type { ItemCompra, Unidad } from "@/lib/datos/tipos";
 import { caso, fin, igual, ok, seccion } from "../comidas/comun";
 
@@ -96,6 +96,22 @@ await caso("carro", () => {
   const oculto = item("Leche", 1, "l", { origen: "menu", semana: "2026-12-07", comprado: true, oculto: true });
   const r2 = agregarSinRepetir([oculto], item("leche"));
   ok("sacado (oculto): se agrega", r2.tipo === "nuevo" && r2.lista.length === 2);
+});
+
+seccion("Deshacer: reponer lo quitado o sacado");
+await caso("reponer", () => {
+  const a = item("A"), b = item("B"), c = item("C", null, "unidad", { comprado: true }), d = item("D", 1, "l", { comprado: true, origen: "menu", semana: "2026-12-07" });
+  const antes = [a, b, c, d];
+  const sinB = antes.filter((x) => x.id !== b.id);
+  igual("quitar B y deshacer: B vuelve a su lugar", reponer(sinB, antes, new Set([b.id])).map((x) => x.nombre), ["A", "B", "C", "D"]);
+  // «Sacar comprados»: C se borra, D (del menú de esta semana) se oculta; mientras tanto otro equipo agregó E.
+  const e = item("E");
+  const sacado = [a, b, { ...d, oculto: true }, e];
+  const r = reponer(sacado, antes, new Set([c.id, d.id]));
+  igual("deshacer «Sacar comprados»: C vuelve y D vuelve a la vista; E se queda", r.map((x) => `${x.nombre}${x.oculto ? "(oculto)" : ""}`), ["A", "B", "C", "D", "E"]);
+  ok("D vuelve tal cual estaba (comprado, del menú)", r.find((x) => x.id === d.id)?.comprado === true && r.find((x) => x.id === d.id)?.origen === "menu");
+  igual("si lo que le seguía ya no está, va al final", reponer([a], [a, b, c], new Set([b.id])).map((x) => x.nombre), ["A", "B"]);
+  igual("si ya está (otro equipo lo repuso), no se duplica", reponer(antes, antes, new Set([b.id])).length, 4);
 });
 
 fin();

@@ -79,3 +79,21 @@ export function avisoAgregar(r: ResultadoAgregar, escrito: string): string | nul
   const detalle = [cant, r.item.origen === "menu" ? "del menú" : ""].filter(Boolean).join(", ");
   return `«${r.item.nombre}» ya está en la lista${detalle ? ` (${detalle})` : ""}.${r.sePuedeIgual ? ` ¿Agrego igual «${escrito.trim()}»?` : ""}`;
 }
+
+/**
+ * «Deshacer» de quitar un producto o de «Sacar comprados»: vuelve a dejar los ítems `ids` como estaban en
+ * `antes` (los quitados, en su lugar: antes del que les seguía; los que sólo se ocultaron, a la vista).
+ * Lo demás de `lista` (p. ej. lo que otro equipo agregó mientras tanto) se queda como está.
+ */
+export function reponer(lista: readonly ItemCompra[], antes: readonly ItemCompra[], ids: ReadonlySet<string>): ItemCompra[] {
+  const previos = new Map(antes.filter((c) => ids.has(c.id)).map((c) => [c.id, c]));
+  const r = lista.map((c) => previos.get(c.id) ?? c);
+  const estan = new Set(r.map((c) => c.id));
+  antes.forEach((c, i) => {
+    if (!previos.has(c.id) || estan.has(c.id)) return;
+    const siguiente = antes.slice(i + 1).find((x) => estan.has(x.id));
+    r.splice(siguiente ? r.findIndex((x) => x.id === siguiente.id) : r.length, 0, c);
+    estan.add(c.id);
+  });
+  return r;
+}
