@@ -418,6 +418,29 @@ Varias recetas, Datos y la fila de Menú/Recetas):
   corren a la vista si hace falta; una receta nueva parte con las porciones de la familia; «Sí» y los demás
   segmentos tienen 44 px de ancho en el teléfono; buscar «tres» ya no encuentra «trigo».
 
+### Hecho (sin publicar) · Segunda vuelta de las verificadoras (12 dic 2026)
+La segunda revisión encontró 13 cosas (3 medianas, 10 menores); se reprodujo cada una y se corrigieron todas (ver
+README → Varias recetas, la fila de Compras y Respaldo):
+- **Varias recetas** (antes de tocar el lector se armó `pruebas/varias/corpus.test.ts`, 82 textos como llegan de
+  verdad, que pasa entero): la charla de WhatsApp («Gracias abuelita», «Jajaja bacán», «Ok», «De nada mijita, un
+  beso») ya no se lee como receta ni como ingrediente; después de una línea en blanco, un plato suelto vuelve a ser
+  receta (no ingrediente de la anterior); un nombre vacío o sólo con emojis dice «Ponle nombre…» y no tumba la
+  tanda de *✨ Completar*. En el teléfono la revisión es más corta: lo sugerido va en una fila y las tarjetas sin
+  nada que revisar vienen plegadas en una línea que se abre al tocarla.
+- **Cantidades:** lo que propone la app se redondea como en la cocina (de a 25 g, de a 50 sobre 200; papas enteras,
+  zapallo de a medio); el mínimo ya no dice «1 cdta..»; «2 pack cerveza», «six-pack» y «caja» son paquetes.
+- **Compras:** al juntar una línea con cantidad y otra sin, la receta que no dijo cuánto queda «(sin cantidad)».
+- **Datos:** *↩ Deshacer* del respaldo dura 2 minutos; un respaldo de antes devuelve el menú a sus alimentos por
+  el nombre; las porciones de una comida tienen tope 100 y eventos, tareas y premios con id repetido reciben uno
+  nuevo y estable.
+- **Pantalla:** con el teclado abierto, ¼ ⅓ ½ ⅔ ¾ quedan sobre el pie de la ventana (antes, en 320×568 y en el
+  iPhone, «Guardar» los tapaba).
+- El tope de `/api/varias` es 80 tandas por familia y día de Chile (una prueba de la verificadora suponía uno menor;
+  la del repositorio lo deja escrito).
+- Probado: `bash pruebas/correr.sh` entero, `varias.e2e.mjs`, recorrido en teléfono (390×844 desde el ícono, 360×800
+  y 320×568 de noche) y pared (1280×800 y 800×1280); Calendario, Tareas, Familia, Compras y Menú de la pared
+  idénticos píxel a píxel a la versión publicada.
+
 ### Pendiente · Cambiar sólo un día de un evento que se repite (pedido de la familia, 10 nov 2026)
 Ejemplo: las niñas van al colegio de 8:30 a 15:00 todos los días, pero hoy salen más temprano; o hay un feriado
 interno del colegio y la clase de ese día no va.

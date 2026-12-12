@@ -254,7 +254,7 @@ await caso("pegar y revisar", async () => {
   // Lo que completó la app: marcado «sugerido».
   const len = tarjeta(p, "Lentejas");
   ok("«Lentejas» (sólo el nombre): la app propuso 6 ingredientes, todos «sugerido»", (await len.locator("li").count()) === 6 && (await len.getByText("sugerido", { exact: true }).count()) === 6, await len.innerText());
-  ok("…para 4 porciones (320 g de lentejas, aproximado)", await ver(len.getByText("≈ 320 g")), await len.innerText());
+  ok("…para 4 porciones (≈ 300 g de lentejas: lo propuesto se redondea como en la cocina)", await ver(len.getByText("≈ 300 g")), await len.innerText());
   const pedidas = sim.generar().flatMap((x) => x.varias ?? []);
   ok("a la app sólo se le pidió lo que faltaba (5 recetas, en una tanda)", sim.generar().length === 1 && pedidas.length === 5, pedidas.map((x) => x.nombre));
   ok("…para las porciones de arriba", pedidas.every((x) => x.porciones === 4));
