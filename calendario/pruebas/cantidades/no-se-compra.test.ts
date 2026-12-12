@@ -22,6 +22,8 @@ import {
 } from "../../lib/compras.ts";
 import { normalizarGuardado, normalizarReceta, normalizarRespaldo } from "../../lib/datos/normalizar.ts";
 import { RepositorioNube } from "../../lib/datos/repositorioNube.ts";
+import { DemasiadoGrande } from "../../lib/datos/repositorio.ts";
+import { cambiadasDesde, deshacerSalvo, listaNombres } from "../../lib/respaldo.ts";
 import { RepositorioLocal, PREFIJO } from "../../lib/datos/repositorioLocal.ts";
 import { CLAVES } from "../../lib/datos/claves.ts";
 import { COLECCIONES_OPCIONALES } from "../../lib/datos/tipos.ts";
@@ -188,7 +190,15 @@ ok("3.17 alimentos que no es una lista → lista vacía (pero la clave existe)",
 
 const ej = estadoEjemplo();
 const respViejo = normalizarRespaldo(json({ ...ej, recetas: [json(VIEJA)] }), ajustes);
-ok("3.18 un respaldo de antes (sin alimentos ni glosario) se carga", "estado" in respViejo && !("alimentos" in respViejo.estado) && respViejo.estado.recetas[0].ingredientes[1].categoria === "Bebidas", respViejo);
+// El agua de la llave y el hielo de un respaldo de antes pasan a «No se compra» (como los guardaría la versión de
+// ahora); el agua mineral sigue en Bebidas y la harina en Despensa.
+ok(
+  "3.18 un respaldo de antes (sin alimentos ni glosario) se carga, con el agua de la llave y el hielo en «No se compra»",
+  "estado" in respViejo &&
+    !("alimentos" in respViejo.estado) &&
+    mismo(respViejo.estado.recetas[0].ingredientes.map((i) => i.categoria), ["Despensa", NO_SE_COMPRA, NO_SE_COMPRA, "Bebidas", NO_SE_COMPRA]),
+  "estado" in respViejo ? respViejo.estado.recetas[0].ingredientes.map((i) => i.categoria) : respViejo,
+);
 const respNuevo = normalizarRespaldo(json({ ...ej, recetas: [json(POROTOS)], alimentos: [{ id: "ali_1", nombre: "Arroz" }], glosario: [] }), ajustes);
 ok(
   "3.19 un respaldo nuevo trae sus alimentos, glosario y «No se compra»",
@@ -420,6 +430,80 @@ await caso("6", async () => {
   await local.reemplazarTodo(estadoEjemplo());
   const sin = await local.cargar();
   ok("6.3 un equipo que nunca tuvo alimentos no inventa la colección", !memoria.has(PREFIJO + "alimentos") && sin !== null && !("alimentos" in sin), sin && Object.keys(sin));
+});
+
+// ---------------------------------------------------------------------------------------------
+seccion("7. Arreglos de las verificadoras (datos)");
+await caso("7", async () => {
+  memoria.clear();
+  const repo = new RepositorioNube(sesion);
+  await repo.cargar();
+  await repo.guardar("recetas", [json(POROTOS)]);
+  const iAgua = POROTOS.ingredientes.findIndex((i) => i.nombre === "Agua");
+  // D5: el equipo publicado cambia el nombre del agua y su editor adivina «Bebidas» por el nombre nuevo.
+  const d5 = await equipo2("recetas", recetas2, (rs) =>
+    rs.map((r) => ({ ...r, ingredientes: r.ingredientes.map((i, k) => (k === iAgua ? { ...i, nombre: "Agua tibia", categoria: "Bebidas" as const } : i)) })),
+  );
+  const g5 = (await leer("recetas")).datos[0].ingredientes[iAgua];
+  ok("7.1 equipo viejo renombra el agua (y su editor la pone en Bebidas): vuelve a «No se compra»", d5.status === 200 && g5.nombre === "Agua tibia" && g5.categoria === NO_SE_COMPRA, g5);
+  await equipo2("recetas", recetas2, (rs) => rs.map((r) => ({ ...r, ingredientes: r.ingredientes.map((i, k) => (k === iAgua ? { ...i, categoria: "Bebidas" as const } : i)) })));
+  ok("7.2 …pero si la pone en Bebidas sin cambiar el nombre (a mano), se respeta", (await leer("recetas")).datos[0].ingredientes[iAgua].categoria === "Bebidas");
+
+  // D6: «reemplazar todo» de un equipo de antes (sin esquema) no borra «No se compra» ni los alimentos del menú.
+  await repo.cargar();
+  await repo.guardar("recetas", [json(POROTOS)]);
+  await repo.guardar("plan", json(planGuardado));
+  const viejoTodo = await fetch("/api/datos", {
+    method: "PUT",
+    headers: { authorization: `Bearer ${tokenViejo}`, "content-type": "application/json" },
+    body: JSON.stringify({ estado: { recetas: recetas2([json(POROTOS)]), plan: plan2(json(planGuardado)) } }),
+  });
+  const gr = (await leer("recetas")).datos[0];
+  const gp = (await leer("plan")).datos;
+  ok("7.3 reemplazar todo de un equipo viejo: el agua y el hielo siguen en «No se compra»", viejoTodo.status === 200 && mismo(gr.ingredientes.map((i: Ingrediente) => i.categoria), r1.ingredientes.map((i) => i.categoria)), gr.ingredientes);
+  ok("7.4 …y la once de puro té conserva su alimento", gp["2026-12-08|once"]?.alimentoId === "ali_te", gp["2026-12-08|once"]);
+  await repo.reemplazarTodo({ ...estadoEjemplo(), recetas: [json(POROTOS)] });
+  ok("7.5 el equipo al día manda el esquema al reemplazar todo", enviados.at(-1)?.ruta === "/api/datos" && enviados.at(-1)?.cuerpo?.esquema === 3, enviados.at(-1)?.cuerpo && Object.keys(enviados.at(-1)!.cuerpo!));
+
+  // D7: el tope es en bytes y la app dice «demasiado grande», no «sin conexión».
+  const pesada = [{ ...json(POROTOS), id: "rec_pesada", pasos: ["ñ".repeat(C.MAX_COLECCION / 2 + 1000)] }];
+  ok("7.6 (la receta pesada tiene menos letras que el tope, pero más bytes)", JSON.stringify(pesada).length < C.MAX_COLECCION && new TextEncoder().encode(JSON.stringify(pesada)).length > C.MAX_COLECCION);
+  let e1: unknown = null;
+  await repo.guardar("recetas", pesada as never).catch((e) => (e1 = e));
+  ok("7.7 guardar algo demasiado grande → 413 y DemasiadoGrande", enviados.at(-1)?.status === 413 && e1 instanceof DemasiadoGrande, e1);
+  let e2: unknown = null;
+  await repo.reemplazarTodo({ ...estadoEjemplo(), recetas: pesada as never }).catch((e) => (e2 = e));
+  ok("7.8 reemplazar todo demasiado grande → DemasiadoGrande", e2 instanceof DemasiadoGrande, e2);
+  ok("7.9 y no se guardó", !(await leer("recetas")).datos.some((r: Receta) => r.id === "rec_pesada"));
+
+  // D8: ids repetidos y números o textos absurdos.
+  const n = normalizarGuardado(
+    {
+      recetas: [
+        { ...json(POROTOS), porciones: 5000, nombre: "x".repeat(500), ingredientes: [{ id: "i1", nombre: "Papa", cantidad: 1e9, unidad: "kg", categoria: "Verduras y frutas" }, { id: "i1", nombre: "Sal", cantidad: 1, unidad: "cdta", categoria: "Despensa" }], pasos: ["y".repeat(9000)] },
+        { ...json(VIEJA), id: POROTOS.id },
+      ],
+      compras: [
+        { id: "c1", nombre: "Pan", cantidad: -3, unidad: "unidad", categoria: "Panadería", comprado: false },
+        { id: "c1", nombre: "Leche", cantidad: 2, unidad: "l", categoria: "Lácteos", comprado: false },
+      ],
+    },
+    ajustes,
+  );
+  ok("7.10 dos recetas con el mismo id: la segunda recibe otro", n.recetas.length === 2 && n.recetas[0].id === POROTOS.id && n.recetas[1].id !== POROTOS.id, n.recetas.map((r) => r.id));
+  ok("7.11 dos ingredientes con el mismo id: el segundo recibe otro", n.recetas[0].ingredientes[0].id === "i1" && n.recetas[0].ingredientes[1].id !== "i1");
+  ok("7.12 dos compras con el mismo id: la segunda recibe otro", n.compras[0].id === "c1" && n.compras[1].id !== "c1");
+  igual("7.13 topes: 100 porciones, nombre de 200, paso de 5.000, 1.000.000.000 kg → sin cantidad, −3 → sin cantidad", [n.recetas[0].porciones, n.recetas[0].nombre.length, n.recetas[0].pasos[0].length, n.recetas[0].ingredientes[0].cantidad, n.compras[0].cantidad], [100, 200, 5000, null, null]);
+
+  // D2: «Deshacer» un respaldo ve lo que cambió después.
+  const cargado = { ...estadoEjemplo() };
+  const ahora = { ...cargado, compras: [...cargado.compras, { id: "c_nuevo", nombre: "Pan", cantidad: 1, unidad: "unidad" as const, categoria: "Panadería" as const, comprado: false, origen: "manual" as const }] };
+  const cambiadas = cambiadasDesde(cargado, ahora);
+  igual("7.14 lo que cambió desde que se cargó", cambiadas, ["compras"]);
+  igual("7.15 en palabras", listaNombres(["recetas", "plan", "compras"]), "las recetas, el menú y la lista de compras");
+  const anterior = { ...estadoEjemplo(), recetas: [] };
+  const mezcla = deshacerSalvo(anterior, ahora, cambiadas);
+  ok("7.16 «Deshacer lo demás» vuelve las recetas a antes y deja las compras de ahora", mezcla.recetas.length === 0 && mezcla.compras.some((c) => c.id === "c_nuevo"));
 });
 
 await terminar();

@@ -163,6 +163,7 @@ export const TEXTOS_VARIAS = {
   reintentar: "↻ Reintentar",
   noSeGuardo: "No se pudo guardar: no hay conexión con la nube. Lo pegado sigue aquí: inténtalo de nuevo.",
   noSeGuardoLocal: "No se pudo guardar: el almacenamiento de este equipo está lleno.",
+  noSeGuardoGrande: "No se pudo guardar: son demasiadas recetas para la nube de la familia (tiene un tope). Guarda menos de una vez, o borra recetas que no uses.",
   deshacer: "Deshacer",
   deshecho: (n: number, quedan: number) =>
     `${n ? `Listo: ${plural(n, "se quitó 1 receta", "se quitaron # recetas")}.` : "No se quitó ninguna."}${quedan ? ` ${plural(quedan, "1 se quedó", "# se quedaron")} porque ya está en el menú o la cambiaron.` : ""}`,

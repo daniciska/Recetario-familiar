@@ -1,6 +1,6 @@
 // GET /api/datos[?claves=a,b]          → colecciones con su versión
 // PUT /api/datos/:clave {datos, versionBase, esquema} → guarda si nadie la cambió desde versionBase (si no, 409 con lo último)
-// PUT /api/datos {estado}              → reemplaza todo (respaldo, datos de ejemplo, primera subida)
+// PUT /api/datos {estado, esquema}     → reemplaza todo (respaldo, datos de ejemplo, primera subida)
 // `esquema`: 3 en los equipos al día; 2 los de antes de «No se compra»; los de antes de las recetas dictadas no
 // lo mandan (ver más abajo).
 import type { Config, Context } from "@netlify/functions";
@@ -27,6 +27,8 @@ import type { ClaveColeccion } from "../../lib/datos/tipos";
 /** El esquema de los equipos al día (lib/datos/repositorioNube.ts). Los que mandan uno menor reciben ayuda. */
 const ESQUEMA_ACTUAL = 3;
 const TABLA = tablaReponer({ conservarItemsPlan, conservarAlimentosPlan, esNoSeCompra: esAguaDeLaCasa });
+/** Bytes del JSON (el tope es en bytes: una receta con tildes y emojis pesa más que sus letras). */
+const bytes = (x: unknown) => new TextEncoder().encode(JSON.stringify(x) ?? "").length;
 
 export default async (req: Request, context: Context) => {
   const s = await autenticar(req);
@@ -61,7 +63,7 @@ export default async (req: Request, context: Context) => {
       if (previa && previa.version === Number(body.versionBase ?? 0))
         body.datos = reponerSegunEsquema(TABLA, clave, esquema, previa.datos, body.datos);
     }
-    if (JSON.stringify(body.datos).length > MAX_COLECCION) return error("Es demasiado grande para guardarlo", 413);
+    if (bytes(body.datos) > MAX_COLECCION) return error("Es demasiado grande para guardarlo", 413);
     const r = await guardarColeccion(s.familiaId, clave, body.datos, Number(body.versionBase ?? 0));
     // Otro equipo la cambió primero: se devuelve lo último para que este equipo rehaga su cambio encima.
     if (!r.ok) return json({ conflicto: true, datos: r.actual.datos, version: r.actual.version }, 409);
@@ -73,7 +75,17 @@ export default async (req: Request, context: Context) => {
   const estado = body.estado as Record<string, unknown> | undefined;
   if (!estado || typeof estado !== "object") return error("Falta el estado", 400);
   const claves = CLAVES.filter((c) => c in estado);
-  for (const c of claves) if (JSON.stringify(estado[c]).length > MAX_COLECCION) return error(`${c}: es demasiado grande`, 413);
+  for (const c of claves) if (bytes(estado[c]) > MAX_COLECCION) return error(`${c}: es demasiado grande`, 413);
+  // Un equipo de antes de «No se compra» y de los alimentos (sin esquema 3) que reemplaza todo (datos de ejemplo,
+  // un respaldo): su normalizar ya borró esas dos cosas. Se reponen desde lo guardado por id, como al guardar
+  // una colección (sólo las filas del esquema 3: lo demás del respaldo se respeta tal cual).
+  const esquemaTodo = Number(body.esquema) || 0;
+  if (esquemaTodo < ESQUEMA_ACTUAL)
+    for (const c of ["recetas", "plan"] as const) {
+      if (!(c in estado)) continue;
+      const previa = await leerColeccion(s.familiaId, c);
+      if (previa) estado[c] = reponerSegunEsquema(TABLA, c, Math.max(esquemaTodo, ESQUEMA_ACTUAL - 1), previa.datos, estado[c]);
+    }
   const versiones: Partial<Record<ClaveColeccion, number>> = {};
   for (const c of claves) versiones[c] = await reemplazarColeccion(s.familiaId, c, estado[c]);
   await anotarVersiones(s.familiaId, versiones);

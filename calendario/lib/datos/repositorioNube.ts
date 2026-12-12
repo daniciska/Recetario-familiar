@@ -8,7 +8,7 @@
 // - Una copia queda en el equipo (localStorage) para abrir sin internet.
 
 import type { CalendarioConectado, Repositorio } from "./repositorio";
-import { ConflictoVersion } from "./repositorio";
+import { ConflictoVersion, DemasiadoGrande } from "./repositorio";
 import { RepositorioLocal } from "./repositorioLocal";
 import { CLAVES } from "./claves";
 import type { ClaveColeccion, EstadoApp } from "./tipos";
@@ -191,6 +191,7 @@ export class RepositorioNube implements Repositorio {
         this.aplicar({ [clave]: { datos: datos.datos, version: datos.version ?? 0 } });
         throw new ConflictoVersion(clave, datos.datos);
       }
+      if (status === 413) throw new DemasiadoGrande(clave);
       if (status !== 200) throw new Error(datos.error ?? "No se pudo guardar");
       this.estado[clave] = valor;
       this.versiones[clave] = datos.version!;
@@ -214,10 +215,12 @@ export class RepositorioNube implements Repositorio {
     try {
       const { status, datos } = await api<{ versiones?: Versiones; error?: string }>("/api/datos", {
         metodo: "PUT",
-        cuerpo: { estado },
+        // Con el esquema: si lo manda un equipo de antes (sin esquema), el servidor le repone lo que no conoce.
+        cuerpo: { estado, esquema: ESQUEMA },
         token: this.sesion.token,
         espera: 60_000,
       });
+      if (status === 413) throw new DemasiadoGrande();
       if (status !== 200) throw new Error(datos.error ?? "No se pudo guardar");
       // Una colección que no viene (los alimentos en un respaldo de antes) el servidor la deja como estaba.
       for (const c of CLAVES) if (estado[c] !== undefined) this.estado[c] = estado[c];

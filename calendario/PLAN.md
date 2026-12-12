@@ -395,6 +395,29 @@ Lo que encontraron los probadores, reproducido en el navegador antes y después 
 - Queda: *Empezar mi familia* no guarda las recetas de ejemplo; la barra de pestañas del celular usa letra de
   12 px desde antes (6 pestañas en 320 px).
 
+### Hecho (sin publicar) · Arreglos de las verificadoras (12 dic 2026)
+Las tres verificadoras (Familia, Datos, Código) revisaron cantidades, *Varias recetas*, Recetas y Compras. Se
+juntaron los repetidos, se reprodujo cada uno (antes/después en `pruebas/`) y se corrigieron todos (ver README →
+Varias recetas, Datos y la fila de Menú/Recetas):
+- **Varias recetas:** la charla de WhatsApp («Hola mami», «Gracias ❤️», «jajaja») ya no se lee como receta, y un
+  nombre solo que la app no conoce queda sin marcar («No parece un plato…»); recetas dentro de otra, «Tomate: 3»,
+  líneas en blanco, «kilo y medio», «¾ de taza», «2x», «1 trozo de zapallo», planillas con celdas de varias líneas y
+  nombres con «:», « - » u hora se leen bien. Al cambiar las porciones se recalculan las cantidades que propuso la
+  app (medibles: 8 papas, no 7 ½); *Deshacer* devuelve lo revisado a la ventana y mira lo último de la nube antes de
+  quitar una receta que otro equipo ya puso en el menú; una fila vacía no rompe *Proponer cantidades*; leyenda de
+  «SUGERIDO» y «≈»; tope de 80 pedidos a Gemini por familia y día.
+- **Generar lista y Compras:** un ingrediente sin cantidad en una receta y con cantidad en otra sale una vez; lo que
+  no dice cuánto parte marcado; borrar una receta saca de Compras lo que estaba sólo por ella y no se ha comprado.
+  En Compras a mano, «1.500 kg» es 1,5 kg, una cantidad imposible queda como nombre y «2 tarros de leche» se lee.
+- **Datos:** *Deshacer* un respaldo pregunta si algo cambió después (y ofrece «Deshacer lo demás»); un equipo viejo
+  que renombra el agua ya no la saca de «No se compra»; *reemplazar todo* manda el esquema y el servidor le repone
+  a un equipo viejo «No se compra» y los alimentos del menú; un respaldo de antes deja el agua de la llave en «No se
+  compra»; «demasiado grande» (413, ahora contado en bytes) se dice así y no «sin conexión»; ids repetidos y
+  números o textos absurdos se arreglan al leer.
+- **Pantalla:** en el teléfono los botones ¼ ⅓ ½ ⅔ ¾ van justo bajo la cantidad (el teclado ya no los tapa) y se
+  corren a la vista si hace falta; una receta nueva parte con las porciones de la familia; «Sí» y los demás
+  segmentos tienen 44 px de ancho en el teléfono; buscar «tres» ya no encuentra «trigo».
+
 ### Pendiente · Cambiar sólo un día de un evento que se repite (pedido de la familia, 10 nov 2026)
 Ejemplo: las niñas van al colegio de 8:30 a 15:00 todos los días, pero hoy salen más temprano; o hay un feriado
 interno del colegio y la clase de ese día no va.

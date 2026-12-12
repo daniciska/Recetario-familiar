@@ -1,11 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ConflictoVersion, crearRepositorio, type CalendarioConectado, type ClaveColeccion, type EstadoApp } from "./datos";
+import { ConflictoVersion, DemasiadoGrande, crearRepositorio, type CalendarioConectado, type ClaveColeccion, type EstadoApp } from "./datos";
 import { SinConexion, tomarAviso } from "./datos/nube";
 import { normalizarGuardado } from "./datos/normalizar";
 import { COLECCIONES_OPCIONALES } from "./datos/tipos";
 import { estadoEjemplo } from "./ejemplo";
+import { NOMBRES_COLECCION } from "./respaldo";
+
+/** Por qué no se guardó: sin conexión, sin espacio en este equipo, o demasiado grande para la nube. */
+export type MotivoFallo = "red" | "lleno" | "grande";
 
 interface Contexto {
   estado: EstadoApp;
@@ -16,6 +20,8 @@ interface Contexto {
   actualizar: <K extends ClaveColeccion>(clave: K, fn: (previo: EstadoApp[K]) => EstadoApp[K]) => Promise<boolean>;
   /** Reemplaza todo. Devuelve false si no cupo (queda todo como estaba); true si quedó aplicado. */
   reemplazarTodo: (estado: EstadoApp) => Promise<boolean>;
+  /** Por qué falló lo último que no se pudo guardar de esa colección («todo»: el último reemplazar todo). */
+  motivoFallo: (clave: ClaveColeccion | "todo") => MotivoFallo | undefined;
   errorGuardado: string | null;
   cerrarError: () => void;
   /** Hay cambios que viven sólo en memoria (el navegador no guarda nada): recargar los perdería. */
@@ -28,19 +34,7 @@ interface Contexto {
 
 const Ctx = createContext<Contexto | null>(null);
 
-const NOMBRES: Record<ClaveColeccion, string> = {
-  ajustes: "los ajustes",
-  miembros: "los integrantes",
-  eventos: "los eventos",
-  recetas: "las recetas",
-  plan: "el menú",
-  compras: "la lista de compras",
-  tareas: "las tareas",
-  premios: "los premios",
-  estrellas: "las estrellas",
-  alimentos: "los alimentos",
-  glosario: "las palabras de la familia",
-};
+const NOMBRES = NOMBRES_COLECCION;
 
 /**
  * Lo nuevo al reemplazar todo: las colecciones que pueden faltar (un respaldo de antes no trae los alimentos
@@ -56,6 +50,9 @@ function conOpcionales(nuevo: EstadoApp, previo: EstadoApp | null): EstadoApp {
 /** Sin almacenamiento, el aviso cerrado vuelve con el primer cambio pasado este rato (no en cada toque). */
 const RECORDAR_AVISO = 10 * 60_000;
 
+/** La nube no acepta algo tan grande (hay un tope por colección): reintentar no sirve. */
+export const TEXTO_GRANDE = "es demasiado para la nube de la familia (tiene un tope). Borra recetas o cosas que no uses e inténtalo de nuevo.";
+
 const AVISO_SIN_ALMACENAMIENTO =
   "Este navegador no deja guardar datos (modo privado o almacenamiento bloqueado): los cambios se perderán al recargar.";
 
@@ -67,7 +64,8 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
   /** Lo último que quedó guardado de verdad, para deshacer si un guardado falla. */
   const persistido = useRef<EstadoApp | null>(null);
   /** Colecciones que no se pudieron guardar y por qué ("lleno": no cupo en el equipo; "red": sin conexión con la nube). */
-  const fallidas = useRef(new Map<ClaveColeccion, "lleno" | "red">());
+  const fallidas = useRef(new Map<ClaveColeccion, MotivoFallo>());
+  const falloTodo = useRef<MotivoFallo | undefined>(undefined);
   const [conectado, setConectado] = useState(true);
   const [calendarios, setCalendarios] = useState<CalendarioConectado[]>([]);
   const sinAlmacenamiento = useRef(false);
@@ -78,6 +76,7 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
     if (sinAlmacenamiento.current) return setError(AVISO_SIN_ALMACENAMIENTO);
     const lleno = [...fallidas.current].filter(([, m]) => m === "lleno").map(([c]) => NOMBRES[c]);
     const red = [...fallidas.current].filter(([, m]) => m === "red").map(([c]) => NOMBRES[c]);
+    const grande = [...fallidas.current].filter(([, m]) => m === "grande").map(([c]) => NOMBRES[c]);
     // «No se pudo guardar el menú» / «No se pudieron guardar las recetas» / «… los eventos y el menú».
     const noSe = (l: string[]) =>
       `No se ${l.length > 1 || /^l[oa]s /.test(l[0]) ? "pudieron" : "pudo"} guardar ${l.length > 1 ? `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}` : l[0]}`;
@@ -86,6 +85,7 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
         `${noSe(lleno)}: el almacenamiento de este equipo está lleno. Prueba quitando fotos de recetas o usando fotos más chicas.`,
       red.length &&
         `${noSe(red)}: no hay conexión con la nube. Revisa el wifi e inténtalo de nuevo; lo demás está a salvo.`,
+      grande.length && `${noSe(grande)}: ${TEXTO_GRANDE}`,
     ].filter(Boolean);
     setError(partes.length ? partes.join(" ") : null);
   }, []);
@@ -173,7 +173,7 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
             estadoRef.current = deshecho;
             setEstado(deshecho);
           }
-          fallidas.current.set(clave, e instanceof SinConexion ? "red" : "lleno");
+          fallidas.current.set(clave, e instanceof DemasiadoGrande ? "grande" : e instanceof SinConexion ? "red" : "lleno");
           refrescarAviso();
           return false;
         }
@@ -185,9 +185,11 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
   const reemplazarTodo = useCallback(
     async (entrante: EstadoApp) => {
       const nuevo = conOpcionales(entrante, estadoRef.current);
+      falloTodo.current = undefined;
       try {
         await repo.reemplazarTodo(nuevo);
-      } catch {
+      } catch (e) {
+        falloTodo.current = e instanceof DemasiadoGrande ? "grande" : e instanceof SinConexion ? "red" : "lleno";
         if (!sinAlmacenamiento.current) return false;
         estadoRef.current = nuevo; // sólo en memoria: se vuelve a mostrar el aviso
         setEstado(nuevo);
@@ -226,6 +228,7 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
         sinGuardar: sinAlmacenamiento.current,
         nube: repo.familia ? { familia: repo.familia, conectado, calendarios, revisar: () => repo.revisar?.() ?? Promise.resolve() } : null,
         actual: () => estadoRef.current ?? estado,
+        motivoFallo: (clave) => (clave === "todo" ? falloTodo.current : fallidas.current.get(clave)),
       }}
     >
       {children}

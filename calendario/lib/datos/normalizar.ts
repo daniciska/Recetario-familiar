@@ -1,7 +1,8 @@
 // Revisa y repara datos que vienen de afuera (localStorage o un respaldo), para que un archivo
 // mal formado o de otra versión nunca deje la app caída.
 
-import { CATEGORIAS, CATEGORIAS_INGREDIENTE, UNIDADES } from "../compras";
+import { CATEGORIAS, CATEGORIAS_INGREDIENTE, UNIDADES, esAguaDeLaCasa } from "../compras";
+import { MAXIMO } from "../cantidades";
 import { colorPastel } from "../colores";
 import { canonico } from "../eventos";
 import { ID_DICTADO } from "../dictados/tipos";
@@ -55,6 +56,31 @@ const id = (x: unknown, p: string) => (typeof x === "string" && x ? x : idNuevo(
 function lista<T>(x: unknown, f: (y: unknown) => T | null): T[] {
   return Array.isArray(x) ? x.map(f).filter((y): y is T => y !== null) : [];
 }
+
+/**
+ * Ids repetidos (un respaldo editado a mano, un error de antes): el segundo y los siguientes reciben uno nuevo.
+ * Con el mismo id, cambiar uno cambiaba también el otro (y la pantalla los confundía).
+ */
+function idsUnicos<T extends { id: string }>(l: T[], p: string): T[] {
+  const vistos = new Set<string>();
+  return l.map((x) => {
+    if (!vistos.has(x.id)) {
+      vistos.add(x.id);
+      return x;
+    }
+    const n = { ...x, id: idNuevo(p) };
+    vistos.add(n.id);
+    return n;
+  });
+}
+
+/** Topes de lo que se guarda (como en el editor): un número absurdo o un texto enorme no rompen la pantalla. */
+const MAX_PORCIONES_RECETA = 100;
+const MAX_NOMBRE_GUARDADO = 200;
+const MAX_PASO = 5_000;
+const MAX_PASOS = 100;
+/** Una cantidad posible para esa unidad (si no, queda sin cantidad, para escribirla). */
+const cantidadPosible = (c: number | null, unidad: Unidad): number | null => (c == null || c < 0 || c > (MAXIMO[unidad] ?? Infinity) ? null : c);
 
 function ajustes(x: unknown, base: Ajustes): Ajustes {
   if (!esObj(x)) return base;
@@ -136,12 +162,12 @@ function ingrediente(x: unknown): Ingrediente | null {
   if (!esObj(x)) return null;
   const unidad = UNIDADES_OK.has(x.unidad as string) ? (x.unidad as Unidad) : "unidad";
   const c = num(x.cantidad);
-  const cantidad = unidad === "al gusto" || c == null || c < 0 ? null : c;
+  const cantidad = unidad === "al gusto" ? null : cantidadPosible(c, unidad);
   const comoLoDijo = corto(x.comoLoDijo, 200);
   const nota = corto(x.nota, 200);
   return {
     id: id(x.id, "ing"),
-    nombre: txt(x.nombre),
+    nombre: txt(x.nombre).slice(0, MAX_NOMBRE_GUARDADO),
     cantidad,
     unidad,
     categoria: CATEGORIAS_INGREDIENTE_OK.has(x.categoria as string) ? (x.categoria as CategoriaIngrediente) : "Otros",
@@ -176,13 +202,13 @@ function receta(x: unknown): Receta | null {
   const dictado = enlaceDictado(x.dictado);
   return {
     id: id(x.id, "rec"),
-    nombre: txt(x.nombre, "Receta sin nombre"),
+    nombre: txt(x.nombre, "Receta sin nombre").slice(0, MAX_NOMBRE_GUARDADO),
     emoji: txt(x.emoji, "🍲") || "🍲",
     foto: /^(data:image\/|https?:\/\/|\/)/.test(foto) ? foto : undefined,
-    porciones: porciones && porciones > 0 ? Math.round(porciones) : 4,
+    porciones: porciones && porciones > 0 ? Math.min(MAX_PORCIONES_RECETA, Math.max(1, Math.round(porciones))) : 4,
     tiempoMin: tiempo && tiempo > 0 ? Math.round(tiempo) : undefined,
-    ingredientes: lista(x.ingredientes, ingrediente),
-    pasos: lista(x.pasos, (p) => (typeof p === "string" ? p : null)),
+    ingredientes: idsUnicos(lista(x.ingredientes, ingrediente), "ing"),
+    pasos: lista(x.pasos, (p) => (typeof p === "string" ? p.slice(0, MAX_PASO) : null)).slice(0, MAX_PASOS),
     nota: txtOpc(x.nota),
     ...(dudas.length ? { dudas } : {}),
     ...(dictado ? { dictado } : {}),
@@ -236,8 +262,8 @@ function itemCompra(x: unknown): ItemCompra | null {
   const unidad = UNIDADES_OK.has(x.unidad as string) ? (x.unidad as Unidad) : "unidad";
   return {
     id: id(x.id, "com"),
-    nombre: x.nombre,
-    cantidad: num(x.cantidad),
+    nombre: x.nombre.slice(0, MAX_NOMBRE_GUARDADO),
+    cantidad: unidad === "al gusto" ? null : cantidadPosible(num(x.cantidad), unidad),
     unidad,
     categoria: CATEGORIAS_OK.has(x.categoria as string) ? (x.categoria as CategoriaCompra) : "Otros",
     comprado: x.comprado === true,
@@ -388,13 +414,22 @@ export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknow
     ajustes: ajustes(crudo.ajustes, ajustesBase),
     miembros: lista(crudo.miembros, miembro),
     eventos: lista(crudo.eventos, evento),
-    recetas: lista(crudo.recetas, receta),
+    recetas: idsUnicos(lista(crudo.recetas, receta), "rec"),
     plan: plan(crudo.plan),
-    compras: lista(crudo.compras, itemCompra),
+    compras: idsUnicos(lista(crudo.compras, itemCompra), "com"),
     tareas: lista(crudo.tareas, tarea),
     premios: lista(crudo.premios, premio),
     estrellas: lista(crudo.estrellas, movimiento),
     ...colPrevistas(crudo),
+  };
+}
+
+/** El agua de la llave y el hielo de la casa en Otros o Bebidas → «No se compra» (respaldo de antes del esquema 3). */
+function aguaANoSeCompra(r: Receta): Receta {
+  if (!r.ingredientes.some((i) => (i.categoria === "Otros" || i.categoria === "Bebidas") && esAguaDeLaCasa(i.nombre))) return r;
+  return {
+    ...r,
+    ingredientes: r.ingredientes.map((i) => ((i.categoria === "Otros" || i.categoria === "Bebidas") && esAguaDeLaCasa(i.nombre) ? { ...i, categoria: "No se compra" } : i)),
   };
 }
 
@@ -411,9 +446,11 @@ export function normalizarRespaldo(crudo: unknown, ajustesBase: Ajustes): { esta
       ajustes: ajustes(crudo.ajustes, ajustesBase),
       miembros: lista(crudo.miembros, miembro),
       eventos: lista(crudo.eventos, evento),
-      recetas: lista(crudo.recetas, receta),
+      // Un respaldo de antes de «No se compra» (no trae los alimentos de la casa, esquema 3) tiene el agua de la
+      // llave en Otros o Bebidas: pasa a «No se compra», como si la hubiera guardado la versión de ahora.
+      recetas: idsUnicos(lista(crudo.recetas, receta), "rec").map((r) => (crudo.alimentos === undefined ? aguaANoSeCompra(r) : r)),
       plan: plan(crudo.plan),
-      compras: lista(crudo.compras, itemCompra),
+      compras: idsUnicos(lista(crudo.compras, itemCompra), "com"),
       tareas: lista(crudo.tareas, tarea),
       premios: lista(crudo.premios, premio),
       estrellas: lista(crudo.estrellas, movimiento),

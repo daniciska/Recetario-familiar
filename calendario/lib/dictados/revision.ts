@@ -57,12 +57,13 @@ export function borrarRevision(id: string, almacen = almacenLocal()): void {
 export function borradorVacio(
   d: Pick<DictadoPublico, "id" | "nombre" | "emoji" | "creado" | "segundos">,
   ingredienteVacio: () => Ingrediente,
+  porciones = 4,
 ): Receta {
   return {
     id: `rec_${d.id}`,
     nombre: d.nombre ?? "Receta dictada",
     emoji: d.emoji ?? "🍲",
-    porciones: 4,
+    porciones,
     ingredientes: [ingredienteVacio()],
     pasos: [""],
     dictado: { id: d.id, fecha: d.creado, ...(d.segundos ? { segundos: d.segundos } : {}) },

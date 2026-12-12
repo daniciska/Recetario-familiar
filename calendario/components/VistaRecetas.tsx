@@ -19,7 +19,7 @@ import {
   type Lado,
   type Puesta,
 } from "@/lib/recetas-juntar";
-import { MAX_PORCIONES, deshacerVarias, textoGuardado, type Guardado } from "@/lib/varias";
+import { MAX_PORCIONES, deshacerVarias, porcionesFamilia, textoGuardado, type Guardado } from "@/lib/varias";
 import { TEXTOS_VARIAS, guardarBorradorVarias, type BorradorVarias } from "@/lib/varias-cliente";
 import { nuevoId } from "@/lib/ejemplo";
 import { subirFoto } from "@/lib/datos/nube";
@@ -548,10 +548,11 @@ function EditorReceta({
   const [inicio] = useState(() => {
     if (dictado) {
       const guardada = leerRevision(dictado);
-      return { r: guardada ?? dictado.borrador ?? borradorVacio(dictado, ingredienteVacio), seguiste: !!guardada };
+      return { r: guardada ?? dictado.borrador ?? borradorVacio(dictado, ingredienteVacio, porcionesFamilia(estado.miembros.length)), seguiste: !!guardada };
     }
+    // Una receta nueva parte con las porciones de la familia (las personas que hay; 4 si no hay nadie).
     return {
-      r: receta ?? { id: nuevoId("rec"), nombre: "", emoji: "🍲", porciones: 4, ingredientes: [ingredienteVacio()], pasos: [""] },
+      r: receta ?? { id: nuevoId("rec"), nombre: "", emoji: "🍲", porciones: porcionesFamilia(estado.miembros.length), ingredientes: [ingredienteVacio()], pasos: [""] },
       seguiste: false,
     };
   });

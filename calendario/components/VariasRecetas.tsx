@@ -71,7 +71,7 @@ export default function VariasRecetas({
   /** Con lo revisado (para que «Deshacer» lo deje de vuelta en este equipo). */
   alGuardado: (g: Guardado, revisado: BorradorVarias) => void;
 }) {
-  const { estado, actualizar, nube } = useDatos();
+  const { estado, actualizar, nube, motivoFallo } = useDatos();
   const [inicio] = useState(() => leerBorradorVarias());
   const [texto, setTexto] = useState(inicio?.texto ?? "");
   const [porciones, setPorciones] = useState(() => inicio?.porciones ?? porcionesFamilia(estado.miembros.length));
@@ -221,7 +221,7 @@ export default function VariasRecetas({
     });
     if (!vivo.current) return;
     setGuardando(false);
-    if (!ok || !hecho.g) return setErrorGuardar(nube ? T.noSeGuardo : T.noSeGuardoLocal);
+    if (!ok || !hecho.g) return setErrorGuardar(motivoFallo("recetas") === "grande" ? T.noSeGuardoGrande : nube ? T.noSeGuardo : T.noSeGuardoLocal);
     guardarBorradorVarias(null);
     alGuardado(hecho.g, { texto, porciones, tarjetas });
   };

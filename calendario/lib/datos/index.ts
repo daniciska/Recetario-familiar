@@ -13,5 +13,5 @@ export function crearRepositorio(): Repositorio {
 }
 
 export type { CalendarioConectado, Repositorio } from "./repositorio";
-export { ConflictoVersion } from "./repositorio";
+export { ConflictoVersion, DemasiadoGrande } from "./repositorio";
 export * from "./tipos";

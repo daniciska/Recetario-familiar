@@ -13,6 +13,13 @@ export class ConflictoVersion extends Error {
   }
 }
 
+/** La nube no lo acepta porque es demasiado grande (413): reintentar no sirve; hay que achicarlo. */
+export class DemasiadoGrande extends Error {
+  constructor(public clave?: ClaveColeccion) {
+    super("Es demasiado grande para la nube");
+  }
+}
+
 /**
  * Capa de datos abstracta. La app sólo habla con esta interfaz.
  *

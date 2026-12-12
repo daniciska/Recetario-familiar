@@ -267,7 +267,8 @@ export function Segmentos<T extends string>({
           aria-pressed={o.valor === valor}
           onClick={() => alCambiar(o.valor)}
           className={cx(
-            "min-h-11 rounded-xl px-4 text-lg font-bold transition cel:rounded-[0.625rem] cel:px-3",
+            // Teléfono: al menos 44 px de ancho también («Sí» solo quedaba en 39).
+            "min-h-11 rounded-xl px-4 text-lg font-bold transition cel:min-w-11 cel:rounded-[0.625rem] cel:px-3",
             lleno && "cel:flex-1",
             o.valor === valor ? "bg-superficie text-tinta shadow-sm" : "text-tinta-suave",
           )}

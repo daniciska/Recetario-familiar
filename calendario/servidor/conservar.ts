@@ -60,7 +60,9 @@ export function conservarCamposNuevos(previas: unknown, entrantes: unknown): unk
 // la cambia por «Otros» y, al guardar la colección entera, la borrarían de todas las recetas. Se repone por id
 // de ingrediente cuando llega «Otros» y lo guardado era «No se compra», si el equipo viejo no cambió el nombre
 // (si lo cambió y el nombre nuevo sigue siendo agua de la llave o hielo, también: `esNoSeCompra`).
-// Si el equipo viejo eligió otra categoría a mano (Bebidas, Congelados), se respeta.
+// Si el equipo viejo eligió otra categoría a mano (Bebidas, Congelados) sin cambiar el nombre, se respeta. Si
+// cambió el nombre y llega en Bebidas o Congelados, es su editor que adivinó la categoría por el nombre nuevo
+// (no la eligió nadie): si sigue siendo agua de la llave o hielo, vuelve a «No se compra».
 
 const NO_SE_COMPRA = "No se compra";
 
@@ -76,10 +78,16 @@ export function conservarNoSeCompra(previas: unknown, entrantes: unknown, esNoSe
     for (const i of p.ingredientes) if (esObj(i) && typeof i.id === "string") previos.set(i.id, i);
     let cambio = false;
     const ingredientes = r.ingredientes.map((i) => {
-      if (!esObj(i) || i.categoria !== "Otros") return i;
+      if (!esObj(i)) return i;
       const q = previos.get(i.id);
       if (!q || q.categoria !== NO_SE_COMPRA) return i;
-      if (q.nombre !== i.nombre && !(typeof i.nombre === "string" && esNoSeCompra(i.nombre))) return i;
+      const mismoNombre = q.nombre === i.nombre;
+      const sigue = typeof i.nombre === "string" && esNoSeCompra(i.nombre);
+      if (i.categoria === "Otros") {
+        if (!mismoNombre && !sigue) return i;
+      } else if (i.categoria === "Bebidas" || i.categoria === "Congelados") {
+        if (mismoNombre || !sigue) return i;
+      } else return i;
       cambio = true;
       return { ...i, categoria: NO_SE_COMPRA };
     });

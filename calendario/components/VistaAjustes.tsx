@@ -8,7 +8,9 @@ import { COLECCIONES_OPCIONALES } from "@/lib/datos/tipos";
 import { normalizarRespaldo } from "@/lib/datos/normalizar";
 import { nombreFamiliaVisible } from "@/lib/datos/nube";
 import { COLORES_MIEMBRO, EMOJIS_MIEMBRO, estadoEjemplo, nuevoId } from "@/lib/ejemplo";
-import { descargarRespaldo } from "@/lib/respaldo";
+import { cambiadasDesde, descargarRespaldo, deshacerSalvo, listaNombres } from "@/lib/respaldo";
+import { TEXTO_GRANDE } from "@/lib/store";
+import type { ClaveColeccion } from "@/lib/datos/tipos";
 import { SeccionNube } from "./Nube";
 import { SeccionGemini } from "./GeminiAjustes";
 import { TEXTOS as TEXTOS_DICTADOS } from "@/lib/dictados/textos";
@@ -39,7 +41,7 @@ const CIUDADES: { nombre: string; lat: number; lon: number }[] = [
 ];
 
 export default function VistaAjustes() {
-  const { estado, actualizar, reemplazarTodo, sinGuardar, nube } = useDatos();
+  const { estado, actualizar, reemplazarTodo, sinGuardar, nube, actual, motivoFallo } = useDatos();
   // Si este navegador no deja guardar, cada "✓" lo recuerda.
   const noGuarda = sinGuardar ? " Ojo: este navegador no guarda datos; se perderá al cerrar o recargar." : "";
   const [editando, setEditando] = useState<Miembro | "nuevo" | null>(null);
@@ -47,6 +49,10 @@ export default function VistaAjustes() {
   const [confirmarReset, setConfirmarReset] = useState(false);
   /** Lo que había antes de cargar un respaldo o volver al ejemplo, para «Deshacer» (mientras no se salga de Familia). */
   const [anterior, setAnterior] = useState<EstadoApp | null>(null);
+  /** Lo que quedó al cargar (para ver si alguien cambió algo después, antes de deshacer). */
+  const [cargado, setCargado] = useState<EstadoApp | null>(null);
+  /** Deshacer encontró cambios hechos después de cargar: se pregunta qué hacer. */
+  const [dudaDeshacer, setDudaDeshacer] = useState<{ cambiadas: ClaveColeccion[]; ahora: EstadoApp } | null>(null);
   /** Con la nube, un respaldo ya leído que espera la confirmación (cambia los datos de todos los equipos). */
   const [porCargar, setPorCargar] = useState<{ estado: EstadoApp; archivo: string } | null>(null);
   const [modoPared, setModoPared] = useModoPared();
@@ -66,14 +72,38 @@ export default function VistaAjustes() {
     for (const c of COLECCIONES_OPCIONALES) if (antes[c] === undefined && nuevo[c] !== undefined) antes[c] = [];
     const ok = await reemplazarTodo(nuevo);
     setAnterior(ok ? antes : null);
-    setMsg(ok ? listo + noGuarda : fallo);
+    setCargado(ok ? actual() : null);
+    setMsg(ok ? listo + noGuarda : motivoFallo("todo") === "grande" ? `No se pudo: ${TEXTO_GRANDE} Tus datos siguen como estaban.` : fallo);
+  };
+
+  const volverA = async (destino: EstadoApp) => {
+    setDudaDeshacer(null);
+    const ok = await reemplazarTodo(destino);
+    if (ok) {
+      setAnterior(null);
+      setCargado(null);
+    }
+    setMsg(
+      ok
+        ? "↩ Listo: quedó como estaba."
+        : motivoFallo("todo") === "grande"
+          ? `No se pudo deshacer: ${TEXTO_GRANDE}`
+          : nube
+            ? "No se pudo deshacer: no hay conexión con la nube. Inténtalo de nuevo."
+            : "No se pudo deshacer. Inténtalo de nuevo.",
+    );
   };
 
   const deshacer = async () => {
     if (!anterior) return;
-    const ok = await reemplazarTodo(anterior);
-    if (ok) setAnterior(null);
-    setMsg(ok ? "↩ Listo: quedó como estaba." : nube ? "No se pudo deshacer: no hay conexión con la nube. Inténtalo de nuevo." : "No se pudo deshacer. Inténtalo de nuevo.");
+    // Con la nube, otro equipo pudo cambiar algo después de cargar: deshacer todo lo borraría. Se pregunta.
+    if (nube && cargado) {
+      await nube.revisar().catch(() => {});
+      const ahora = actual();
+      const cambiadas = cambiadasDesde(cargado, ahora);
+      if (cambiadas.length) return setDudaDeshacer({ cambiadas, ahora });
+    }
+    await volverA(anterior);
   };
 
   const cargarRespaldo = (nuevo: EstadoApp) =>
@@ -277,6 +307,35 @@ export default function VistaAjustes() {
       </div>
 
       {editando && <EditorMiembro miembro={editando === "nuevo" ? undefined : editando} alCerrar={() => setEditando(null)} />}
+      {dudaDeshacer && anterior && (
+        <Modal
+          titulo="¿Deshacer el respaldo?"
+          alCerrar={() => setDudaDeshacer(null)}
+          ancho="max-w-lg"
+          pie={
+            <>
+              <Boton variante="fantasma" onClick={() => setDudaDeshacer(null)}>
+                Cancelar
+              </Boton>
+              <Boton variante="primario" onClick={() => void volverA(deshacerSalvo(anterior, dudaDeshacer.ahora, dudaDeshacer.cambiadas))}>
+                Deshacer lo demás
+              </Boton>
+            </>
+          }
+        >
+          <div className="space-y-3 text-lg">
+            <p>
+              Desde que cargaste el respaldo cambiaron <strong>{listaNombres(dudaDeshacer.cambiadas)}</strong> (en este equipo o en otro).
+            </p>
+            <p>
+              «Deshacer lo demás» deja eso como está ahora y devuelve todo lo otro a como estaba antes del respaldo.
+            </p>
+            <Boton variante="peligro" onClick={() => void volverA(anterior)}>
+              Deshacer todo igual (se pierde ese cambio)
+            </Boton>
+          </div>
+        </Modal>
+      )}
       {porCargar && nube && (
         <Modal
           titulo="¿Cargar el respaldo para toda la familia?"
