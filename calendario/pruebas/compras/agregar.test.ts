@@ -1,6 +1,6 @@
 // Agregar a Compras sin repetir (lib/comprasAgregar.ts): lo mismo por comprar se junta o se avisa.
 //   cd calendario && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/compras/agregar.test.ts
-import { agregarSinRepetir, avisoAgregar, igualesPorComprar, reponer } from "@/lib/comprasAgregar";
+import { agregarSinRepetir, anotadoAMano, avisoAgregar, avisoAMano, igualesPorComprar, reponer } from "@/lib/comprasAgregar";
 import type { ItemCompra, Unidad } from "@/lib/datos/tipos";
 import { caso, fin, igual, ok, seccion } from "../comidas/comun";
 
@@ -112,6 +112,22 @@ await caso("reponer", () => {
   ok("D vuelve tal cual estaba (comprado, del menú)", r.find((x) => x.id === d.id)?.comprado === true && r.find((x) => x.id === d.id)?.origen === "menu");
   igual("si lo que le seguía ya no está, va al final", reponer([a], [a, b, c], new Set([b.id])).map((x) => x.nombre), ["A", "B"]);
   igual("si ya está (otro equipo lo repuso), no se duplica", reponer(antes, antes, new Set([b.id])).length, 4);
+});
+
+seccion("«Generar lista» (Menú): avisa lo mismo anotado a mano, sin juntarlo");
+await caso("a mano", () => {
+  const l = [
+    item("Papas", 1.5, "kg"),
+    item("Leche", 1, "l", { origen: "menu", semana: "2026-12-07" }),
+    item("Arroz", 1, "kg", { comprado: true }),
+    item("Sal"),
+  ];
+  igual("«papa» del menú encuentra «Papas» escrita a mano", anotadoAMano(l, "papa")?.nombre, "Papas");
+  igual("el aviso dice cuánto, con coma", avisoAMano(anotadoAMano(l, "Papas")!), "✍️ ya está en la lista (a mano, 1,5 kg)");
+  igual("sin cantidad, sólo «a mano»", avisoAMano(anotadoAMano(l, "sal")!), "✍️ ya está en la lista (a mano)");
+  ok("lo que vino del menú no cuenta como «a mano»", anotadoAMano(l, "leche") === undefined);
+  ok("lo que ya está en el carro no cuenta", anotadoAMano(l, "arroz") === undefined);
+  ok("otro nombre no calza", anotadoAMano(l, "camote") === undefined);
 });
 
 fin();

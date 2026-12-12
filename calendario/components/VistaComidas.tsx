@@ -32,6 +32,7 @@ import {
   repetirSemana,
   type Espacio,
 } from "@/lib/comidas";
+import { anotadoAMano, avisoAMano } from "@/lib/comprasAgregar";
 import { nuevoId } from "@/lib/ejemplo";
 import { conAprox } from "@/lib/dictados/textos";
 import { MAX_PORCIONES } from "@/lib/varias";
@@ -845,6 +846,15 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
   const yaHabia = delMenu.length > 0;
   const nPendientes = delMenu.filter((c) => !c.comprado).length;
   const nDescontados = lineas.filter((l) => l.yaComprado || l.descontado).length;
+  // Lo mismo anotado a mano en Compras (no se junta: ver anotadoAMano); se avisa en su línea.
+  const [aMano] = useState(() => {
+    const m = new Map<string, string>();
+    for (const l of lineas) {
+      const c = anotadoAMano(estado.compras, l.nombre);
+      if (c) m.set(l.clave, avisoAMano(c));
+    }
+    return m;
+  });
 
   const elegidas = lineas.filter((l) => incluir.has(l.clave) && !(l.yaComprado && l.cantidad === 0));
   // El usuario desmarcó algo que partió marcado (ver parteMarcada).
@@ -948,6 +958,7 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
                       </div>
                       <div className="truncate text-sm text-tinta-suave">
                         {l.deLaLlave && "🚰 márcala sólo si la compras · "}
+                        {aMano.has(l.clave) && `${aMano.get(l.clave)} · `}
                         {l.descontado && !todoComprado && `ya compraste ${l.descontado} · `}
                         {l.recetas.join(" · ")}
                       </div>

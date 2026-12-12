@@ -340,7 +340,10 @@ Lo que deja preparado la parte 1 (no hay que volver a subir el esquema):
   en `texto`**, para que la versión publicada lo vea y el servidor pueda reponer el `alimentoId` si ella guarda
   el menú sin cambiar ese texto (`conservarAlimentosPlan`, `lib/comidas.ts`).
 - `alimentos` y `glosario` sin guardar no existen (no se crean vacías): la primera vez que se guarde una, la
-  pantalla tiene que partir de `estado.alimentos ?? []`.
+  pantalla tiene que partir de `estado.alimentos ?? []`. Las únicas que las crean vacías, a propósito, son
+  *Empezar mi familia* (`lib/familiaNueva.ts`) y *Volver a los datos de ejemplo*: al reemplazar todo una colección
+  que no viene se conserva, y ahí no se debe heredar nada; *Deshacer* (respaldo o ejemplo) la vuelve a dejar vacía
+  si antes no había.
 
 ### Fase 5 · Fotos en la pared
 - Álbum en Supabase Storage; se suben desde el iPhone (app web en la pantalla de inicio). Opcional: leer un álbum
@@ -384,9 +387,13 @@ Lo que encontraron los probadores, reproducido en el navegador antes y después 
   rechaza (19-nov-2026) quedó en el pasado y `prioridad()` lo deja al final, así que la primera sincronización ya no
   lo alcanzaba y un solo intento cubría los dos cambios (lo correcto). La prueba ahora fija el reloj
   (`pruebas/reloj.ts`) y comprueba que la primera sincronización sí intenta ese día.
-- Queda: *Generar lista* (Menú) puede dejar un ítem del menú junto a uno igual escrito a mano (es del módulo de
-  Menú y cantidades); *Empezar mi familia* no guarda las recetas de ejemplo; la barra de pestañas del celular usa
-  letra de 12 px desde antes (6 pestañas en 320 px).
+- Al juntarlo con las partes de cantidades, *Varias recetas* y Recetas: *Generar lista* (Menú) avisa en la línea
+  de un ingrediente que ya está anotado a mano y por comprar («✍️ ya está en la lista (a mano, 1,5 kg)»,
+  `anotadoAMano` en `lib/comprasAgregar.ts`); no lo junta, porque al volver a generar se reemplaza lo del menú y
+  la suma se perdería: la familia lo desmarca si no hace falta. Compras usa el lector común de cantidades
+  (`interpretarCompra`, `lib/cantidades.ts`) y muestra los avisos con coma («1,5 kg»).
+- Queda: *Empezar mi familia* no guarda las recetas de ejemplo; la barra de pestañas del celular usa letra de
+  12 px desde antes (6 pestañas en 320 px).
 
 ### Pendiente · Cambiar sólo un día de un evento que se repite (pedido de la familia, 10 nov 2026)
 Ejemplo: las niñas van al colegio de 8:30 a 15:00 todos los días, pero hoy salen más temprano; o hay un feriado

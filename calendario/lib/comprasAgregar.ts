@@ -38,6 +38,20 @@ export function igualesPorComprar(lista: readonly ItemCompra[], nombre: string):
 }
 
 /**
+ * Lo anotado a mano y por comprar con ese nombre, para avisarlo en «Generar lista» (Menú): ahí no se junta,
+ * porque al volver a generar se reemplaza lo del menú y la suma se perdería; la familia decide si lo manda.
+ */
+export function anotadoAMano(lista: readonly ItemCompra[], nombre: string): ItemCompra | undefined {
+  return igualesPorComprar(lista, nombre).find((c) => c.origen === "manual");
+}
+
+/** «✍️ ya está en la lista (a mano, 1 kg)» para la línea de «Generar lista». */
+export function avisoAMano(c: ItemCompra): string {
+  const cant = cantidadDe(c);
+  return `✍️ ya está en la lista (a mano${cant ? `, ${cant}` : ""})`;
+}
+
+/**
  * Agrega `nuevo` a la lista sin repetir lo que ya está por comprar:
  * - si hay uno escrito a mano con el mismo nombre, se juntan (2 kg + 1 kg = 3 kg; 1 kg + 500 g = 1,5 kg;
  *   «papas» + «2 kg papas» = 2 kg) o, si lo nuevo no trae cantidad, no se cambia nada;
