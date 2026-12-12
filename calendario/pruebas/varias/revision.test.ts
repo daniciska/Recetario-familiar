@@ -25,7 +25,9 @@ import {
   porcionesFamilia,
   quitarCantidadSugerida,
   recetasAGuardar,
+  resumenTarjeta,
   sinCantidad,
+  sinDudas,
   tandas,
   tarjetasDe,
   textoGuardado,
@@ -339,6 +341,42 @@ await caso("un nombre vacío o sólo con emoji no se pide ni se guarda (ronda 3)
   ok("no van a la tanda de «✨ Completar»", !necesitaGemini(emoji) && !necesitaGemini(vacio) && necesitaGemini(ts[2]) && necesitaGemini(ts[3]));
   igual("no se guardan (la tarjeta dice «Ponle nombre»)", recetasAGuardar([emoji, vacio, ts[2]], 4, [], nuevoId).nuevas.map((r) => r.nombre), ["Cazuela"]);
   ok("el motivo dice qué hacer", /Ponle nombre/.test(MOTIVO_SIN_NOMBRE));
+});
+
+// Ronda 3: en el teléfono la revisión era larguísima. Una tarjeta sin nada que revisar se ve plegada, con un
+// resumen de una línea; las que tienen dudas, sugerencias, avisos o falta algo se ven abiertas.
+await caso("plegar las tarjetas sin dudas (ronda 3)", () => {
+  const ts = tarjetasDe(
+    leerVarias(
+      [
+        "Cazuela de vacuno: 1 kg de pollo, 4 papas, zapallo",
+        "Charquicán",
+        "Pebre\n- 3 tomates\n- lo que haya de cilantro en la feria, ojalá harto porque a todos les gusta",
+        "Cazuela: 1 kg de pollo, 1 zapallo",
+        "Leche asada: 1 l de leche, 6 huevos, 1 taza de azúcar",
+      ].join("\n\n"),
+    ),
+    EXISTENTES,
+    nuevoId,
+  );
+  igual("nombres", ts.map((t) => t.nombre), ["Cazuela de vacuno", "Charquicán", "Pebre", "Cazuela", "Leche asada"]);
+  const [cazuela, charquican, pebre, yaEsta, leche] = ts;
+  ok("con todo leído y nada que revisar: plegada", sinDudas(cazuela) && sinDudas(leche), [cazuela, leche]);
+  ok("sólo el nombre (falta todo): abierta", !sinDudas(charquican), charquican);
+  ok("una línea que no se entendió: abierta", pebre.dudosas.length > 0 && !sinDudas(pebre), pebre.dudosas);
+  ok("ya existe (hay que elegir): abierta", !!yaEsta.existente && !sinDudas({ ...yaEsta, incluir: true, siExiste: "nueva" }), yaEsta);
+  const conSugerido = { ...cazuela, ingredientes: cazuela.ingredientes.map((f, i) => (i === 2 ? { ...f, cantidad: 500, unidad: "g" as const, cantidadSugerida: true } : f)) };
+  ok("con una cantidad sugerida por aceptar: abierta", !sinDudas(conSugerido));
+  ok("aceptada la sugerencia: plegada otra vez", sinDudas({ ...conSugerido, ingredientes: conSugerido.ingredientes.map(aceptarFila) }));
+  ok("con un aviso (no se pudo completar): abierta", !sinDudas({ ...cazuela, estado: "fallo", aviso: "Sin conexión" }));
+  ok("buscando: abierta", !sinDudas({ ...cazuela, estado: "completando" }));
+  ok("sin nombre: abierta", !sinDudas({ ...cazuela, nombre: "🍲" }));
+  // El resumen dice cuántos ingredientes, cuáles y si alguno va sin cantidad.
+  igual("resumen", resumenTarjeta(cazuela), "3 ingredientes (1 sin cantidad): Pollo, Papas, Zapallo");
+  igual("resumen sin «sin cantidad»", resumenTarjeta(leche), "3 ingredientes: Leche, Huevos, Azúcar");
+  igual("resumen de uno", resumenTarjeta({ ...leche, ingredientes: leche.ingredientes.slice(0, 1) }), "1 ingrediente: Leche");
+  const conPasos = tarjetasDe(leerVarias("Sopaipillas\nIngredientes:\n500 g de harina\n1 taza de zapallo\nPreparación:\n1. Cocer el zapallo\n2. Amasar"), [], nuevoId)[0];
+  igual("resumen con pasos", resumenTarjeta(conPasos), "2 ingredientes: Harina, Zapallo · 2 pasos");
 });
 
 seccion("5. Las recetas guardadas sirven en el Menú y en Generar lista");

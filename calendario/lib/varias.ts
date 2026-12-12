@@ -1261,6 +1261,30 @@ export const nombreParaPedir = (n: string) => {
 };
 
 /** Ingredientes sin cantidad (lo escrito sin número, que no es «al gusto»), que se pueden pedir a la app. */
+/**
+ * Una tarjeta sin nada que revisar (incluida, con nombre e ingredientes, sin líneas dudosas, avisos ni
+ * sugerencias por aceptar, y que no existía): en la revisión se ve plegada, con un resumen de una línea
+ * (resumenTarjeta), para que pegar muchas no deje una lista larguísima en el teléfono. Se abre al tocarla.
+ */
+export const sinDudas = (t: Tarjeta) =>
+  t.incluir &&
+  !t.existente &&
+  t.estado === "lista" &&
+  !t.aviso &&
+  !t.dudosas.length &&
+  t.ingredientes.length > 0 &&
+  !!nombreParaPedir(t.nombre) &&
+  t.ingredientes.every((f) => !porAceptar(f) && !!f.nombre.trim());
+
+/** «3 ingredientes (1 sin cantidad): Pollo, Papas, Zapallo · 2 pasos». */
+export function resumenTarjeta(t: Pick<Tarjeta, "ingredientes" | "pasos">): string {
+  const ing = t.ingredientes.filter((f) => f.nombre.trim());
+  const sin = ing.filter((f) => f.cantidad == null && f.unidad !== "al gusto").length;
+  const n = ing.length === 1 ? "1 ingrediente" : `${ing.length} ingredientes`;
+  const pasos = t.pasos.length ? ` · ${t.pasos.length === 1 ? "1 paso" : `${t.pasos.length} pasos`}` : "";
+  return `${n}${sin ? ` (${sin} sin cantidad)` : ""}: ${ing.map((f) => f.nombre.trim()).join(", ")}${pasos}`;
+}
+
 export const sinCantidad = (t: Tarjeta) => t.ingredientes.filter((i) => i.cantidad == null && i.unidad !== "al gusto" && nombreParaPedir(i.nombre));
 
 // ---------- Pedido y respuesta de la app (Gemini) ----------

@@ -171,7 +171,7 @@ export function Modal({
         {/* Teléfono angosto (≤ 352 px, p. ej. 320): los botones del pie con letra de 15 px y menos relleno, para
             que «Borrar · Cancelar · Guardar» o «Cancelar · Mandar 35 a la lista» quepan en una fila. */}
         {pie && (
-          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-borde px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] cel:gap-2 cel:px-seguro cel:pt-2.5 cel:pb-[max(0.625rem,env(safe-area-inset-bottom))] cel:max-[22rem]:[&_button]:px-2.5 cel:max-[22rem]:[&_button]:text-[0.9375rem]">
+          <div data-pie-ventana="" className="flex flex-wrap items-center justify-end gap-3 border-t border-borde px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] cel:gap-2 cel:px-seguro cel:pt-2.5 cel:pb-[max(0.625rem,env(safe-area-inset-bottom))] cel:max-[22rem]:[&_button]:px-2.5 cel:max-[22rem]:[&_button]:text-[0.9375rem]">
             {pie}
           </div>
         )}

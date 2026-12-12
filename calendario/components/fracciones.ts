@@ -8,20 +8,47 @@ export const FRACCIONES_BOTONES: [string, string][] = [
 ];
 
 /**
- * Con el teclado abierto (teléfono), que los botones de fracción de ese campo queden a la vista: si el teclado
- * los tapa, se corre un poco lo que tiene scroll (la ventana o la hoja). Sin teclado no hace nada.
+ * El borde de abajo de lo que se ve de `el`: lo más alto entre el fondo de la pantalla que deja el teclado
+ * (visualViewport), el fondo de la caja con scroll que lo contiene y el borde de arriba de un pie fijo de la ventana
+ * (los botones «Guardar» de una ventana van fuera del scroll y tapan lo que queda detrás).
+ */
+export function bordeVisible(el: HTMLElement, caja: HTMLElement | null, vv: { offsetTop: number; height: number }): number {
+  let borde = vv.offsetTop + vv.height;
+  if (caja) borde = Math.min(borde, caja.getBoundingClientRect().bottom);
+  const pie = el.closest('[role="dialog"]')?.querySelector<HTMLElement>("[data-pie-ventana]");
+  if (pie && !pie.contains(el)) {
+    const r = pie.getBoundingClientRect();
+    if (r.height > 0 && r.top > el.getBoundingClientRect().top) borde = Math.min(borde, r.top);
+  }
+  return borde;
+}
+
+/**
+ * Con el teclado abierto (teléfono), que los botones de fracción de ese campo queden a la vista, 8 px sobre el
+ * borde de lo que se ve (bordeVisible: el teclado, el pie de la ventana o el fondo de la hoja): si quedan detrás,
+ * se corre lo que tiene scroll (la hoja o la ventana). Espera a que el teclado termine de abrirse (el
+ * visualViewport deja de cambiar) para correr una sola vez. Sin teclado y a la vista, no hace nada.
  */
 export function verFracciones(id: string) {
   if (typeof window === "undefined") return;
-  window.setTimeout(() => {
+  const vv = window.visualViewport;
+  const mirar = () => {
+    vv?.removeEventListener("resize", alCambiar);
+    window.clearTimeout(tope);
     const el = document.querySelector<HTMLElement>(`[data-fracciones="${CSS.escape(id)}"]`);
-    const vv = window.visualViewport;
     if (!el || !vv) return;
-    const abajo = vv.offsetTop + vv.height - 8;
-    const sobra = el.getBoundingClientRect().bottom - abajo;
+    let caja = el.parentElement;
+    while (caja && !(/(auto|scroll)/.test(getComputedStyle(caja).overflowY) && caja.scrollHeight > caja.clientHeight)) caja = caja.parentElement;
+    const sobra = el.getBoundingClientRect().bottom - (bordeVisible(el, caja, vv) - 8);
     if (sobra <= 0) return;
-    let p = el.parentElement;
-    while (p && !(/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight)) p = p.parentElement;
-    (p ?? document.scrollingElement)?.scrollBy({ top: sobra, behavior: "smooth" });
-  }, 350);
+    (caja ?? document.scrollingElement)?.scrollBy({ top: sobra, behavior: "smooth" });
+  };
+  let espera = window.setTimeout(mirar, 350);
+  // El teclado se abre de a poco: cada cambio del visualViewport corre la espera (hasta 1,2 s).
+  const alCambiar = () => {
+    window.clearTimeout(espera);
+    espera = window.setTimeout(mirar, 150);
+  };
+  const tope = window.setTimeout(() => vv?.removeEventListener("resize", alCambiar), 1200);
+  vv?.addEventListener("resize", alCambiar);
 }

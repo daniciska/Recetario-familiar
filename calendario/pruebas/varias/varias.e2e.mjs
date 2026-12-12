@@ -228,9 +228,22 @@ await caso("pegar y revisar", async () => {
   ok("el saludo no se usó (y se dice)", (await ver(d.getByText("Estas líneas no son de ninguna receta (no se usaron):"))) && (await ver(d.getByText("Recetas para la semana 😊"))));
   ok("el resumen dice 10 recetas", await ver(d.getByText(/^10 recetas/)));
 
-  // Lo escrito, tal cual.
+  // Lo escrito, tal cual. Sin nada que revisar, la tarjeta viene plegada con un resumen de una línea (ronda 3:
+  // en el teléfono la revisión era larguísima); se abre al tocarlo.
   const caz = tarjeta(p, "Cazuela");
-  ok("«Cazuela: pollo, zapallo…»: sus 5 ingredientes, sin «sugerido»", (await caz.locator("li").count()) === 5 && (await caz.getByText("sugerido", { exact: true }).count()) === 0);
+  const plegada = (t) => t.locator('button[aria-expanded="false"]');
+  ok(
+    "«Cazuela» viene plegada: «5 ingredientes (5 sin cantidad): Pollo, Zapallo, Papas, Choclo, Arroz»",
+    (await caz.locator("li").count()) === 0 && /^5 ingredientes \(5 sin cantidad\): Pollo, Zapallo, Papas, Choclo, Arroz\s*Ver ▾$/.test((await plegada(caz).innerText()).trim()),
+    await caz.innerText(),
+  );
+  for (const n of ["Porotos granados", "Sopa de pollo", "Queque de plátano"]) ok(`«${n}» viene plegada`, (await plegada(tarjeta(p, n)).count()) === 1);
+  ok("las que tienen algo que revisar vienen abiertas (Lentejas, Charquicán)", (await plegada(tarjeta(p, "Lentejas")).count()) === 0 && (await plegada(tarjeta(p, "Charquicán")).count()) === 0);
+  await plegada(caz).click();
+  ok("al tocar el resumen se abre: sus 5 ingredientes, sin «sugerido»", (await caz.locator("li").count()) === 5 && (await caz.getByText("sugerido", { exact: true }).count()) === 0 && (await caz.locator('button[aria-expanded="true"]').count()) === 1);
+  await caz.locator('button[aria-expanded="true"]').click();
+  ok("«Ocultar ▴» la vuelve a plegar", (await caz.locator("li").count()) === 0);
+  for (const n of ["Porotos granados", "Sopa de pollo", "Queque de plátano"]) await plegada(tarjeta(p, n)).click();
   const por = tarjeta(p, "Porotos granados");
   ok("«Porotos granados - 500 g …»: con sus cantidades", (await ver(por.getByText("500 g"))) && (await ver(por.getByText("¼"))));
   const sopa = tarjeta(p, "Sopa de pollo");
@@ -386,6 +399,31 @@ await caso("celular", async () => {
   ok("revisa en el teléfono", await ver(d.getByRole("button", { name: /^Guardar \d+ recetas?$/ }), 20_000));
   ok("sin desborde", await sinDesborde(c));
   await captura(c, "cel-1-revisar");
+  // Ronda 3: la revisión más corta en el teléfono. Lo sugerido va en una sola fila (cantidad, ingrediente, ✓ y ✕
+  // juntos) y una tarjeta sin nada que revisar («Humitas», con todo escrito) viene plegada en una línea.
+  const unaFila = async (ancho) => {
+    const filas = await tarjeta(c, "Pantrucas").locator("li").evaluateAll((lis) =>
+      lis.map((li) => {
+        const b = li.querySelector("button")?.getBoundingClientRect();
+        const cant = li.querySelector("span")?.getBoundingClientRect();
+        const r = li.getBoundingClientRect();
+        return { alto: Math.round(r.height), boton: b ? Math.round(b.top - r.top) : null, mismaFila: b && cant ? Math.abs(b.top + b.height / 2 - (cant.top + cant.height / 2)) < 14 : false };
+      }),
+    );
+    ok(`${ancho}: lo sugerido de «Pantrucas» va en una fila (${filas.length} ingredientes)`, filas.length > 0 && filas.every((f) => f.mismaFila && f.boton !== null && f.alto <= 60), filas);
+  };
+  await unaFila("390");
+  const hum = tarjeta(c, "Humitas");
+  const resumen = hum.locator('button[aria-expanded="false"]');
+  const altoResumen = (await resumen.boundingBox())?.height ?? 0;
+  ok("«Humitas» viene plegada: una línea de resumen", (await hum.locator("li").count()) === 0 && altoResumen >= 44 && altoResumen < 56 && /^4 ingredientes \(1 sin cantidad\): /.test((await resumen.innerText()).trim()), { altoResumen, texto: await resumen.innerText() });
+  await c.setViewportSize({ width: 320, height: 568 });
+  await c.waitForTimeout(300);
+  await unaFila("320");
+  ok("320: sin desborde", await sinDesborde(c));
+  await captura(c, "cel-1b-revisar-320");
+  await c.setViewportSize({ width: 390, height: 844 });
+  await c.waitForTimeout(300);
   await tarjeta(c, "Humitas").getByRole("button", { name: "✏️ Cambiar" }).click();
   await tarjeta(c, "Humitas").getByLabel("Cantidad", { exact: true }).first().click();
   ok("editar una receta en el teléfono no se desborda", await sinDesborde(c));

@@ -135,6 +135,9 @@ export const TEXTOS_VARIAS = {
   noEntendi: "No entendí estas líneas:",
   quitarLinea: "Quitar esta línea",
   sugerido: "sugerido",
+  /** Tarjeta plegada (sin nada que revisar): el resumen se abre al tocarlo. */
+  verIngredientes: "Ver",
+  ocultarIngredientes: "Ocultar",
   leyendaSugerido: "lo propuso la app: se guarda así si no lo quitas con ✕. El ≈ quiere decir que la cantidad es aproximada.",
   aceptar: "Aceptar",
   aceptarTodo: "✓ Aceptar lo sugerido",

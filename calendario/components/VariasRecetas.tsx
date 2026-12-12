@@ -38,7 +38,9 @@ import {
   quitarCantidadSugerida,
   porcionesFamilia,
   recetasAGuardar,
+  resumenTarjeta,
   sinCantidad,
+  sinDudas,
   tandas,
   tarjetasDe,
   type FilaVarias,
@@ -439,6 +441,13 @@ function TarjetaVarias({
   const cambiarFila = (id: string, fn: (f: FilaVarias) => FilaVarias) =>
     alCambiar((x) => ({ ...x, ingredientes: x.ingredientes.map((f) => (f.id === id ? fn(f) : f)) }));
   const haySugeridos = t.ingredientes.some(porAceptar);
+  // Sin nada que revisar, la tarjeta empieza plegada (un resumen de una línea que se abre al tocarlo). Si después
+  // aparece algo que revisar (una falla, lo que propone la app), se abre sola; si se arregla mientras está
+  // abierta, no se pliega de golpe bajo el dedo.
+  const [abierta, setAbierta] = useState(() => !sinDudas(t));
+  if (!abierta && !sinDudas(t)) setAbierta(true); // apareció algo que revisar: queda abierta desde ahora
+  const plegable = sinDudas(t) && !editando;
+  const plegada = plegable && !abierta;
   const opciones: [SiExiste, string][] = [
     ["saltar", T.saltar],
     ["nueva", T.nueva],
@@ -537,7 +546,21 @@ function TarjetaVarias({
               <Boton onClick={alEditar}>{T.editar}</Boton>
             </div>
           )}
-          {t.veces > 1 && <p className="text-base text-tinta-suave cel:text-sm">{T.veces(t.veces)}</p>}
+          {plegable && (
+            <button
+              type="button"
+              aria-expanded={!plegada}
+              onClick={() => setAbierta(plegada)}
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-superficie px-3 text-left text-base transition active:scale-[0.99] cel:text-sm"
+            >
+              <span className={cx("min-w-0 flex-1", plegada ? "truncate" : "font-bold text-tinta-suave")}>
+                {/* Abierta: sólo cuántos («3 ingredientes (1 sin cantidad)»), la lista va abajo. */}
+                {plegada ? resumenTarjeta(t) : resumenTarjeta(t).split(":")[0]}
+              </span>
+              <span className="shrink-0 font-bold text-tinta-suave">{plegada ? `${T.verIngredientes} ▾` : `${T.ocultarIngredientes} ▴`}</span>
+            </button>
+          )}
+          {!plegada && t.veces > 1 && <p className="text-base text-tinta-suave cel:text-sm">{T.veces(t.veces)}</p>}
           {t.estado === "completando" && (
             <p role="status" className="animate-pulse font-bold text-tinta-suave">
               {T.buscando}
@@ -598,6 +621,7 @@ function TarjetaVarias({
               </Boton>
             </div>
           ) : (
+            !plegada &&
             t.ingredientes.length > 0 && (
               <ul className="space-y-1">
                 {t.ingredientes.map((f) => (
@@ -622,7 +646,7 @@ function TarjetaVarias({
               {T.aceptarTodo}
             </Boton>
           )}
-          {t.pasos.length > 0 && <p className="text-base text-tinta-suave cel:text-sm">{T.conPasos(t.pasos.length)}</p>}
+          {!plegada && t.pasos.length > 0 && <p className="text-base text-tinta-suave cel:text-sm">{T.conPasos(t.pasos.length)}</p>}
         </>
       )}
     </article>
@@ -632,7 +656,9 @@ function TarjetaVarias({
 /**
  * Un ingrediente para mirar: cantidad, categoría y nombre. Lo que propuso la app se ve con borde punteado y
  * «sugerido», para aceptarlo (✓) o quitarlo (✕): el ingrediente entero si lo propuso la app, o sólo la cantidad
- * si el ingrediente estaba escrito sin cantidad. En el teléfono, «sugerido ✓ ✕» pasa a la línea de abajo.
+ * si el ingrediente estaba escrito sin cantidad. Todo en una fila, también en el teléfono: ahí la palabra
+ * «sugerido» la dice el borde punteado (y la leyenda de arriba; el lector de pantalla la oye igual) y, en uno
+ * angosto (≤ 352 px), la categoría se esconde para dejarle lugar al nombre.
  */
 function FilaLeida({ f, alAceptar, alQuitar }: { f: FilaVarias; alAceptar: () => void; alQuitar: () => void }) {
   const cant = f.unidad !== "al gusto" && f.cantidad == null ? "" : conAprox(textoCantidad(f.cantidad, f.unidad), (f.estimado || f.cantidadSugerida) && f.cantidad != null);
@@ -640,7 +666,7 @@ function FilaLeida({ f, alAceptar, alQuitar }: { f: FilaVarias; alAceptar: () =>
   return (
     <li
       className={cx(
-        "flex min-h-11 flex-wrap items-center gap-x-2 rounded-xl px-2",
+        "flex min-h-11 items-center gap-x-2 rounded-xl px-2",
         f.sugerido ? "border-2 border-dashed border-borde text-tinta-suave" : "bg-superficie",
         porAceptar(f) && "py-0.5",
       )}
@@ -648,16 +674,16 @@ function FilaLeida({ f, alAceptar, alQuitar }: { f: FilaVarias; alAceptar: () =>
       <span className={cx("num w-24 shrink-0 font-extrabold cel:w-[4.75rem] cel:text-[0.9375rem]", soloCantidad && "rounded-lg border-2 border-dashed border-borde px-1 text-tinta-suave")}>
         {cant || <span className="font-normal text-tinta-suave">—</span>}
       </span>
-      <span className="shrink-0" title={f.categoria} aria-label={f.categoria}>
+      <span className={cx("shrink-0", porAceptar(f) && "cel:max-[22rem]:hidden")} title={f.categoria} aria-label={f.categoria}>
         {emojiCategoria(f.categoria)}
       </span>
-      <span className="min-w-0 flex-1 basis-32 break-words py-1">
+      <span className="min-w-0 flex-1 break-words py-1">
         {f.nombre}
         {f.nota && <span className="text-tinta-suave"> — {f.nota}</span>}
       </span>
       {porAceptar(f) && (
         <span className="ml-auto flex shrink-0 items-center gap-1">
-          <span className="rounded-full bg-superficie-2 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-tinta-suave cel:text-[0.8125rem]">{T.sugerido}</span>
+          <span className="rounded-full bg-superficie-2 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-tinta-suave cel:sr-only">{T.sugerido}</span>
           <BotonIcono etiqueta={`${soloCantidad ? T.aceptarCantidad : T.aceptar}: ${f.nombre}`} onClick={alAceptar} className="cel:size-11">
             ✓
           </BotonIcono>
