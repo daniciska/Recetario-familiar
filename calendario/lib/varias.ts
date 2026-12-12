@@ -509,6 +509,12 @@ const RE_PORCIONES = [
 ];
 
 /** El nombre de la receta, limpio, y las porciones si las traía («Cazuela (para 6)», «Cazuela - 6 porciones»). */
+const PALABRA_MULETILLA = "(?:ya|ok|oki|bueno|buena|listo|lista|oye|mija|mijo|mijita|mijito|hija|hijo|hijita|hijito|mami|mam[aá]|abuelita|chiquillos|chiquillas)";
+const MULETILLA_NOMBRE = new RegExp(
+  `^(?:${PALABRA_MULETILLA}(?:\\s+${PALABRA_MULETILLA})*[,.!]+\\s+(?:y\\s+)?(?:(?:el|la|los|las)\\s+)?|y\\s+(?:el|la|los|las)\\s+)(?=\\p{L})`,
+  "iu",
+);
+
 function nombreYPorciones(crudo: string): { nombre: string; porciones?: number } {
   let t = crudo.trim().replace(/:\s*$/, "");
   let porciones: number | undefined;
@@ -526,6 +532,8 @@ function nombreYPorciones(crudo: string): { nombre: string; porciones?: number }
   t = prolijo(
     t
       .replace(/^receta(?:\s+de\s+|:\s*)(?=\S)/i, "")
+      // «Ya, y el queque: 3 huevos…», «Ya mijita, la cazuela:»: la muletilla de la conversación no es del nombre.
+      .replace(MULETILLA_NOMBRE, "")
       // «Y de postre leche asada», «De entrada: ensalada»: el plato es lo de después.
       .replace(/^(?:y\s+)?(?:de|para|como|pa)\s+(?:el\s+|la\s+)?(?:postre|entrada|fondo|once|almuerzo|cena|bajativo|aperitivo|acompa[nñ]amiento)\s*[:,-]?\s+(?=\p{L})/iu, "")
       .replace(/\.+\s*$/, ""),
@@ -623,7 +631,10 @@ const esEncabezado = (l: Linea) => l.dosPuntos && palabras(l.texto) <= 6 && ENCA
  * «Charquicán, Cazuela, Pastel de choclo» → los nombres (sólo con comas; «Arroz con leche y canela» es uno). Los
  * trozos que son charla («Cazuela, gracias mami») no son nombres: quedan fuera.
  */
-function partirNombres(t: string): string[] {
+function partirNombres(texto: string): string[] {
+  // «Ya mija, la cazuela»: la muletilla no es otro nombre (pero «Bueno, aquí va otra» sigue siendo saludo).
+  const sin = texto.replace(MULETILLA_NOMBRE, "");
+  const t = sin !== texto && (esCharla(sin) || SALUDO.test(sinTildes(sin)) || SALUDO_SIEMPRE.test(sinTildes(sin))) ? texto : sin;
   const partes = t
     .replace(/(\d),(\d)/g, "$1\u0001$2")
     .split(/\s*[,;]\s*/)

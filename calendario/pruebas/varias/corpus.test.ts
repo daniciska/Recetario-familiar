@@ -598,6 +598,13 @@ const CORPUS: Entrada[] = [
   },
   { nombre: "L68 una palabra de ingrediente como nombre no recibe ingredientes", texto: "Cazuela\n1 pollo\n\nPapas\n\nZapallo", recetas: ["Cazuela: 1 Pollo", "Papas", "Zapallo"] },
   { nombre: "L69 «Esta es la cazuela de la abuela:» con ingredientes", texto: "Esta es la cazuela de la abuela:\n- 1 pollo\n- 4 papas", recetas: ["Cazuela de la abuela: 1 Pollo, 4 Papas"] },
+  {
+    nombre: "L70 «Ya, y el queque: 3 huevos, …» en la misma línea",
+    texto: [w("Abuela", "Cazuela", "1 pollo"), w("Abuela", "Ya, y el queque: 3 huevos, 2 tazas de harina")].join("\n"),
+    recetas: ["Cazuela: 1 Pollo", "Queque: 3 Huevos, 2 taza Harina"],
+  },
+  { nombre: "L71 «Ya mijita, la cazuela:» no deja la muletilla ni el artículo", texto: "Ya mijita, la cazuela:\n1 pollo\n4 papas", recetas: ["Cazuela: 1 Pollo, 4 Papas"] },
+  { nombre: "L72 «Mijita, la cazuela:» no es una receta «Mijita»", texto: "Mijita, la cazuela:\n1 pollo", recetas: ["Cazuela: 1 Pollo"] },
 ];
 
 seccion(`Corpus del lector de «Varias recetas» (${CORPUS.length} entradas)`);
