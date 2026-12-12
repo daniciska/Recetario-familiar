@@ -43,6 +43,10 @@ export default function VistaAjustes() {
   const [editando, setEditando] = useState<Miembro | "nuevo" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmarReset, setConfirmarReset] = useState(false);
+  /** Lo que había antes de cargar un respaldo o volver al ejemplo, para «Deshacer» (mientras no se salga de Familia). */
+  const [anterior, setAnterior] = useState<EstadoApp | null>(null);
+  /** Con la nube, un respaldo ya leído que espera la confirmación (cambia los datos de todos los equipos). */
+  const [porCargar, setPorCargar] = useState<{ estado: EstadoApp; archivo: string } | null>(null);
   const [modoPared, setModoPared] = useModoPared();
   const { proteger } = useCandado();
   const archivo = useRef<HTMLInputElement>(null);
@@ -50,6 +54,30 @@ export default function VistaAjustes() {
   const setA = (cambios: Partial<EstadoApp["ajustes"]>) => actualizar("ajustes", (p) => ({ ...p, ...cambios }));
 
   const exportar = () => descargarRespaldo(estado);
+
+  /** Reemplaza todo y deja «Deshacer» a mano. */
+  const reemplazar = async (nuevo: EstadoApp, listo: string, fallo: string) => {
+    const antes = estado;
+    const ok = await reemplazarTodo(nuevo);
+    setAnterior(ok ? antes : null);
+    setMsg(ok ? listo + noGuarda : fallo);
+  };
+
+  const deshacer = async () => {
+    if (!anterior) return;
+    const ok = await reemplazarTodo(anterior);
+    if (ok) setAnterior(null);
+    setMsg(ok ? "↩ Listo: quedó como estaba." : nube ? "No se pudo deshacer: no hay conexión con la nube. Inténtalo de nuevo." : "No se pudo deshacer. Inténtalo de nuevo.");
+  };
+
+  const cargarRespaldo = (nuevo: EstadoApp) =>
+    reemplazar(
+      nuevo,
+      nube ? "✓ Respaldo cargado en todos los equipos." : "✓ Respaldo cargado.",
+      nube
+        ? "No se pudo cargar: no hay conexión con la nube. Tus datos siguen como estaban."
+        : "No se pudo cargar: no cabe en el almacenamiento de este equipo (las fotos ocupan mucho). Tus datos siguen como estaban.",
+    );
 
   const importar = async (f: File) => {
     let crudo: unknown;
@@ -61,14 +89,10 @@ export default function VistaAjustes() {
     const r = normalizarRespaldo(crudo, estadoEjemplo().ajustes);
     if ("error" in r) return setMsg(r.error);
     // El PIN es de la casa, no de los datos: un respaldo no lo quita ni pone uno que nadie conoce.
-    const ok = await reemplazarTodo({ ...r.estado, ajustes: { ...r.estado.ajustes, pin: estado.ajustes.pin } });
-    setMsg(
-      ok
-        ? "✓ Respaldo cargado." + noGuarda
-        : nube
-          ? "No se pudo cargar: no hay conexión con la nube. Tus datos siguen como estaban."
-          : "No se pudo cargar: no cabe en el almacenamiento de este equipo (las fotos ocupan mucho). Tus datos siguen como estaban.",
-    );
+    const nuevo = { ...r.estado, ajustes: { ...r.estado.ajustes, pin: estado.ajustes.pin } };
+    // Con la nube cambia los datos de todos los equipos: primero se confirma.
+    if (nube) return setPorCargar({ estado: nuevo, archivo: f.name });
+    await cargarRespaldo(nuevo);
   };
 
   return (
@@ -179,9 +203,9 @@ export default function VistaAjustes() {
         <div className="rounded-3xl bg-superficie p-4">
           <h2 className="mb-1 text-xl font-extrabold">Respaldo</h2>
           <p className="mb-3 text-base text-tinta-suave">
-            Por ahora los datos se guardan en este dispositivo. Descarga un respaldo para pasarlos a otro (p. ej. del tablet al teléfono) o
-            por si se borra el navegador.
-            {nube && ` ${TEXTOS_DICTADOS.respaldo}`}
+            {nube
+              ? `Los datos de «${nube.familia.nombre}» están en la nube y se ven en todos los equipos unidos. Igual conviene descargar un respaldo de vez en cuando, por si algo se borra sin querer. ${TEXTOS_DICTADOS.respaldo}`
+              : "Por ahora los datos se guardan en este dispositivo. Descarga un respaldo para pasarlos a otro (p. ej. del tablet al teléfono) o por si se borra el navegador."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Boton onClick={exportar}>⬇️ Descargar respaldo</Boton>
@@ -204,36 +228,84 @@ export default function VistaAjustes() {
                 if (f) importar(f);
               }}
             />
-            {confirmarReset ? (
-              <>
-                <Boton
-                  variante="peligro"
-                  onClick={async () => {
-                    const ejemplo = estadoEjemplo();
-                    const ok = await reemplazarTodo({ ...ejemplo, ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } });
-                    setConfirmarReset(false);
-                    setMsg(ok ? "✓ Datos de ejemplo restaurados." + noGuarda : "No se pudo guardar en este equipo.");
-                  }}
-                >
-                  Sí, borrar todo
+            {/* Con la nube no se ofrece: borraría los datos de todos los equipos de la familia. */}
+            {!nube &&
+              (confirmarReset ? (
+                <>
+                  <Boton
+                    variante="peligro"
+                    onClick={async () => {
+                      const ejemplo = estadoEjemplo();
+                      setConfirmarReset(false);
+                      await reemplazar({ ...ejemplo, ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } }, "✓ Datos de ejemplo restaurados.", "No se pudo guardar en este equipo.");
+                    }}
+                  >
+                    Sí, borrar todo
+                  </Boton>
+                  <Boton variante="fantasma" onClick={() => setConfirmarReset(false)}>
+                    No
+                  </Boton>
+                </>
+              ) : (
+                <Boton variante="peligro" onClick={() => setConfirmarReset(true)}>
+                  ↺ Volver a los datos de ejemplo
                 </Boton>
-                <Boton variante="fantasma" onClick={() => setConfirmarReset(false)}>
-                  No
-                </Boton>
-              </>
-            ) : (
-              <Boton variante="peligro" onClick={() => setConfirmarReset(true)}>
-                ↺ Volver a los datos de ejemplo
-              </Boton>
-            )}
+              ))}
           </div>
-          {msg && <p className="mt-3 text-lg font-bold">{msg}</p>}
+          {msg && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2" role="status">
+              <p className="text-lg font-bold">{msg}</p>
+              {anterior && <Boton onClick={deshacer}>↩ Deshacer</Boton>}
+            </div>
+          )}
         </div>
       </div>
 
       {editando && <EditorMiembro miembro={editando === "nuevo" ? undefined : editando} alCerrar={() => setEditando(null)} />}
+      {porCargar && nube && (
+        <Modal
+          titulo="¿Cargar el respaldo para toda la familia?"
+          tituloCorto="¿Cargar el respaldo?"
+          alCerrar={() => setPorCargar(null)}
+          ancho="max-w-lg"
+          pie={
+            <>
+              <Boton variante="fantasma" onClick={() => setPorCargar(null)}>
+                Cancelar
+              </Boton>
+              <Boton
+                variante="peligro"
+                onClick={async () => {
+                  const nuevo = porCargar.estado;
+                  setPorCargar(null);
+                  await cargarRespaldo(nuevo);
+                }}
+              >
+                Sí, cargar para todos
+              </Boton>
+            </>
+          }
+        >
+          <div className="space-y-3 text-lg">
+            <p>
+              Todo lo de <strong>«{nube.familia.nombre}»</strong> se reemplaza por lo del respaldo{" "}
+              <strong className="break-all">{porCargar.archivo}</strong> <strong>en todos los equipos unidos</strong>: integrantes,
+              eventos, menú, recetas, compras, quehaceres y premios.
+            </p>
+            <p className="text-base text-tinta-suave">El respaldo trae {resumenRespaldo(porCargar.estado)}.</p>
+            <Boton onClick={exportar}>⬇️ Descargar antes una copia de lo de ahora</Boton>
+            <p className="text-base text-tinta-suave">Si te equivocas, toca «Deshacer» enseguida, antes de salir de Familia.</p>
+          </div>
+        </Modal>
+      )}
     </section>
   );
+}
+
+/** «4 integrantes, 12 eventos y 6 recetas». */
+function resumenRespaldo(e: EstadoApp): string {
+  const n = (k: number, uno: string, varios: string) => `${k} ${k === 1 ? uno : varios}`;
+  return `${n(e.miembros.length, "integrante", "integrantes")}, ${n(e.eventos.length, "evento", "eventos")} y ${n(e.recetas.length, "receta", "recetas")}`;
 }
 
 function EditorMiembro({ miembro, alCerrar }: { miembro?: Miembro; alCerrar: () => void }) {
