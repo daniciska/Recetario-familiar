@@ -126,7 +126,7 @@ export const TEXTOS_VARIAS = {
   completarAyuda: "La app propone los ingredientes de las que vienen sólo con el nombre, y lee las líneas que no entendí. Tú lo revisas antes de guardar.",
   proponerCantidades: (n: number) => `✨ Proponer cantidades (${plural(n, "1 ingrediente", "# ingredientes")})`,
   proponerCantidadesAyuda:
-    "Lo que escribiste sin cantidad no se marca solo al «Generar lista». La app puede proponer cuánto (queda marcado con ≈).",
+    "Lo que escribiste sin cantidad sale en la lista de compras sin decir cuánto comprar. La app puede proponer cuánto (queda marcado con ≈).",
   sinNube:
     "Este equipo no está conectado a la familia (Familia → ☁️), así que la app no puede proponer ingredientes: las recetas con sólo el nombre quedan para completarlas a mano.",
   buscando: "✨ Buscando los ingredientes…",
@@ -172,7 +172,7 @@ export const TEXTOS_VARIAS = {
     region: "Google no ofrece el plan gratis de Gemini para esta cuenta. Escribe los ingredientes a mano.",
     sin_saldo: "Se acabó el saldo de Gemini. Escribe los ingredientes a mano.",
     permiso: "Google no dejó usar Gemini con esta clave. Escribe los ingredientes a mano.",
-    cuota_dia: "Se usó la cuota gratis de Gemini de hoy.",
+    cuota_dia: "Se usó la cuota gratis de Gemini de hoy: escribe los ingredientes a mano o vuelve a intentarlo mañana.",
     ocupado: "Gemini (Google) está saturado en este momento: no es un error del panel. Toca «Reintentar» en un rato.",
     se_corto: "Se cortó antes de terminar. Toca «Reintentar».",
     formato: "La app no pudo leer estas recetas. Completa los ingredientes a mano.",

@@ -940,7 +940,8 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
                         {l.nombre}{" "}
                         {todoComprado ? (
                           <span className="font-bold text-ok">✓ ya en el carro</span>
-                        ) : (
+                        ) : l.cantidad == null && l.unidad !== "al gusto" ? null : (
+                          // Sin cantidad escrita (p. ej. «Cazuela: pollo, papas»): sólo el nombre, como en la lista.
                           <span className="num font-bold text-acento">{conAprox(textoCantidad(l.cantidad, l.unidad), l.estimado && l.cantidad != null)}</span>
                         )}
                       </div>

@@ -212,7 +212,11 @@ export function esPlato(nombre: string): boolean {
 
 /** ¿Parece un ingrediente suelto («Zapallo», «Papas», «Ají de color»)? */
 function pareceIngrediente(t: string): boolean {
-  if (palabras(t) > 4 || esPlato(t)) return false;
+  if (esPlato(t)) return false;
+  // «Aceite y sal al gusto», «Cilantro a gusto»: un ingrediente (aunque tenga más de 4 palabras).
+  const ag = AL_GUSTO.exec(t);
+  if (ag && ag.index > 0 && palabras(t.slice(0, ag.index)) <= 5) return true;
+  if (palabras(t) > 4) return false;
   if (empiezaConCantidad(t)) return true;
   return adivinarCategoriaIngrediente(t) !== "Otros";
 }
@@ -460,7 +464,18 @@ function nuevaReceta(nombreCrudo: string, emoji?: string): RecetaLeida | null {
   return { nombre, ...(emoji ? { emoji } : {}), ...(porciones ? { porciones } : {}), ingredientes: [], dudosas: [], pasos: [], veces: 1 };
 }
 
+/** «Sal y pimienta al gusto», «aceite y sal a gusto»: dos ingredientes cortos, los dos al gusto. */
+const DOS_AL_GUSTO = /^((?:\p{L}+\s?){1,3}?)\s+y\s+((?:\p{L}+\s?){1,3}?)\s*((?:a|al)\s+gusto)\.?$/iu;
+
 function agregarIngrediente(r: RecetaLeida, texto: string, conComa: boolean) {
+  const dos = DOS_AL_GUSTO.exec(prolijo(texto.trim().replace(/^[-–—•·*▪▫◦●○►▶➤✓✔☑+>]\s*/u, "")));
+  if (dos && !esPlato(dos[1]) && !esPlato(dos[2])) {
+    for (const parte of [dos[1], dos[2]]) {
+      const { ing } = leerIngrediente(`${parte.trim()} ${dos[3]}`, false);
+      if (ing) r.ingredientes.push({ ...ing, escrito: texto.trim() });
+    }
+    return;
+  }
   const { ing, dudosa } = leerIngrediente(texto, conComa);
   if (ing) r.ingredientes.push(ing);
   else if (dudosa && texto.trim()) r.dudosas.push(texto.trim().slice(0, 200));
@@ -637,7 +652,8 @@ function leerBloque(
 
   // ¿Las líneas lisas del mismo nivel que el nombre son ingredientes (nombre + ingredientes) o más nombres?
   const lisas = b.filter((l) => nivel(l) === nivel(b[0]) && !separarNombre(l.texto) && !CAB_INGREDIENTES.test(l.texto) && !CAB_PREPARACION.test(l.texto));
-  const restoLisas = lisas.slice(1).filter((l) => !empiezaConCantidad(l.texto));
+  // (Una oración en medio, «y eso que le echaba la abuela…», no cuenta: no es ni nombre ni ingrediente.)
+  const restoLisas = lisas.slice(1).filter((l) => !empiezaConCantidad(l.texto) && !esOracion(l.texto));
   // Una lista numerada es de nombres («1. Cazuela / 2. Lentejas»): los ingredientes casi nunca van numerados.
   const sonIngredientes =
     b[0].marca !== "num" &&
@@ -744,16 +760,17 @@ function leerBloque(
         empezar(l, t, true);
         continue;
       }
+      // Una oración no es un nombre: queda como línea que no se entendió (Gemini la lee).
+      if (esOracion(t) && !evidente) {
+        actual.dudosas.push(t.slice(0, 200));
+        continue;
+      }
       if (mismoNivel && !evidente && !cabecera && !sonIngredientes && l.marca !== "vineta") {
         empezar(l, t, true);
         continue;
       }
       if (mismoNivel && !evidente && !cabecera && !sonIngredientes && l.marca === "vineta" && nivelReceta === nivel(l)) {
         empezar(l, t, true);
-        continue;
-      }
-      if (esOracion(t) && !evidente) {
-        actual.dudosas.push(t.slice(0, 200));
         continue;
       }
       agregarLinea(actual, t);

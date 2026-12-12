@@ -163,6 +163,13 @@ const CASOS: [string, string, string[]][] = [
     ["Cazuela: 1 unidad Pollo ¿lo que haya en el refri de verduras, ojalá zapallo y choclo si hay en la feria"],
   ],
   ["sólo un número", "Cazuela\n- 2 kg\n- papas", ["Cazuela: - unidad Papas ¿2 kg"]],
+  [
+    "una oración entre ingredientes lisos no es otra receta",
+    "Ensalada chilena\n3 tomates\n1 cebolla\ny eso que le echaba la abuela al final para que quede rica\nAceite y sal al gusto",
+    ["Ensalada chilena: 3 unidad Tomates | 1 unidad Cebolla | - al gusto Aceite | - al gusto Sal ¿y eso que le echaba la abuela al final para que quede rica"],
+  ],
+  ["«sal y pimienta a gusto» son dos", "Tortilla de papas\n4 papas\n3 huevos\nsal y pimienta a gusto", ["Tortilla de papas: 4 unidad Papas | 3 unidad Huevos | - al gusto Sal | - al gusto Pimienta"]],
+  ["«arroz con leche a gusto» no se parte", "Postre\n- arroz con leche al gusto", ["Postre: - al gusto Arroz con leche"]],
   ["«Ingredientes:» sin nombre", "Ingredientes: pollo, papas", []],
   ["sólo signos", "-----\n***\n12345", []],
   ["vacío", "   \n\n  ", []],
