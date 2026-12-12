@@ -38,7 +38,7 @@ export class RepositorioNube implements Repositorio {
   private calendarios: CalendarioConectado[] = [];
   private oyentesCalendarios = new Set<(c: CalendarioConectado[]) => void>();
   /** Revisa cambios ya (lo deja listo `suscribir`): después de sincronizar con iCloud. */
-  private revisarAhora?: () => void;
+  private revisarAhora?: () => Promise<void>;
   private sincronizarPendiente?: ReturnType<typeof setTimeout>;
 
   constructor(private sesion: SesionNube) {
@@ -55,8 +55,8 @@ export class RepositorioNube implements Repositorio {
     return () => this.oyentesConexion.delete(f);
   }
 
-  revisar() {
-    this.revisarAhora?.();
+  revisar(): Promise<void> {
+    return this.revisarAhora?.() ?? Promise.resolve();
   }
 
   alCambiarCalendarios(f: (c: CalendarioConectado[]) => void) {
@@ -241,9 +241,16 @@ export class RepositorioNube implements Repositorio {
   suscribir(alCambiar: (estado: EstadoApp) => void) {
     let ultimoCompleto = Date.now();
     let revisando = false;
+    // La revisión en curso: quien pide revisar mientras tanto espera ésa (no se piden dos a la vez).
+    let enCurso: Promise<void> = Promise.resolve();
 
-    const revisar = async () => {
-      if (revisando || this.enVuelo > 0 || document.hidden) return;
+    const revisar = (): Promise<void> => {
+      if (revisando) return enCurso;
+      if (this.enVuelo > 0 || document.hidden) return Promise.resolve();
+      enCurso = revisarUnaVez();
+      return enCurso;
+    };
+    const revisarUnaVez = async () => {
       revisando = true;
       try {
         let claves: ClaveColeccion[];
@@ -275,7 +282,7 @@ export class RepositorioNube implements Repositorio {
       }
     };
 
-    this.revisarAhora = () => void revisar();
+    this.revisarAhora = revisar;
     const t = setInterval(revisar, CADA);
     const alVolver = () => {
       if (document.visibilityState === "visible") void revisar();

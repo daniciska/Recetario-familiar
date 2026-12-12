@@ -20,7 +20,7 @@ import {
   type Puesta,
 } from "@/lib/recetas-juntar";
 import { MAX_PORCIONES, deshacerVarias, textoGuardado, type Guardado } from "@/lib/varias";
-import { TEXTOS_VARIAS } from "@/lib/varias-cliente";
+import { TEXTOS_VARIAS, guardarBorradorVarias, type BorradorVarias } from "@/lib/varias-cliente";
 import { nuevoId } from "@/lib/ejemplo";
 import { subirFoto } from "@/lib/datos/nube";
 import * as cliente from "@/lib/dictados/cliente";
@@ -41,7 +41,7 @@ import { useDictados } from "@/lib/dictados/useDictados";
 import DictarReceta from "./DictarReceta";
 import ImportarReceta from "./ImportarReceta";
 import VariasRecetas from "./VariasRecetas";
-import { FRACCIONES_BOTONES } from "./fracciones";
+import { FRACCIONES_BOTONES, verFracciones } from "./fracciones";
 import { AvisoDictados, ModalDictados } from "./Dictados";
 import { OriginalReceta, mensajeNube } from "./Escuchar";
 import { AreaTexto, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Selector, Vacio, cx } from "./ui";
@@ -61,7 +61,7 @@ export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" 
 type Editando = Receta | "nueva" | { revision: DictadoPublico };
 
 export default function VistaRecetas() {
-  const { estado, actualizar } = useDatos();
+  const { estado, actualizar, nube, actual } = useDatos();
   const { proteger } = useCandado();
   const dictados = useDictados(true);
   const [busqueda, setBusqueda] = useState("");
@@ -72,17 +72,19 @@ export default function VistaRecetas() {
   const [verDictados, setVerDictados] = useState(false);
   const [varias, setVarias] = useState(false);
   // «Se agregaron N recetas · Deshacer» (como «Repetir semana» en el Menú): 15 s para deshacer.
-  const [aviso, setAviso] = useState<{ texto: string; guardado?: Guardado } | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; guardado?: Guardado; revisado?: BorradorVarias } | null>(null);
   const relojAviso = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ponerAviso = (a: { texto: string; guardado?: Guardado } | null) => {
+  const ponerAviso = (a: { texto: string; guardado?: Guardado; revisado?: BorradorVarias } | null) => {
     if (relojAviso.current) clearTimeout(relojAviso.current);
     setAviso(a);
     if (a) relojAviso.current = setTimeout(() => setAviso(null), a.guardado ? 15_000 : 5_000);
   };
   useEffect(() => () => void (relojAviso.current && clearTimeout(relojAviso.current)), []);
-  const deshacer = async (g: Guardado) => {
-    // Las que ya están en el menú no se quitan (el menú quedaría apuntando a nada).
-    const enMenu = new Set(Object.values(estado.plan).flatMap((c) => itemsLlenos(c).map((i) => i.recetaId ?? "")));
+  const deshacer = async (g: Guardado, revisado?: BorradorVarias) => {
+    // Las que ya están en el menú no se quitan (el menú quedaría apuntando a nada). Con lo último de la nube: otro
+    // equipo pudo ponerlas en el menú hace un momento.
+    await nube?.revisar().catch(() => {});
+    const enMenu = new Set(Object.values(actual().plan).flatMap((c) => itemsLlenos(c).map((i) => i.recetaId ?? "")));
     const r = { deshechas: 0, quedan: 0 };
     const ok = await actualizar("recetas", (lista) => {
       const d = deshacerVarias(lista, g, enMenu);
@@ -90,7 +92,13 @@ export default function VistaRecetas() {
       r.quedan = d.quedan;
       return d.lista;
     });
-    ponerAviso({ texto: ok ? TEXTOS_VARIAS.deshecho(r.deshechas, r.quedan) : TEXTOS_VARIAS.noSeGuardo });
+    // Lo revisado vuelve a «📋 Varias recetas» (no hay que pegarlo y revisarlo otra vez).
+    // (Sólo si se deshizo todo: si alguna se quedó, guardarlo de nuevo la repetiría.)
+    const devolver = ok && r.deshechas > 0 && r.quedan === 0 && !!revisado;
+    if (devolver) guardarBorradorVarias(revisado);
+    ponerAviso({
+      texto: ok ? `${TEXTOS_VARIAS.deshecho(r.deshechas, r.quedan)}${devolver ? ` ${TEXTOS_VARIAS.revisadoSigue}` : ""}` : TEXTOS_VARIAS.noSeGuardo,
+    });
   };
 
   // Por nombre y también por ingrediente («papas» encuentra el charquicán).
@@ -158,8 +166,9 @@ export default function VistaRecetas() {
               onClick={() =>
                 proteger(() => {
                   const g = aviso.guardado!;
+                  const revisado = aviso.revisado;
                   ponerAviso(null);
-                  void deshacer(g);
+                  void deshacer(g, revisado);
                 })
               }
             >
@@ -254,10 +263,10 @@ export default function VistaRecetas() {
       {varias && (
         <VariasRecetas
           alCerrar={() => setVarias(false)}
-          alGuardado={(g) => {
+          alGuardado={(g, revisado) => {
             setVarias(false);
             setBusqueda("");
-            ponerAviso({ texto: textoGuardado(g), guardado: g });
+            ponerAviso({ texto: textoGuardado(g), guardado: g, revisado });
           }}
         />
       )}
@@ -1098,8 +1107,8 @@ function EditorReceta({
                 setTimeout(() => document.getElementById(`nota-${i.id}`)?.focus(), 0);
               };
               return (
-                // Celular: nombre, 📝 y ✕ / cantidad y unidad / categoría (unidad y categoría a todo el ancho, como
-                // antes del 📝). Pared vertical: nombre, 📝 y ✕ / cantidad, unidad y categoría (enteras). Pared
+                // Celular: nombre, 📝 y ✕ / cantidad y unidad / (fracciones, justo bajo la cantidad: así el teclado no
+                // las tapa) / categoría (unidad y categoría a todo el ancho, como antes del 📝). Pared vertical: nombre, 📝 y ✕ / cantidad, unidad y categoría (enteras). Pared
                 // horizontal (lg, ventana más ancha): todo en una fila.
                 <div
                   key={i.id}
@@ -1137,7 +1146,10 @@ function EditorReceta({
                     disabled={i.unidad === "al gusto"}
                     value={i.unidad === "al gusto" ? "" : textoCant(i)}
                     onChange={(e) => escribirCantidad(i, e.target.value)}
-                    onFocus={() => setFraccionesDe(i.id)}
+                    onFocus={() => {
+                      setFraccionesDe(i.id);
+                      verFracciones(i.id);
+                    }}
                     onBlur={() => soltarCantidad(i.id)}
                   />
                   <Selector
@@ -1163,7 +1175,10 @@ function EditorReceta({
                   </Selector>
                   <Selector
                     aria-label="Categoría"
-                    className="col-span-4 col-start-1 row-start-3 md:col-span-3 md:col-start-3 md:row-start-2 lg:col-span-1 lg:col-start-4 lg:row-start-1"
+                    className={cx(
+                      "col-span-4 col-start-1 md:col-span-3 md:col-start-3 md:row-start-2 lg:col-span-1 lg:col-start-4 lg:row-start-1",
+                      ayuda ? "row-start-4" : "row-start-3",
+                    )}
                     value={i.categoria}
                     onChange={(e) => setIng(i.id, { categoria: e.target.value as Ingrediente["categoria"] })}
                     onFocus={() => setFraccionesDe(null)}
@@ -1194,7 +1209,7 @@ function EditorReceta({
                     ✕
                   </BotonIcono>
                   {ayuda && (
-                    <div className="col-span-4 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 md:row-start-3 lg:col-span-6 lg:row-start-2">
+                    <div className="col-span-4 col-start-1 row-start-3 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 md:row-start-3 lg:col-span-6 lg:row-start-2">
                       {conFracciones && (
                         <div data-fracciones={i.id} className="flex flex-wrap gap-1.5" role="group" aria-label="Fracciones">
                           {FRACCIONES_BOTONES.map(([g, nombre]) => (

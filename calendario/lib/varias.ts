@@ -22,7 +22,7 @@
 
 import type { CategoriaIngrediente, Ingrediente, Receta, Unidad } from "./datos/tipos";
 import type { CodigoError } from "./dictados/tipos";
-import { GLIFOS, aliasUnidad, cantidadAlComienzo, leerCantidad, MAXIMO, unidadYResto } from "./cantidades";
+import { GLIFOS, aliasUnidad, cantidadAlComienzo, leerCantidad, MAXIMO, redondeoCocina, unidadYResto } from "./cantidades";
 import { adivinarCategoriaIngrediente, claveIngrediente, sinTildes } from "./compras";
 
 // ---------- Topes ----------
@@ -995,6 +995,11 @@ export interface FilaVarias extends Ingrediente {
   cantidadSugerida?: true;
   /** La línea tal como venía escrita. */
   escrito?: string;
+  /**
+   * La cantidad que propuso la app y para cuántas porciones: si después se cambian las porciones, se vuelve a
+   * calcular desde aquí (ver ajustarPorciones). Si la familia escribe otra cantidad, deja de estar.
+   */
+  escala?: { cantidad: number; porciones: number };
 }
 
 export type SiExiste = "saltar" | "nueva" | "completar";
@@ -1081,12 +1086,18 @@ export function necesitaGemini(t: Tarjeta): boolean {
   if (!t.incluir || t.falta === "nada") return false;
   if (t.existente && t.siExiste === "saltar") return false;
   // Un plato que la app no reconoció: pedirlo otra vez daría lo mismo (se completa a mano).
-  if (t.estado === "fallo" && t.aviso === MOTIVO_NO_CONOCIDO) return false;
+  if (t.estado === "fallo" && (t.aviso === MOTIVO_NO_CONOCIDO || t.aviso === MOTIVO_NO_PLATO)) return false;
   return t.estado === "pendiente" || t.estado === "fallo";
 }
 
-/** Ingredientes sin cantidad (lo escrito sin número, que no es «al gusto»). */
-export const sinCantidad = (t: Tarjeta) => t.ingredientes.filter((i) => i.cantidad == null && i.unidad !== "al gusto");
+/** Un nombre que se le puede mandar a la app: con letras y de hasta MAX_NOMBRE (una fila vacía no cuenta). */
+export const nombreParaPedir = (n: string) => {
+  const t = n.trim();
+  return t.length > 0 && t.length <= MAX_NOMBRE && /\p{L}/u.test(t);
+};
+
+/** Ingredientes sin cantidad (lo escrito sin número, que no es «al gusto»), que se pueden pedir a la app. */
+export const sinCantidad = (t: Tarjeta) => t.ingredientes.filter((i) => i.cantidad == null && i.unidad !== "al gusto" && nombreParaPedir(i.nombre));
 
 // ---------- Pedido y respuesta de la app (Gemini) ----------
 
@@ -1129,11 +1140,13 @@ export type RespuestaReceta =
  */
 export type RespuestaVarias =
   | { recetas: RespuestaReceta[]; modelo?: string }
-  | { codigo: CodigoError; reintentable: boolean; proximo?: number };
+  | { codigo: CodigoError | "tope_dia"; reintentable: boolean; proximo?: number };
 
 /** Por qué una receta no se pudo completar (lo dice el servidor; la app también, si la respuesta no la trae). */
 export const MOTIVO_NO_CONOCIDO = "La app no reconoció este plato: escribe sus ingredientes a mano.";
 export const MOTIVO_SIN_RESPUESTA = "La app no alcanzó a completar esta receta: toca «Reintentar» o escribe los ingredientes a mano.";
+/** Venía sólo el nombre y la app no lo conoce como plato (un saludo, una frase): queda sin marcar. */
+export const MOTIVO_NO_PLATO = "No parece un plato (¿un saludo?): no se agrega. Márcala si sí es una receta.";
 
 /** Porciones de una tarjeta (la suya o la de arriba). */
 export const porcionesDe = (t: Pick<Tarjeta, "porciones">, arriba: number) => t.porciones ?? arriba;
@@ -1141,7 +1154,7 @@ export const porcionesDe = (t: Pick<Tarjeta, "porciones">, arriba: number) => t.
 /** El pedido de una tarjeta: según lo que le falta (y, si `cantidades`, también las cantidades que faltan). */
 export function pedidoDe(t: Tarjeta, arriba: number, cantidades = false): PedidoReceta {
   const base = { clave: t.clave, nombre: t.nombre, porciones: porcionesDe(t, arriba) };
-  const faltan = cantidades ? sinCantidad(t).map((i) => i.nombre) : [];
+  const faltan = cantidades ? sinCantidad(t).map((i) => i.nombre.trim()) : [];
   return {
     ...base,
     ...(t.falta === "lineas" ? { lineas: t.dudosas } : {}),
@@ -1161,8 +1174,14 @@ export function tandas<T>(lista: T[], tam = TANDA_GEMINI): T[][] {
  * (marcado) si no hay ya un ingrediente con ese nombre; a un ingrediente escrito sin cantidad sólo se le pone la
  * cantidad propuesta (marcada); las líneas que no se entendían se reemplazan por lo que Gemini leyó de ellas.
  */
-export function aplicarSugerencias(t: Tarjeta, r: RespuestaReceta, nuevoId: (p: string) => string): Tarjeta {
-  if (!r.ok) return { ...t, estado: "fallo", aviso: r.motivo };
+export function aplicarSugerencias(t: Tarjeta, r: RespuestaReceta, nuevoId: (p: string) => string, porciones?: number): Tarjeta {
+  if (!r.ok) {
+    // Sólo el nombre y la app no lo conoce: lo más probable es que no sea una receta («Gracias mami», «un beso»).
+    if (r.motivo === MOTIVO_NO_CONOCIDO && !t.ingredientes.length && !t.dudosas.length && !t.existente)
+      return { ...t, estado: "fallo", aviso: MOTIVO_NO_PLATO, incluir: false };
+    return { ...t, estado: "fallo", aviso: r.motivo };
+  }
+  const escala = (cantidad: number | null) => (porciones && cantidad != null && cantidad > 0 ? { escala: { cantidad, porciones } } : {});
   const filas = t.ingredientes.map((f) => ({ ...f }));
   const porClave = new Map(filas.map((f) => [claveIngrediente(f.nombre), f]));
   for (const s of r.ingredientes.slice(0, MAX_INGREDIENTES)) {
@@ -1174,6 +1193,7 @@ export function aplicarSugerencias(t: Tarjeta, r: RespuestaReceta, nuevoId: (p: 
         previa.cantidad = s.cantidad;
         previa.unidad = s.unidad;
         previa.cantidadSugerida = true;
+        Object.assign(previa, escala(s.cantidad));
       }
       continue;
     }
@@ -1189,6 +1209,7 @@ export function aplicarSugerencias(t: Tarjeta, r: RespuestaReceta, nuevoId: (p: 
       ...(s.comoLoDijo ? { comoLoDijo: s.comoLoDijo } : {}),
       ...(s.sugerido ? { sugerido: true as const } : {}),
       ...(s.estimado && s.cantidad != null ? { cantidadSugerida: true as const } : {}),
+      ...(s.estimado && s.unidad !== "al gusto" ? escala(s.cantidad) : {}),
     };
     filas.push(fila);
     porClave.set(k, fila);
@@ -1205,6 +1226,28 @@ export function aplicarSugerencias(t: Tarjeta, r: RespuestaReceta, nuevoId: (p: 
   };
 }
 
+/** La cantidad propuesta por la app llevada a otras porciones (igual si son las mismas). */
+export function cantidadEscalada(e: { cantidad: number; porciones: number }, porciones: number, unidad: Unidad, nombre: string): number {
+  if (porciones === e.porciones) return e.cantidad;
+  return redondeoCocina((e.cantidad * porciones) / e.porciones, unidad, nombre) || e.cantidad;
+}
+
+/**
+ * Las porciones de la tarjeta cambiaron (la suya o la de arriba): las cantidades que propuso la app se vuelven a
+ * calcular para esas porciones. Lo que escribió la familia no cambia (ella dijo cuánto).
+ */
+export function ajustarPorciones(t: Tarjeta, porciones: number): Tarjeta {
+  let cambio = false;
+  const ingredientes = t.ingredientes.map((f) => {
+    if (!f.escala || f.cantidad == null || f.unidad === "al gusto") return f;
+    const cantidad = cantidadEscalada(f.escala, porciones, f.unidad, f.nombre);
+    if (cantidad === f.cantidad) return f;
+    cambio = true;
+    return { ...f, cantidad };
+  });
+  return cambio ? { ...t, ingredientes } : t;
+}
+
 /** ¿Tiene algo que propuso la app y falta aceptar (el ingrediente entero, o sólo su cantidad)? */
 export const porAceptar = (f: FilaVarias) => !!(f.sugerido || f.cantidadSugerida);
 
@@ -1216,7 +1259,7 @@ export function aceptarFila(f: FilaVarias): FilaVarias {
 
 /** Quitar la cantidad que propuso la app a un ingrediente escrito sin cantidad (vuelve a como estaba escrito). */
 export function quitarCantidadSugerida(f: FilaVarias): FilaVarias {
-  const { cantidadSugerida: _c, estimado: _e, ...resto } = f;
+  const { cantidadSugerida: _c, estimado: _e, escala: _x, ...resto } = f;
   return { ...resto, cantidad: null, unidad: "unidad" };
 }
 
@@ -1262,7 +1305,9 @@ export function recetasAGuardar(tarjetas: Tarjeta[], arriba: number, existentes:
   const completadas: { antes: Receta; despues: Receta }[] = [];
   let saltadas = 0;
   const porId = new Map(existentes.map((r) => [r.id, r]));
-  for (const t of tarjetas) {
+  for (const t0 of tarjetas) {
+    // Las cantidades que propuso la app, para las porciones con que se guarda (por si cambiaron).
+    const t = ajustarPorciones(t0, porcionesDe(t0, arriba));
     const ingredientes = t.ingredientes.filter((f) => f.nombre.trim()).map(filaAIngrediente);
     if (!t.incluir || !t.nombre.trim()) {
       saltadas++;
@@ -1275,6 +1320,7 @@ export function recetasAGuardar(tarjetas: Tarjeta[], arriba: number, existentes:
     }
     if (existente && t.siExiste === "completar") {
       const ya = new Set(existente.ingredientes.map((i) => claveIngrediente(i.nombre)));
+      const porFila = new Map(t.ingredientes.map((f) => [f.id, f]));
       const agregar = ingredientes.filter((i) => !ya.has(claveIngrediente(i.nombre)));
       if (!agregar.length) {
         saltadas++;
@@ -1282,7 +1328,13 @@ export function recetasAGuardar(tarjetas: Tarjeta[], arriba: number, existentes:
       }
       // La cantidad está pensada para las porciones de la tarjeta: se lleva a las de la receta guardada.
       const factor = existente.porciones / porcionesDe(t, arriba);
-      const escaladas = agregar.map((i) => (i.cantidad == null || factor === 1 ? i : { ...i, cantidad: Math.round(i.cantidad * factor * 1000) / 1000 }));
+      // Lo que propuso la app se calcula de nuevo desde lo propuesto (y queda medible); lo escrito, exacto.
+      const escaladas = agregar.map((i) => {
+        const e = porFila.get(i.id)?.escala;
+        if (i.cantidad == null || factor === 1) return i;
+        if (e) return { ...i, cantidad: cantidadEscalada(e, existente.porciones, i.unidad, i.nombre) };
+        return { ...i, cantidad: Math.round(i.cantidad * factor * 1000) / 1000 };
+      });
       completadas.push({ antes: existente, despues: { ...existente, ingredientes: [...existente.ingredientes, ...escaladas] } });
       continue;
     }

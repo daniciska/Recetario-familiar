@@ -12,8 +12,11 @@
 // chicas, el presupuesto para Gemini es PRESUPUESTO_VARIAS_MS (con la misma rotación de modelos y reintentos
 // que un dictado, servidor/gemini.ts) y la app reintenta por su cuenta (lib/varias-cliente.ts).
 //
-// Gasta cuota de Gemini: pide la clave del equipo (Bearer, como /api/dictados) y tiene topes de tamaño.
+// Gasta cuota de Gemini: pide la clave del equipo (Bearer, como /api/dictados), tiene topes de tamaño y un tope
+// por familia y día (MAX_TANDAS_DIA pedidos, contados en Blobs en varias-uso/<familia>/<día de Chile>): pasado el
+// tope contesta 200 { codigo: "tope_dia", reintentable: false } sin llamar a Gemini.
 
+import { redondeoCocina } from "../lib/cantidades";
 import { adivinarCategoriaIngrediente, claveIngrediente } from "../lib/compras";
 import type { CodigoError } from "../lib/dictados/tipos";
 import {
@@ -30,7 +33,7 @@ import {
   type RespuestaReceta,
   type RespuestaVarias,
 } from "../lib/varias";
-import { autenticar, error, json } from "./comun";
+import { almacen, autenticar, conCandado, error, json } from "./comun";
 import { configGemini, pedirReceta, relojReal, sanear, type Reloj } from "./gemini";
 import { ESQUEMA_VARIAS_JSON } from "./receta-ia/esquema";
 import { INSTRUCCION_VARIAS, partesVarias } from "./receta-ia/instruccion";
@@ -46,6 +49,8 @@ export const PRESUPUESTO_VARIAS_MS = 42_000;
 export const MARGEN_VARIAS_MS = 8_000;
 /** Tokens de salida (incluye el pensamiento): 6 recetas × 15 ingredientes caben en ≈ 5.000. */
 export const TOKENS_VARIAS = 16_384;
+/** Pedidos a Gemini por familia y día de Chile (80 tandas de 5 = 400 recetas; una familia normal usa pocas). */
+export const MAX_TANDAS_DIA = 80;
 
 export { MOTIVO_NO_CONOCIDO, MOTIVO_SIN_RESPUESTA };
 
@@ -76,6 +81,22 @@ function textos(x: unknown, max: number, largo: number): string[] | null {
   return r;
 }
 
+/**
+ * Los ingredientes sin cantidad: undefined → []; null si no viene bien (no es lista, son demasiados o uno no es
+ * texto). Una fila vacía, sin letras o muy larga no se pide (se descarta, no tumba el pedido).
+ */
+function nombresSinCantidad(x: unknown): string[] | null {
+  if (x === undefined) return [];
+  if (!Array.isArray(x) || x.length > MAX_INGREDIENTES) return null;
+  const r: string[] = [];
+  for (const y of x) {
+    if (typeof y !== "string") return null;
+    const t = limpio(y);
+    if (t && t.length <= MAX_NOMBRE && /\p{L}/u.test(t)) r.push(t);
+  }
+  return r;
+}
+
 /** Revisa lo que mandó el equipo. Nada de lo que no pasa llega a Gemini. */
 export function validarPedido(x: unknown): { ok: true; recetas: PedidoReceta[] } | { ok: false; mensaje: string } {
   const mal = (mensaje: string) => ({ ok: false as const, mensaje });
@@ -95,8 +116,11 @@ export function validarPedido(x: unknown): { ok: true; recetas: PedidoReceta[] }
     if (typeof p !== "number" || !Number.isInteger(p) || p < 1 || p > MAX_PORCIONES) return mal(`Las porciones tienen que ser de 1 a ${MAX_PORCIONES}.`);
     const lineas = textos(r.lineas, MAX_DUDOSAS, MAX_LARGO_LINEA);
     if (!lineas) return mal(`Las líneas por completar son hasta ${MAX_DUDOSAS}, de hasta ${MAX_LARGO_LINEA} letras.`);
-    const sinCantidad = textos(r.sinCantidad, MAX_INGREDIENTES, MAX_NOMBRE);
+    const sinCantidad = nombresSinCantidad(r.sinCantidad);
     if (!sinCantidad) return mal(`Los ingredientes sin cantidad son hasta ${MAX_INGREDIENTES}.`);
+    // Pedía cantidades pero ninguno sirve: sin esto se leería como «proponer» todos los ingredientes.
+    if (Array.isArray(r.sinCantidad) && r.sinCantidad.length && !sinCantidad.length && !lineas.length)
+      return mal(`Los ingredientes sin cantidad tienen que tener nombre, de hasta ${MAX_NOMBRE} letras.`);
     recetas.push({ clave, nombre, porciones: p, ...(lineas.length ? { lineas } : {}), ...(sinCantidad.length ? { sinCantidad } : {}) });
   }
   return { ok: true, recetas };
@@ -140,8 +164,10 @@ export function normalizarVarias(datos: unknown, pedidas: PedidoReceta[]): Respu
       else continue; // sólo cantidades: no se agregan otros
       // Una cantidad absurda («Cantidad muy alta») no se propone: queda sin cantidad, para escribirla.
       const absurda = !!ing.revisar?.includes("muy alta");
-      const cantidad = absurda ? null : ing.cantidad;
       const unidad = absurda ? "unidad" : ing.unidad;
+      // Lo que propone la app se lleva a algo que se mide en la cocina (no «7 ½ papas» ni «137 g»).
+      const propuesta = proponer || faltan.has(k);
+      const cantidad = absurda || ing.cantidad == null ? null : propuesta ? redondeoCocina(ing.cantidad, unidad, nombre) || ing.cantidad : ing.cantidad;
       vistos.add(k);
       ingredientes.push({
         nombre,
@@ -158,6 +184,38 @@ export function normalizarVarias(datos: unknown, pedidas: PedidoReceta[]): Respu
     if (proponer && !ingredientes.length) return { clave: p.clave, ok: false, motivo: MOTIVO_NO_CONOCIDO };
     return { clave: p.clave, ok: true, emoji: emojiIA(x.emoji, p.nombre), ingredientes };
   });
+}
+
+const diaChile = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+
+/**
+ * Anota un pedido de la familia en el día de Chile y dice si todavía está bajo MAX_TANDAS_DIA. Escritura
+ * condicional (ETag; sin ETag, el simulador local, dentro de conCandado). Si Blobs falla, deja pasar: el tope
+ * cuida la cuota, no es una cerradura.
+ */
+export async function anotarUsoVarias(familiaId: string, ahora: number): Promise<boolean> {
+  const store = almacen();
+  const k = `varias-uso/${familiaId}/${diaChile(ahora)}`;
+  try {
+    for (let i = 0; i < 5; i++) {
+      const actual = await store.getWithMetadata(k, { type: "json" });
+      const n = Number((actual?.data as { n?: number } | undefined)?.n) || 0;
+      if (n >= MAX_TANDAS_DIA) return false;
+      if (actual && !actual.etag) {
+        return await conCandado(k, async () => {
+          const ahoraN = Number(((await store.get(k, { type: "json" })) as { n?: number } | null)?.n) || 0;
+          if (ahoraN >= MAX_TANDAS_DIA) return false;
+          await store.setJSON(k, { n: ahoraN + 1 });
+          return true;
+        });
+      }
+      const r = actual?.etag ? await store.setJSON(k, { n: n + 1 }, { onlyIfMatch: actual.etag }) : await store.setJSON(k, { n: n + 1 }, { onlyIfNew: true });
+      if (r.modified) return true;
+    }
+  } catch {
+    /* Blobs no contestó: se deja pasar */
+  }
+  return true;
 }
 
 const fechaLarga = (ms: number) =>
@@ -189,6 +247,10 @@ export function manejarVarias(deps: DepsVarias) {
     const cfg = configGemini(deps.env);
     if (!cfg.ok) return json({ codigo: cfg.motivo, reintentable: true } satisfies RespuestaVarias);
     const ahora = deps.reloj.ahora();
+    if (!(await anotarUsoVarias(s.familiaId, ahora))) {
+      log(`varias ${s.familiaId}: tope del día (${MAX_TANDAS_DIA} pedidos)`);
+      return json({ codigo: "tope_dia", reintentable: false } satisfies RespuestaVarias);
+    }
     const r = await pedirReceta(
       cfg,
       {

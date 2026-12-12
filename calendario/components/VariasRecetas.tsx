@@ -18,10 +18,13 @@ import { leerCantidad, textoParaEditar } from "@/lib/cantidades";
 import { conAprox } from "@/lib/dictados/textos";
 import { nuevoId } from "@/lib/ejemplo";
 import {
+  MAX_NOMBRE,
   MAX_PORCIONES,
   MOTIVO_NO_CONOCIDO,
+  MOTIVO_NO_PLATO,
   MOTIVO_SIN_RESPUESTA,
   aceptarFila,
+  ajustarPorciones,
   aplicarGuardado,
   aplicarSugerencias,
   leerVarias,
@@ -48,8 +51,9 @@ import {
   completarTanda,
   guardarBorradorVarias,
   leerBorradorVarias,
+  type BorradorVarias,
 } from "@/lib/varias-cliente";
-import { FRACCIONES_BOTONES } from "./fracciones";
+import { FRACCIONES_BOTONES, verFracciones } from "./fracciones";
 import { AreaTexto, Boton, BotonIcono, Casilla, Contador, Entrada, Modal, Selector, cx } from "./ui";
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -59,7 +63,14 @@ const emojiCategoria = (c: CategoriaIngrediente) => CATEGORIAS_INGREDIENTE.find(
 /** Se guarda (incluida y, si ya existía, no se salta). */
 const seGuarda = (t: Tarjeta) => t.incluir && !(t.existente && t.siExiste === "saltar");
 
-export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () => void; alGuardado: (g: Guardado) => void }) {
+export default function VariasRecetas({
+  alCerrar,
+  alGuardado,
+}: {
+  alCerrar: () => void;
+  /** Con lo revisado (para que «Deshacer» lo deje de vuelta en este equipo). */
+  alGuardado: (g: Guardado, revisado: BorradorVarias) => void;
+}) {
   const { estado, actualizar, nube } = useDatos();
   const [inicio] = useState(() => leerBorradorVarias());
   const [texto, setTexto] = useState(inicio?.texto ?? "");
@@ -88,11 +99,20 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
   }, [texto, porciones, tarjetas]);
 
   const cambiar = (clave: string, fn: (t: Tarjeta) => Tarjeta) => setTarjetas((ts) => ts && ts.map((t) => (t.clave === clave ? fn(t) : t)));
+  // Las porciones de arriba de ahora (lo que vuelve de la app se ajusta a éstas, aunque se cambien mientras tanto).
+  const porcionesAhora = useRef(porciones);
+  porcionesAhora.current = porciones;
+  /** Porciones de arriba: las cantidades que propuso la app en las tarjetas que usan éstas se vuelven a calcular. */
+  const cambiarPorciones = (v: number) => {
+    setPorciones(v);
+    setTarjetas((ts) => ts && ts.map((t) => (t.porciones == null ? ajustarPorciones(t, v) : t)));
+  };
 
   /** Pide a la app (en tandas) lo que les falta a estas tarjetas: ingredientes y líneas, o sólo cantidades. */
   const completar = async (objetivo: Tarjeta[], soloCantidades: boolean) => {
     if (!objetivo.length || progreso) return;
     const pedidos = objetivo.map((t) => pedidoDe(t, porciones, soloCantidades));
+    const pedidoPor = new Map(pedidos.map((p) => [p.clave, p]));
     const claves = new Set(objetivo.map((t) => t.clave));
     setTarjetas((ts) => ts && ts.map((t) => (claves.has(t.clave) ? { ...t, estado: "completando", aviso: undefined } : t)));
     setProgreso({ listas: 0, total: pedidos.length });
@@ -127,7 +147,8 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
                 if (!deTanda.has(t.clave)) return t;
                 const resp = porClave.get(t.clave) ?? { clave: t.clave, ok: false as const, motivo: MOTIVO_SIN_RESPUESTA };
                 if (soloCantidades && !resp.ok) return { ...t, estado: "lista", aviso: resp.motivo };
-                return aplicarSugerencias(t, resp, nuevoId);
+                const listo = aplicarSugerencias(t, resp, nuevoId, pedidoPor.get(t.clave)?.porciones);
+                return ajustarPorciones(listo, porcionesDe(listo, porcionesAhora.current));
               }),
           );
         } else {
@@ -202,7 +223,7 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
     setGuardando(false);
     if (!ok || !hecho.g) return setErrorGuardar(nube ? T.noSeGuardo : T.noSeGuardoLocal);
     guardarBorradorVarias(null);
-    alGuardado(hecho.g);
+    alGuardado(hecho.g, { texto, porciones, tarjetas });
   };
 
   // ---------- Paso 1: pegar ----------
@@ -248,7 +269,7 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
           <p className={cx("text-base cel:text-sm", texto.length > 20_000 ? "font-bold text-red-700 noche:text-red-300" : "text-tinta-suave")}>{T.letras(texto.length)}</p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-superficie-2 p-3 cel:p-2.5">
             <span className="text-lg font-bold cel:text-base">{T.porciones}</span>
-            <Contador valor={porciones} alCambiar={setPorciones} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
+            <Contador valor={porciones} alCambiar={cambiarPorciones} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
             <span className="basis-full text-base text-tinta-suave cel:text-sm">{T.porcionesAyuda(estado.miembros.length)}</span>
           </div>
           {mensaje && (
@@ -294,7 +315,7 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-superficie-2 p-3 cel:p-2.5">
           <span className="text-lg font-bold cel:text-base">{T.porciones}</span>
-          <Contador valor={porciones} alCambiar={setPorciones} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
+          <Contador valor={porciones} alCambiar={cambiarPorciones} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
           <span className="ml-auto font-bold text-tinta-suave cel:ml-0 cel:basis-full cel:text-sm">{T.resumen(tarjetas.length, sinIngredientes)}</span>
         </div>
 
@@ -340,6 +361,12 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
           </p>
         )}
 
+        {!progreso && tarjetas.some((t) => seGuarda(t) && t.ingredientes.some(porAceptar)) && (
+          <p className="rounded-2xl bg-superficie-2 px-4 py-2 text-base cel:px-3 cel:text-sm">
+            <span className="mr-1.5 rounded-full bg-superficie px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-tinta-suave">{T.sugerido}</span>
+            {T.leyendaSugerido}
+          </p>
+        )}
         {tarjetas.map((t) => (
           <TarjetaVarias
             key={t.clave}
@@ -426,7 +453,8 @@ function TarjetaVarias({
             role="checkbox"
             aria-checked={t.incluir}
             aria-label={`${T.incluir}: ${t.nombre}`}
-            onClick={() => alCambiar((x) => ({ ...x, incluir: !x.incluir }))}
+            // Marcar una que la app creyó que no era un plato: queda para escribir sus ingredientes a mano.
+            onClick={() => alCambiar((x) => ({ ...x, incluir: !x.incluir, ...(!x.incluir && x.aviso === MOTIVO_NO_PLATO ? { aviso: MOTIVO_NO_CONOCIDO } : {}) }))}
             className="-m-1 inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-xl cel:min-h-11 cel:min-w-11"
           >
             <Casilla marcada={t.incluir} />
@@ -488,12 +516,13 @@ function TarjetaVarias({
         </div>
       )}
 
+      {!guarda && t.aviso === MOTIVO_NO_PLATO && <p className="rounded-xl bg-superficie px-3 py-2 text-base font-bold cel:text-sm">{t.aviso}</p>}
       {guarda && (
         <>
           {editando && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-bold">{T.porciones}</span>
-              <Contador valor={porcionesDe(t, arriba)} alCambiar={(v) => alCambiar((x) => ({ ...x, porciones: v }))} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
+              <Contador valor={porcionesDe(t, arriba)} alCambiar={(v) => alCambiar((x) => ajustarPorciones({ ...x, porciones: v }, v))} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
             </div>
           )}
           {t.veces > 1 && <p className="text-base text-tinta-suave cel:text-sm">{T.veces(t.veces)}</p>}
@@ -660,7 +689,7 @@ function FilaEditable({
     }
     setError(null);
     alError(false);
-    if (l.valor !== f.cantidad) alCambiar({ ...acepta, cantidad: l.valor, estimado: undefined, cantidadSugerida: undefined });
+    if (l.valor !== f.cantidad) alCambiar({ ...acepta, cantidad: l.valor, estimado: undefined, cantidadSugerida: undefined, escala: undefined });
   };
   const ponerFraccion = (g: string) => {
     const l = leerCantidad(textoCant, { unidad: f.unidad, cero: true });
@@ -689,6 +718,7 @@ function FilaEditable({
         aria-label="Ingrediente"
         placeholder="Ingrediente"
         className="col-span-2 col-start-1 row-start-1 md:col-span-1"
+        maxLength={MAX_NOMBRE}
         value={f.nombre}
         onChange={(e) => {
           const nombre = e.target.value;
@@ -709,7 +739,10 @@ function FilaEditable({
         disabled={alGusto}
         value={alGusto ? "" : textoCant}
         onChange={(e) => escribir(e.target.value)}
-        onFocus={() => setFracciones(true)}
+        onFocus={() => {
+          setFracciones(true);
+          verFracciones(f.id);
+        }}
         onBlur={soltar}
       />
       <Selector
@@ -718,7 +751,7 @@ function FilaEditable({
         value={f.unidad}
         onChange={(e) => {
           const u = e.target.value as Unidad;
-          alCambiar({ ...acepta, unidad: u, cantidad: u === "al gusto" ? null : f.cantidad, estimado: undefined, cantidadSugerida: undefined });
+          alCambiar({ ...acepta, unidad: u, cantidad: u === "al gusto" ? null : f.cantidad, estimado: undefined, cantidadSugerida: undefined, escala: undefined });
           if (u === "al gusto") {
             setTextoCant("");
             setError(null);
@@ -735,7 +768,7 @@ function FilaEditable({
       </Selector>
       <Selector
         aria-label="Categoría"
-        className="col-span-3 col-start-1 row-start-3 md:col-span-1 md:col-start-4 md:row-start-1"
+        className={cx("col-span-3 col-start-1 md:col-span-1 md:col-start-4 md:row-start-1", ayuda || sugerida ? "row-start-4" : "row-start-3")}
         value={f.categoria}
         onChange={(e) => alCambiar({ categoria: e.target.value as CategoriaIngrediente, ...acepta })}
         onFocus={() => setFracciones(false)}
@@ -750,7 +783,8 @@ function FilaEditable({
         ✕
       </BotonIcono>
       {(ayuda || sugerida) && (
-        <div className="col-span-3 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:row-start-2">
+        // Teléfono: justo bajo la cantidad (antes de la categoría), para que el teclado no tape las fracciones.
+        <div className="col-span-3 col-start-1 row-start-3 flex flex-wrap items-center gap-2 md:col-span-5 md:row-start-2">
           {sugerida && (
             <>
               <span className="rounded-full bg-superficie-2 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-tinta-suave">{T.sugerido}</span>

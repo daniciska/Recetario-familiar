@@ -21,7 +21,9 @@ interface Contexto {
   /** Hay cambios que viven sólo en memoria (el navegador no guarda nada): recargar los perdería. */
   sinGuardar: boolean;
   /** Familia en la nube a la que está conectado este equipo (null: los datos viven sólo aquí). */
-  nube: { familia: { id: string; nombre: string }; conectado: boolean; calendarios: CalendarioConectado[]; revisar: () => void } | null;
+  nube: { familia: { id: string; nombre: string }; conectado: boolean; calendarios: CalendarioConectado[]; revisar: () => Promise<void> } | null;
+  /** El estado de este momento (después de un `await`, el `estado` de la pantalla puede ser el de antes). */
+  actual: () => EstadoApp;
 }
 
 const Ctx = createContext<Contexto | null>(null);
@@ -222,7 +224,8 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
         cerrarError,
         // Un guardado que no cupo ya se deshizo: en memoria queda lo mismo que en el equipo.
         sinGuardar: sinAlmacenamiento.current,
-        nube: repo.familia ? { familia: repo.familia, conectado, calendarios, revisar: () => repo.revisar?.() } : null,
+        nube: repo.familia ? { familia: repo.familia, conectado, calendarios, revisar: () => repo.revisar?.() ?? Promise.resolve() } : null,
+        actual: () => estadoRef.current ?? estado,
       }}
     >
       {children}

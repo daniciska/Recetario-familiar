@@ -9,6 +9,7 @@ import * as C from "../../servidor/comun.ts";
 import {
   MAX_CUERPO_VARIAS,
   MAX_RECETAS_PEDIDO,
+  MAX_TANDAS_DIA,
   MOTIVO_NO_CONOCIDO,
   MOTIVO_SIN_RESPUESTA,
   manejarVarias,
@@ -19,7 +20,7 @@ import {
 import { MODELOS_POR_OMISION } from "../../servidor/gemini.ts";
 import { ESQUEMA_VARIAS_JSON, ESQUEMA_JSON } from "../../servidor/receta-ia/esquema.ts";
 import { INSTRUCCION_VARIAS, VERSION_PROMPT_VARIAS, partesVarias } from "../../servidor/receta-ia/instruccion.ts";
-import { aplicarSugerencias, leerVarias, tarjetasDe, pedidoDe, type RespuestaReceta } from "../../lib/varias.ts";
+import { MOTIVO_NO_PLATO, aplicarSugerencias, leerVarias, tarjetasDe, pedidoDe, type RespuestaReceta } from "../../lib/varias.ts";
 import { simuladorGemini } from "../recetas/mock-gemini.mts";
 import { caso, info, ok, seccion, terminar } from "../recetas/arnes.ts";
 
@@ -298,7 +299,48 @@ await caso("V9", async () => {
   const listas = tarjetas.map((t) => (porClave.has(t.clave) ? aplicarSugerencias(t, porClave.get(t.clave)!, nuevoId) : t));
   ok("V9 charquicán con sus ingredientes sugeridos", listas[0].estado === "lista" && listas[0].ingredientes.length > 3 && listas[0].ingredientes.every((f) => f.sugerido));
   ok("V9 cazuela: lo escrito igual, con cantidades sugeridas", listas[2].ingredientes.map((f) => f.nombre).join(",") === "Pollo,Papas,Sal" && listas[2].ingredientes[0].cantidadSugerida && listas[2].ingredientes[2].unidad === "al gusto", listas[2].ingredientes);
-  ok("V9 «Lo de la tía»: falla con aviso, para completar a mano", listas[3].estado === "fallo" && listas[3].aviso === MOTIVO_NO_CONOCIDO, listas[3]);
+  // Venía sólo el nombre y la app no lo conoce: probablemente no es una receta (queda sin marcar, se puede marcar).
+  ok("V9 «Lo de la tía»: falla con aviso y queda sin marcar", listas[3].estado === "fallo" && listas[3].aviso === MOTIVO_NO_PLATO && !listas[3].incluir, listas[3]);
+});
+
+// =====================================================================================================
+seccion("V10 Arreglos de las verificadoras: filas vacías, redondeo y tope del día");
+await caso("V10 sin cantidad con filas vacías o largas", async () => {
+  antes();
+  const v = validarPedido({ recetas: [{ ...CHARQUICAN, sinCantidad: ["", "   ", "x".repeat(90), "123", " papas "] }] });
+  ok("V10 se descartan la vacía, la larga y la sin letras; queda «papas»", v.ok && JSON.stringify(v.recetas[0].sinCantidad) === JSON.stringify(["papas"]), v);
+  const r = await pedir({ recetas: [{ ...CHARQUICAN, sinCantidad: ["", "x".repeat(90)] }] });
+  ok("V10 si no queda ninguno → 400 (no se lee como «proponer todo»)", r.status === 400 && typeof r.datos.error === "string", r);
+  ok("V10 eso no llegó a Gemini", sim.generar().length === 0, sim.generar().length);
+});
+await caso("V10 lo que propone la app queda medible", async () => {
+  const ing = (x: O) => ({ como_lo_dijo: null, estimado: true, categoria: "Verduras y frutas", nota: null, sugerido: true, ...x });
+  const r = normalizarVarias(
+    { recetas: [{ clave: "k1", conocido: true, ingredientes: [ing({ nombre: "Papas", cantidad: 7.5, unidad: "unidad" }), ing({ nombre: "Zapallo", cantidad: 137, unidad: "g" }), ing({ nombre: "Huevos", cantidad: 2.5, unidad: "unidad" })] }] },
+    [CHARQUICAN],
+  );
+  const a = (r[0] as O).ingredientes;
+  ok("V10 7 ½ papas → 8; 137 g → 140 g; 2 ½ huevos → 3", a[0].cantidad === 8 && a[1].cantidad === 140 && a[2].cantidad === 3, a);
+});
+await caso("V10 tope de pedidos por familia y día", async () => {
+  antes();
+  const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(reloj.ahora());
+  const k = `varias-uso/fam1/${dia}`;
+  await C.almacen().delete(k);
+  let r = await pedir({ recetas: [CHARQUICAN] });
+  const uso = (await C.almacen().get(k, { type: "json" })) as { n: number } | null;
+  ok("V10 un pedido cuenta 1", r.status === 200 && uso?.n === 1, { r, uso });
+  await C.almacen().setJSON(k, { n: MAX_TANDAS_DIA });
+  sim.reiniciar();
+  r = await pedir({ recetas: [CHARQUICAN] });
+  ok("V10 pasado el tope: 200 tope_dia, no reintentable", r.status === 200 && r.datos.codigo === "tope_dia" && r.datos.reintentable === false, r);
+  ok("V10 sin gastar Gemini", sim.generar().length === 0, sim.generar().length);
+  const otra = await C.nuevoEquipo("fam1", "Tablet");
+  r = await pedir({ recetas: [CHARQUICAN] }, { token: otra.token });
+  ok("V10 el tope es de la familia (otro equipo también)", r.datos.codigo === "tope_dia", r);
+  desfase += 26 * 3600_000;
+  r = await pedir({ recetas: [CHARQUICAN] });
+  ok("V10 al otro día se puede de nuevo", r.status === 200 && r.datos.recetas?.[0]?.ok === true, r);
 });
 
 info(`versión de la instrucción: ${VERSION_PROMPT_VARIAS}; esquema de varias ≠ el de un dictado: ${JSON.stringify(ESQUEMA_VARIAS_JSON) !== JSON.stringify(ESQUEMA_JSON)}`);

@@ -6,9 +6,12 @@ import { normalizarReceta } from "@/lib/datos/normalizar";
 import type { Receta } from "@/lib/datos/tipos";
 import { generarLista } from "@/lib/compras";
 import {
+  MAX_NOMBRE,
   MOTIVO_NO_CONOCIDO,
+  MOTIVO_NO_PLATO,
   TANDA_GEMINI,
   aceptarFila,
+  ajustarPorciones,
   aplicarGuardado,
   aplicarSugerencias,
   deshacerVarias,
@@ -237,6 +240,73 @@ await caso("las que ya están en el menú o se editaron se quedan", () => {
   const editada = lista.map((r) => (r.id === guardado.nuevas[1].id ? { ...r, nombre: "Charquicán de la mamá" } : r));
   const d = deshacerVarias(editada, guardado, new Set([guardado.nuevas[0].id]));
   ok("se quita sólo la que sigue igual y no está en el menú", d.deshechas === 1 && d.quedan === 2 && d.lista.length === 3, d);
+});
+
+
+seccion("4b. Arreglos de la revisión (verificadoras)");
+await caso("cambiar las porciones después de proponer cantidades las vuelve a calcular (F2)", () => {
+  const [t0] = tarjetasDe(leerVarias("Cazuela de prueba: zapallo, papas, choclo, pollo"), [], nuevoId);
+  const pedido = pedidoDe(t0, 5, true);
+  igual("pide las 4 cantidades para 5", [pedido.porciones, pedido.sinCantidad?.length], [5, 4]);
+  const resp: RespuestaReceta = {
+    clave: t0.clave,
+    ok: true,
+    ingredientes: [
+      { nombre: "zapallo", cantidad: 500, unidad: "g", categoria: "Verduras y frutas", sugerido: false, estimado: true },
+      { nombre: "papas", cantidad: 5, unidad: "unidad", categoria: "Verduras y frutas", sugerido: false, estimado: true },
+      { nombre: "choclo", cantidad: 2, unidad: "unidad", categoria: "Verduras y frutas", sugerido: false, estimado: true },
+      { nombre: "pollo", cantidad: 1, unidad: "kg", categoria: "Carnes y pescados", sugerido: false, estimado: true },
+    ],
+  };
+  const t = aplicarSugerencias(t0, resp, nuevoId, 5);
+  ok("cada cantidad propuesta recuerda para cuántas porciones era", t.ingredientes.every((f) => f.escala?.porciones === 5), t.ingredientes);
+  const t8 = ajustarPorciones(t, 8);
+  const c = (x: Tarjeta, n: string) => x.ingredientes.find((f) => f.nombre.toLowerCase() === n)?.cantidad;
+  igual("para 8: 800 g de zapallo, 8 papas, 3 choclos (½ arriba de 3 no), 1,6 kg de pollo", [c(t8, "zapallo"), c(t8, "papas"), c(t8, "choclo"), c(t8, "pollo")], [800, 8, 3, 1.6]);
+  const de5 = ajustarPorciones(t8, 5);
+  igual("volver a 5 deja lo propuesto, exacto", [c(de5, "zapallo"), c(de5, "papas"), c(de5, "choclo"), c(de5, "pollo")], [500, 5, 2, 1]);
+  // Se guarda con 8 aunque la tarjeta no se haya ajustado en pantalla (la de arriba cambió después).
+  const g = recetasAGuardar([t], 8, [], nuevoId);
+  const r = g.nuevas[0];
+  igual("se guarda para 8 con las cantidades de 8", [r.porciones, r.ingredientes.find((i) => i.nombre.toLowerCase() === "papas")?.cantidad], [8, 8]);
+  ok("y quedan con ≈", r.ingredientes.every((i) => i.estimado), r.ingredientes);
+  // Lo que escribió la familia no se escala: si cambia la cantidad, deja de recordar la propuesta.
+  const escrita = { ...t, ingredientes: t.ingredientes.map((f) => (f.nombre.toLowerCase() === "papas" ? { ...f, cantidad: 3, escala: undefined, cantidadSugerida: undefined } : f)) };
+  igual("una cantidad escrita a mano no cambia al cambiar las porciones", c(ajustarPorciones(escrita, 10), "papas"), 3);
+  ok("quitar la cantidad propuesta también olvida la escala", !quitarCantidadSugerida(t.ingredientes[0]).escala);
+});
+await caso("lo propuesto con las porciones de la tarjeta, al completar una receta que ya existe (F2)", () => {
+  const ex: Receta = { ...EXISTENTES[0], id: "r-caz2", nombre: "Cazuela vieja", porciones: 8, ingredientes: [] };
+  const [t0] = tarjetasDe(leerVarias("Cazuela vieja: papas"), [ex], nuevoId);
+  const t = aplicarSugerencias(
+    { ...t0, siExiste: "completar", incluir: true, porciones: 3 },
+    { clave: t0.clave, ok: true, ingredientes: [{ nombre: "papas", cantidad: 3, unidad: "unidad", categoria: "Verduras y frutas", sugerido: false, estimado: true }] },
+    nuevoId,
+    3,
+  );
+  const g = recetasAGuardar([t], 4, [ex], nuevoId);
+  igual("3 papas para 3 → 8 papas para las 8 porciones de la receta guardada", g.completadas[0]?.despues.ingredientes[0]?.cantidad, 8);
+});
+await caso("lo que la app no reconoce y venía sólo con el nombre queda sin marcar (F1)", () => {
+  const [beso, lentejas] = tarjetasDe(leerVarias("Lo de la tía Marta\n\nLentejas: lentejas, arroz"), [], nuevoId);
+  const tb = aplicarSugerencias(beso, { clave: beso.clave, ok: false, motivo: MOTIVO_NO_CONOCIDO }, nuevoId, 4);
+  ok("sólo el nombre: sin marcar, con el aviso, y no se vuelve a pedir", !tb.incluir && tb.aviso === MOTIVO_NO_PLATO && !necesitaGemini({ ...tb, incluir: true }), tb);
+  igual("no se guarda", recetasAGuardar([tb], 4, [], nuevoId).nuevas.length, 0);
+  const tl = aplicarSugerencias({ ...lentejas, dudosas: ["algo raro"], falta: "lineas" }, { clave: lentejas.clave, ok: false, motivo: MOTIVO_NO_CONOCIDO }, nuevoId, 4);
+  ok("una con ingredientes escritos sigue marcada", tl.incluir && tl.aviso === MOTIVO_NO_CONOCIDO, tl);
+});
+await caso("una fila vacía o un nombre larguísimo no rompen «Proponer cantidades» (D1)", () => {
+  const [t0] = tarjetasDe(leerVarias("Charquicán: zapallo"), [], nuevoId);
+  const t: Tarjeta = {
+    ...t0,
+    ingredientes: [
+      ...t0.ingredientes,
+      { id: "vacia", nombre: "   ", cantidad: null, unidad: "unidad", categoria: "Otros" },
+      { id: "larga", nombre: "x".repeat(MAX_NOMBRE + 10), cantidad: null, unidad: "unidad", categoria: "Otros" },
+      { id: "numeros", nombre: "123", cantidad: null, unidad: "unidad", categoria: "Otros" },
+    ],
+  };
+  igual("sólo se cuenta y se pide el zapallo", [sinCantidad(t).length, pedidoDe(t, 4, true).sinCantidad], [1, ["Zapallo"]]);
 });
 
 seccion("5. Las recetas guardadas sirven en el Menú y en Generar lista");

@@ -46,8 +46,11 @@ export interface Repositorio {
   readonly familia?: { id: string; nombre: string };
   /** (Opcional) avisa qué calendarios externos (iCloud o Google) tiene conectados la familia. */
   alCambiarCalendarios?(f: (calendarios: CalendarioConectado[]) => void): () => void;
-  /** (Opcional) revisa ya si hubo cambios (p. ej. después de conectar un calendario). */
-  revisar?(): void;
+  /**
+   * (Opcional) revisa ya si hubo cambios (p. ej. después de conectar un calendario). La promesa termina cuando
+   * lo nuevo ya se aplicó (o no había nada, o no se pudo): sirve para decidir algo con lo último de la nube.
+   */
+  revisar?(): Promise<void>;
 }
 
 /** Rol de un adulto de la familia (en pantalla: «Madre», «Padre», «Otro adulto»). */

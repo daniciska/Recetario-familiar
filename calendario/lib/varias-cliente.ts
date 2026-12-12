@@ -10,7 +10,7 @@ import { MAX_CARACTERES, MAX_RECETAS, type PedidoReceta, type RespuestaReceta, t
 /** Lo que espera el equipo una tanda (la función tiene hasta 60 s; Gemini, PRESUPUESTO_VARIAS_MS). */
 export const ESPERA_VARIAS_MS = 60_000;
 
-export type CodigoVarias = CodigoError | "sin_conexion" | "sin_nube" | "rechazo";
+export type CodigoVarias = CodigoError | "sin_conexion" | "sin_nube" | "rechazo" | "tope_dia";
 
 export type ResultadoTanda =
   | { tipo: "ok"; recetas: RespuestaReceta[] }
@@ -27,6 +27,7 @@ export const DETIENEN: readonly CodigoVarias[] = [
   "sin_saldo",
   "permiso",
   "cuota_dia",
+  "tope_dia",
   "rechazo",
 ];
 /** Los que vale la pena reintentar una vez al tiro (Google saturado, respuesta cortada, sin conexión un momento). */
@@ -134,6 +135,7 @@ export const TEXTOS_VARIAS = {
   noEntendi: "No entendí estas líneas:",
   quitarLinea: "Quitar esta línea",
   sugerido: "sugerido",
+  leyendaSugerido: "lo propuso la app: se guarda así si no lo quitas con ✕. El ≈ quiere decir que la cantidad es aproximada.",
   aceptar: "Aceptar",
   aceptarTodo: "✓ Aceptar lo sugerido",
   aceptarCantidad: "Aceptar la cantidad",
@@ -164,6 +166,7 @@ export const TEXTOS_VARIAS = {
   deshacer: "Deshacer",
   deshecho: (n: number, quedan: number) =>
     `${n ? `Listo: ${plural(n, "se quitó 1 receta", "se quitaron # recetas")}.` : "No se quitó ninguna."}${quedan ? ` ${plural(quedan, "1 se quedó", "# se quedaron")} porque ya está en el menú o la cambiaron.` : ""}`,
+  revisadoSigue: "Lo que revisaste sigue en «📋 Varias recetas».",
   privacidad: "🔒 Lo que la app completa pasa por Gemini (Google). No pegues datos personales.",
   errores: {
     sin_nube: "Este equipo no está conectado a la familia: completa los ingredientes a mano.",
@@ -177,6 +180,7 @@ export const TEXTOS_VARIAS = {
     sin_saldo: "Se acabó el saldo de Gemini. Escribe los ingredientes a mano.",
     permiso: "Google no dejó usar Gemini con esta clave. Escribe los ingredientes a mano.",
     cuota_dia: "Se usó la cuota gratis de Gemini de hoy: escribe los ingredientes a mano o vuelve a intentarlo mañana.",
+    tope_dia: "Hoy ya se completaron muchas recetas con la app (hay un tope al día para cuidar la cuota de Gemini). Escribe los ingredientes a mano o vuelve a intentarlo mañana.",
     ocupado: "Gemini (Google) está saturado en este momento: no es un error del panel. Toca «Reintentar» en un rato.",
     se_corto: "Se cortó antes de terminar. Toca «Reintentar».",
     formato: "La app no pudo leer estas recetas. Completa los ingredientes a mano.",
