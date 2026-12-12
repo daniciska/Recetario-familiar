@@ -4,10 +4,22 @@ import { useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
 import type { Ingrediente, Receta, Unidad } from "@/lib/datos/tipos";
-import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, sinTildes, textoCantidad } from "@/lib/compras";
+import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, textoCantidad } from "@/lib/compras";
 import { leerCantidad, redondeoCocina, textoParaEditar } from "@/lib/cantidades";
 import { itemsLlenos, quitarRecetaDelPlan } from "@/lib/comidas";
-import { deshacerVarias, textoGuardado, type Guardado } from "@/lib/varias";
+import { hoy } from "@/lib/fechas";
+import {
+  buscarRecetas,
+  hayCambiosReceta,
+  juntarRecetas,
+  mensajeFotoNoSubio,
+  ponerReceta,
+  sinElegir,
+  type Choque,
+  type Lado,
+  type Puesta,
+} from "@/lib/recetas-juntar";
+import { MAX_PORCIONES, deshacerVarias, textoGuardado, type Guardado } from "@/lib/varias";
 import { TEXTOS_VARIAS } from "@/lib/varias-cliente";
 import { nuevoId } from "@/lib/ejemplo";
 import { subirFoto } from "@/lib/datos/nube";
@@ -81,10 +93,8 @@ export default function VistaRecetas() {
     ponerAviso({ texto: ok ? TEXTOS_VARIAS.deshecho(r.deshechas, r.quedan) : TEXTOS_VARIAS.noSeGuardo });
   };
 
-  const q = sinTildes(busqueda);
-  const lista = estado.recetas
-    .filter((r) => sinTildes(r.nombre).includes(q))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  // Por nombre y también por ingrediente («papas» encuentra el charquicán).
+  const lista = buscarRecetas(estado.recetas, busqueda);
 
   // Sólo un dictado «listo» con su borrador (las pantallas lo piden fresco antes): nunca un borrador vacío.
   const revisar = (d: DictadoPublico) => {
@@ -110,8 +120,11 @@ export default function VistaRecetas() {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 font-display text-2xl font-semibold md:text-3xl cel:text-[1.375rem]">Recetario</h1>
         <Entrada
+          type="search"
+          aria-label={TEXTOS_RECETAS.buscar}
           className="max-w-sm flex-1 cel:order-last cel:max-w-none cel:basis-full"
-          placeholder="🔎 Buscar…"
+          placeholder={TEXTOS_RECETAS.buscarEjemplo}
+          enterKeyHint="search"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
         />
@@ -157,12 +170,12 @@ export default function VistaRecetas() {
 
       <div className="desliza min-h-0 flex-1 overflow-y-auto">
         {lista.length === 0 ? (
-          <Vacio emoji="📖" texto={busqueda ? "No hay recetas con ese nombre." : TEXTOS.vacio}>
+          <Vacio emoji="📖" texto={busqueda.trim() ? TEXTOS_RECETAS.sinResultados(busqueda.trim()) : TEXTOS.vacio}>
             {!busqueda && <Boton onClick={() => proteger(() => setVarias(true))}>{TEXTOS_VARIAS.botonVacio}</Boton>}
           </Vacio>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 cel:gap-2.5">
-            {lista.map((r) => (
+            {lista.map(({ receta: r, lleva }) => (
               <button
                 key={r.id}
                 type="button"
@@ -179,6 +192,12 @@ export default function VistaRecetas() {
                     {r.tiempoMin ? ` · ⏱ ${r.tiempoMin} min` : ""} · {r.ingredientes.length} ingr.
                     {r.dictado ? (r.dictado.fuente ? " · 📥" : " · 🎙️") : ""}
                   </div>
+                  {/* Encontrada por un ingrediente: cuál. */}
+                  {lleva && (
+                    <div className="mt-1 line-clamp-2 text-base font-bold text-acento cel:mt-0.5 cel:text-[0.8125rem]">
+                      {TEXTOS_RECETAS.lleva(lleva)}
+                    </div>
+                  )}
                 </div>
               </button>
             ))}
@@ -189,10 +208,14 @@ export default function VistaRecetas() {
       {viendo && (
         <RecetaDetalle
           receta={estado.recetas.find((r) => r.id === viendo.id) ?? viendo}
+          // Si la borraron en otro equipo mientras se miraba, se dice (y no se puede editar: revivía).
+          borrada={!estado.recetas.some((r) => r.id === viendo.id)}
           alCerrar={() => setViendo(null)}
           alEditar={() =>
             proteger(() => {
-              setEditando(estado.recetas.find((r) => r.id === viendo.id) ?? viendo);
+              const r = estado.recetas.find((x) => x.id === viendo.id);
+              if (!r) return;
+              setEditando(r);
               setViendo(null);
             })
           }
@@ -204,6 +227,7 @@ export default function VistaRecetas() {
           receta={editando === "nueva" || "revision" in editando ? undefined : editando}
           dictado={editando !== "nueva" && "revision" in editando ? editando.revision : undefined}
           alCerrar={() => setEditando(null)}
+          alAvisar={(texto) => ponerAviso({ texto })}
           alCambiarDictados={() => void dictados.refrescar()}
           alOtraVersion={otraVersion}
         />
@@ -242,6 +266,32 @@ export default function VistaRecetas() {
 
 // ---------- Detalle ----------
 
+/** Textos de Recetas (lista, detalle y editor) que no son del dictado. */
+const TEXTOS_RECETAS = {
+  buscar: "Buscar recetas por nombre o ingrediente",
+  buscarEjemplo: "🔎 Buscar receta o ingrediente…",
+  sinResultados: (q: string) => `No hay recetas con «${q}» en el nombre ni en los ingredientes.`,
+  lleva: (ings: string[]) => `Lleva ${ings.slice(0, 3).join(", ")}${ings.length > 3 ? "…" : ""}`,
+  borrada: "Esta receta la borraron en otro equipo.",
+  // Editor
+  salirTitulo: "¿Salir sin guardar? Se pierden los cambios.",
+  salirSi: "Salir sin guardar",
+  salirNo: "Seguir editando",
+  confirmarBorrar: "¿Borrar? Sale de los menús que vienen; en los días pasados queda su nombre.",
+  borradaEditando: "Mientras la editabas, esta receta la borraron en otro equipo.",
+  guardarDeNuevo: "Guardarla de nuevo",
+  choquesTitulo: "Mientras editabas, en otro equipo cambiaron lo mismo. Elige qué queda y toca «Guardar»:",
+  choquesPie: "Lo demás que cambiaron allá se junta solo con lo tuyo.",
+  lo_tuyo: "✏️ Lo tuyo",
+  lo_otro: "📱 Del otro equipo",
+  juntada: "Receta guardada junto con lo que cambiaron en otro equipo.",
+  chocaron: (que: string[]) =>
+    `Receta guardada. Ojo: en otro equipo cambiaron al mismo tiempo ${que.length === 1 ? que[0] : `${que.slice(0, -1).join(", ")} y ${que[que.length - 1]}`}; quedó lo tuyo.`,
+  agregarNota: (nombre: string) => `Nota para ${nombre.trim() || "este ingrediente"}`,
+  paso: (n: number) => `Paso ${n}`,
+  pasoHecho: "Toca un paso para tacharlo cuando esté hecho.",
+};
+
 /** Una receta sin preparación (p. ej. de «📋 Varias recetas»): sirve igual para el menú y la lista de compras. */
 const TEXTOS_SIN_PASOS = {
   detalle: "Sin preparación escrita.",
@@ -252,17 +302,23 @@ const TEXTOS_SIN_PASOS = {
 export function RecetaDetalle({
   receta,
   alCerrar,
-  alEditar,
+  alEditar: editar,
   porcionesIniciales,
+  borrada,
 }: {
   receta: Receta;
   alCerrar: () => void;
   alEditar?: () => void;
   porcionesIniciales?: number;
+  /** Ya no está en el recetario (la borraron en otro equipo): se dice y no se edita. */
+  borrada?: boolean;
 }) {
   const { nube } = useDatos();
   const [porciones, setPorciones] = useState(porcionesIniciales ?? receta.porciones);
   const [hechos, setHechos] = useState<Set<number>>(new Set());
+  const alEditar = borrada ? undefined : editar;
+  // Un paso vacío (sólo espacios) no se muestra como un número sin texto.
+  const pasos = receta.pasos.map((p, n) => ({ p: p.trim(), n })).filter((x) => x.p);
   return (
     <Modal
       titulo={receta.nombre}
@@ -276,6 +332,11 @@ export function RecetaDetalle({
         )
       }
     >
+      {borrada && (
+        <p role="alert" className="mb-4 rounded-2xl bg-acento-suave px-4 py-2 text-lg font-bold">
+          {TEXTOS_RECETAS.borrada}
+        </p>
+      )}
       <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] cel:gap-5">
         <div>
           {/* Celular: sin foto no se muestra el bloque 4:3 (sólo un emoji): el emoji va junto a las porciones. */}
@@ -292,8 +353,10 @@ export function RecetaDetalle({
                 {receta.emoji || "🍽️"}
               </span>
             )}
-            <span className="text-lg font-bold cel:text-base">Porciones</span>
-            <Contador valor={porciones} alCambiar={setPorciones} />
+            <span className="text-lg font-bold cel:text-base" aria-hidden>
+              Porciones
+            </span>
+            <Contador valor={porciones} alCambiar={setPorciones} max={Math.max(MAX_PORCIONES, receta.porciones)} etiqueta="porciones" />
             {receta.tiempoMin ? <span className="text-lg font-bold text-tinta-suave">⏱ {receta.tiempoMin} min</span> : null}
           </div>
           <h3 className="mb-2 text-lg font-extrabold uppercase text-acento cel:mb-1 cel:text-[0.8125rem] cel:tracking-wide">Ingredientes</h3>
@@ -331,17 +394,18 @@ export function RecetaDetalle({
         </div>
         <div>
           <h3 className="mb-2 text-lg font-extrabold uppercase text-acento cel:mb-1.5 cel:text-[0.8125rem] cel:tracking-wide">Preparación</h3>
-          {receta.pasos.length === 0 && (
+          {pasos.length === 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border-2 border-dashed border-borde p-3 text-lg text-tinta-suave cel:text-base">
               <span>{TEXTOS_SIN_PASOS.detalle}</span>
               {alEditar && <Boton onClick={alEditar}>{TEXTOS_SIN_PASOS.agregar}</Boton>}
             </div>
           )}
-          <ol className="space-y-2">
-            {receta.pasos.map((p, n) => (
+          <ol className="space-y-2" aria-label={pasos.length ? `Preparación. ${TEXTOS_RECETAS.pasoHecho}` : undefined}>
+            {pasos.map(({ p, n }, k) => (
               <li key={n}>
                 <button
                   type="button"
+                  aria-pressed={hechos.has(n)}
                   onClick={() =>
                     setHechos((s) => {
                       const x = new Set(s);
@@ -356,7 +420,8 @@ export function RecetaDetalle({
                   )}
                 >
                   <span className="num flex size-9 shrink-0 items-center justify-center rounded-full bg-acento font-extrabold text-acento-tinta cel:size-7 cel:text-sm">
-                    {n + 1}
+                    <span className="sr-only">{TEXTOS_RECETAS.paso(k + 1)}</span>
+                    <span aria-hidden>{k + 1}</span>
                   </span>
                   <span>{p}</span>
                 </button>
@@ -388,26 +453,62 @@ function ingredienteVacio(): Ingrediente {
   return { id: nuevoId("ing"), nombre: "", cantidad: null, unidad: "g", categoria: "Otros" };
 }
 
-/** Reduce la foto antes de guardarla (localStorage tiene ~5 MB). */
-function reducirFoto(archivo: File, max = 640): Promise<string> {
-  return new Promise((ok, mal) => {
-    const lector = new FileReader();
-    lector.onerror = mal;
-    lector.onload = () => {
+/**
+ * Reduce la foto antes de guardarla (localStorage tiene ~5 MB), derecha como la tomó la cámara y sobre fondo
+ * blanco: un PNG con partes transparentes quedaba negro al pasarlo a JPEG.
+ */
+async function reducirFoto(archivo: File, max = 640): Promise<string> {
+  let fuente: ImageBitmap | HTMLImageElement;
+  let liberar = () => {};
+  try {
+    fuente = await createImageBitmap(archivo, { imageOrientation: "from-image" });
+    liberar = () => (fuente as ImageBitmap).close();
+  } catch {
+    const url = URL.createObjectURL(archivo);
+    liberar = () => URL.revokeObjectURL(url);
+    fuente = await new Promise<HTMLImageElement>((ok, mal) => {
       const img = new Image();
-      img.onerror = mal;
-      img.onload = () => {
-        const escala = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement("canvas");
-        c.width = Math.round(img.width * escala);
-        c.height = Math.round(img.height * escala);
-        c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-        ok(c.toDataURL("image/jpeg", 0.72));
-      };
-      img.src = lector.result as string;
-    };
-    lector.readAsDataURL(archivo);
-  });
+      img.onload = () => ok(img);
+      img.onerror = () => mal(new Error("no se pudo abrir la imagen"));
+      img.src = url;
+    });
+  }
+  try {
+    const escala = Math.min(1, max / Math.max(fuente.width, fuente.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(fuente.width * escala));
+    c.height = Math.max(1, Math.round(fuente.height * escala));
+    const g = c.getContext("2d");
+    if (!g) throw new Error("sin lienzo");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(fuente, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.72);
+  } finally {
+    liberar();
+  }
+}
+
+/** Una opción de un choque («✏️ Lo tuyo: …» o «📱 Del otro equipo: …»): se elige con un toque. */
+function OpcionChoque({ elegida, titulo, texto, onClick }: { elegida: boolean; titulo: string; texto: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={elegida}
+      onClick={onClick}
+      className={cx(
+        "flex min-h-11 min-w-0 flex-1 basis-56 flex-col items-start rounded-xl border-2 px-3 py-1.5 text-left text-base transition active:scale-[0.98]",
+        elegida ? "border-acento bg-superficie font-bold" : "border-transparent bg-superficie/60 text-tinta-suave",
+      )}
+    >
+      <span className="text-sm font-extrabold">
+        {elegida ? "● " : "○ "}
+        {titulo}
+      </span>
+      <span className="line-clamp-3 break-words">{texto}</span>
+    </button>
+  );
 }
 
 function sinDictado({ dictado: _, ...r }: Receta): Receta {
@@ -418,6 +519,7 @@ function EditorReceta({
   receta,
   dictado,
   alCerrar,
+  alAvisar,
   alCambiarDictados,
   alOtraVersion,
 }: {
@@ -425,11 +527,13 @@ function EditorReceta({
   /** Revisar el borrador de una receta dictada (ya completo, con `borrador`). */
   dictado?: DictadoPublico;
   alCerrar: () => void;
+  /** Un aviso para la lista después de guardar (p. ej. «se juntó con lo del otro equipo»). */
+  alAvisar?: (texto: string) => void;
   alCambiarDictados?: () => void;
   /** «Pedir otra versión» de un borrador de rescate. null: el dictado ya no existe. Lanza si la nube no responde. */
   alOtraVersion?: (id: string) => Promise<DictadoPublico | null>;
 }) {
-  const { actualizar, nube } = useDatos();
+  const { estado, actualizar, nube } = useDatos();
   const { proteger } = useCandado();
   const [inicio] = useState(() => {
     if (dictado) {
@@ -442,11 +546,29 @@ function EditorReceta({
     };
   });
   const [r, setR] = useState<Receta>(inicio.r);
+  // ---- Dos equipos a la vez ----
+  /**
+   * La receta como estaba al abrir el editor (o el borrador de Gemini de una dictada): con ella se junta lo que
+   * cambiaron en otro equipo entretanto, en vez de pisarlo (lib/recetas-juntar.ts).
+   */
+  const [base] = useState<Receta | null>(() => receta ?? dictado?.borrador ?? null);
+  /** Se abrió una receta guardada: si la borran en otro equipo, guardar no la revive sin preguntar. */
+  const existia = !!receta;
+  const borradaAfuera = existia && !estado.recetas.some((x) => x.id === r.id);
+  /** Los choques con el otro equipo que se están preguntando, y lo elegido en cada uno. */
+  const [choques, setChoques] = useState<Choque[] | null>(null);
+  const [elegidas, setElegidas] = useState<Record<string, Lado>>({});
+  /** «¿Salir sin guardar?» (toque afuera, Escape, ✕ o Cancelar con cambios). */
+  const [preguntarSalir, setPreguntarSalir] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const [borrarAudio, setBorrarAudio] = useState(true);
   const [confirmarAudio, setConfirmarAudio] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Lo de la foto (no se pudo leer, o la nube no la aceptó): se borra al elegir otra o quitarla. */
+  const [errorFoto, setErrorFoto] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  /** Ingredientes con la nota abierta a mano (📝), en una receta escrita a mano. */
+  const [notasAbiertas, setNotasAbiertas] = useState<Set<string>>(new Set());
   // «Guardar» espera a la nube (hasta 15 s con mala señal): mientras, el botón dice «Guardando…» y no se repite.
   const [guardando, setGuardando] = useState(false);
   const [confirmarOtra, setConfirmarOtra] = useState(false);
@@ -455,6 +577,16 @@ function EditorReceta({
   /** El ingrediente cuya cantidad se está escribiendo: muestra los botones ¼ ⅓ ½ ⅔ ¾. */
   const [fraccionesDe, setFraccionesDe] = useState<string | null>(null);
   const hayErrores = r.ingredientes.some((i) => errores[i.id] && i.unidad !== "al gusto");
+  // Una revisión de dictado queda guardada en el equipo con cada cambio: cerrarla no pierde nada.
+  const hayCambios = !dictado && (hayErrores || hayCambiosReceta(inicio.r, r));
+  const pedirCerrar = () => {
+    if (hayCambios) setPreguntarSalir(true);
+    else alCerrar();
+  };
+  /** Ingredientes que traían «cómo lo dijo» (el campo queda aunque lo borren, para no saltar mientras se escribe). */
+  const [conDijo] = useState(() => new Set(inicio.r.ingredientes.filter((i) => i.comoLoDijo).map((i) => i.id)));
+  // Ícono: los de siempre y, si la receta trae otro (p. ej. 🥟 de Gemini), ése primero, para poder volver a él.
+  const [emojis] = useState(() => [...new Set([inicio.r.emoji, ...EMOJIS_RECETA].filter(Boolean))]);
   const revisar = dictado?.revisar ?? {};
   // Dictada o importada (de una foto o de un texto): mismas pantallas, con las palabras que tocan.
   const T = textosDe(dictado?.fuente ?? r.dictado?.fuente);
@@ -509,24 +641,44 @@ function EditorReceta({
       setFraccionesDe((x) => (x === id ? null : x));
     }, 300);
 
-  const guardar = async () => {
+  const guardar = async (op: { revivir?: boolean } = {}) => {
     if (guardando || hayErrores) return;
-    setGuardando(true);
+    const revivir = !!op.revivir;
+    if (borradaAfuera && !revivir) return;
     setError(null);
+    const sinFoto = limpiarReceta(r);
+    // Antes de subir nada: si en otro equipo cambiaron lo mismo, se pregunta qué queda (lo demás se junta solo).
+    const actual = base ? estado.recetas.find((x) => x.id === r.id) : undefined;
+    if (base && actual) {
+      const j = juntarRecetas(base, sinFoto, actual, elegidas);
+      const nuevos = sinElegir(j.choques, elegidas);
+      if (nuevos.length) {
+        setElegidas((e) => ({ ...e, ...Object.fromEntries(nuevos.map((c) => [c.clave, "mia" as Lado])) }));
+        setChoques(j.choques);
+        return;
+      }
+    }
+    setGuardando(true);
     try {
       // Con la familia en la nube, la foto se sube aparte (y la receta guarda sólo su dirección).
       let foto = r.foto;
       if (nube && foto?.startsWith("data:")) {
         try {
           foto = await subirFoto(foto);
-        } catch {
-          return setError("No se pudo subir la foto: no hay conexión con la nube. Revisa el wifi e inténtalo de nuevo.");
+        } catch (e) {
+          // Sin red lo dice; si la nube no la aceptó (muy grande, otro formato), dice eso y no «no hay conexión».
+          return setErrorFoto(mensajeFotoNoSubio(e));
         }
       }
-      const limpia: Receta = { ...limpiarReceta(r), foto };
-      const ok = await actualizar("recetas", (lista) =>
-        lista.some((x) => x.id === limpia.id) ? lista.map((x) => (x.id === limpia.id ? limpia : x)) : [...lista, limpia],
-      );
+      setErrorFoto(null);
+      const limpia: Receta = { ...sinFoto, foto };
+      // Sobre lo último de la lista (también si la nube responde «cambió»: lib/store.tsx lo vuelve a aplicar).
+      const res: { p: Puesta | null } = { p: null };
+      const ok = await actualizar("recetas", (lista) => {
+        res.p = ponerReceta(lista, limpia, { base, existia, revivir, elegidas });
+        return res.p.lista;
+      });
+      if (ok && res.p?.borrada) return; // la borraron en otro equipo justo ahora: se pregunta (borradaAfuera)
       if (!ok)
         return setError(
           nube
@@ -546,6 +698,10 @@ function EditorReceta({
           .catch(() => false)
           .finally(() => alCambiarDictados?.());
       }
+      // Lo que cambió en otro equipo justo al guardar (sin alcanzar a preguntar): quedó lo de aquí, y se dice.
+      const tarde = res.p ? sinElegir(res.p.choques, elegidas) : [];
+      if (tarde.length) alAvisar?.(TEXTOS_RECETAS.chocaron(tarde.map((c) => c.etiqueta.toLocaleLowerCase("es"))));
+      else if (res.p?.conLoDelOtro) alAvisar?.(TEXTOS_RECETAS.juntada);
       alCerrar();
     } finally {
       setGuardando(false);
@@ -553,8 +709,10 @@ function EditorReceta({
   };
 
   const borrar = () => {
+    // En el menú: los días que vienen la pierden; hasta hoy queda su nombre (el que se veía en el menú).
+    const nombre = estado.recetas.find((x) => x.id === r.id)?.nombre ?? receta?.nombre ?? r.nombre;
     actualizar("recetas", (lista) => lista.filter((x) => x.id !== r.id));
-    actualizar("plan", (plan) => quitarRecetaDelPlan(plan, r.id));
+    actualizar("plan", (plan) => quitarRecetaDelPlan(plan, r.id, { hasta: hoy(), nombre }));
     // El audio y lo que se dijo se borran sin esperar (si no hay red, quedan en la nube).
     if (r.dictado && nube && borrarAudio) void cliente.quitarAudio(r.dictado.id).catch(() => {});
     alCerrar();
@@ -625,14 +783,67 @@ function EditorReceta({
 
   const titulo = dictado ? T.tituloRevisar : receta ? "Editar receta" : "Nueva receta";
   // El error va en el pie, junto a los botones: arriba quedaba fuera de la vista en una receta larga.
-  const avisoError = (error || hayErrores) && (
-    <p key="error" role="alert" className="basis-full rounded-2xl bg-red-600/15 px-4 py-2 text-lg font-bold text-red-700 noche:text-red-300">
-      {error ?? "Hay una cantidad que no se entiende (marcada en rojo): corrígela para poder guardar."}
+  const textoError = error ?? errorFoto ?? (hayErrores ? "Hay una cantidad que no se entiende (marcada en rojo): corrígela para poder guardar." : null);
+  const avisoError = textoError && (
+    <p key="error" role="alert" className="basis-full rounded-2xl bg-red-600/15 px-4 py-2 text-lg font-bold text-red-700 noche:text-red-300 cel:text-base">
+      {textoError}
     </p>
+  );
+  // Lo que se pregunta en el pie, arriba de los botones (a la vista aunque la receta sea larga).
+  const preguntas = (
+    <>
+      {preguntarSalir && (
+        <div key="salir" role="alertdialog" aria-label={TEXTOS_RECETAS.salirTitulo} className="flex basis-full flex-wrap items-center gap-2 rounded-2xl bg-acento-suave p-3">
+          <span className="min-w-0 flex-1 basis-48 text-lg font-bold cel:text-base">{TEXTOS_RECETAS.salirTitulo}</span>
+          <Boton variante="peligro" onClick={alCerrar}>
+            {TEXTOS_RECETAS.salirSi}
+          </Boton>
+          <Boton variante="primario" autoFocus onClick={() => setPreguntarSalir(false)}>
+            {TEXTOS_RECETAS.salirNo}
+          </Boton>
+        </div>
+      )}
+      {borradaAfuera && (
+        <div key="borrada" role="alert" className="flex basis-full flex-wrap items-center gap-2 rounded-2xl bg-acento-suave p-3">
+          <span className="min-w-0 flex-1 basis-48 text-lg font-bold cel:text-base">{TEXTOS_RECETAS.borradaEditando}</span>
+          <Boton variante="primario" disabled={guardando || hayErrores || !r.nombre.trim()} onClick={() => void guardar({ revivir: true })}>
+            {TEXTOS_RECETAS.guardarDeNuevo}
+          </Boton>
+        </div>
+      )}
+      {choques && !borradaAfuera && (
+        <div key="choques" role="alert" className="basis-full space-y-2 rounded-2xl bg-acento-suave p-3">
+          <p className="text-lg font-bold cel:text-base">{TEXTOS_RECETAS.choquesTitulo}</p>
+          <ul className="desliza max-h-[38dvh] space-y-2 overflow-y-auto">
+            {choques.map((c) => (
+              <li key={c.clave}>
+                <span className="mb-1 block text-base font-extrabold">{c.etiqueta}</span>
+                <div role="radiogroup" aria-label={c.etiqueta} className="flex flex-wrap gap-2">
+                  <OpcionChoque
+                    elegida={elegidas[c.clave] !== "otra"}
+                    titulo={TEXTOS_RECETAS.lo_tuyo}
+                    texto={c.mia}
+                    onClick={() => setElegidas((e) => ({ ...e, [c.clave]: "mia" }))}
+                  />
+                  <OpcionChoque
+                    elegida={elegidas[c.clave] === "otra"}
+                    titulo={TEXTOS_RECETAS.lo_otro}
+                    texto={c.otra}
+                    onClick={() => setElegidas((e) => ({ ...e, [c.clave]: "otra" }))}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="text-base">{TEXTOS_RECETAS.choquesPie}</p>
+        </div>
+      )}
+    </>
   );
   const pie = dictado ? (
     <>
       {avisoError}
+      {preguntas}
       {confirmarOtra && (
         <div className="flex basis-full flex-wrap items-center gap-2 rounded-2xl bg-acento-suave p-3">
           <span className="text-base font-bold">
@@ -670,17 +881,18 @@ function EditorReceta({
       <Boton variante="fantasma" onClick={alCerrar}>
         {T.despues}
       </Boton>
-      <Boton variante="primario" disabled={!r.nombre.trim() || ocupado || guardando || hayErrores} onClick={() => void guardar()}>
+      <Boton variante="primario" disabled={!r.nombre.trim() || ocupado || guardando || hayErrores || confirmar} onClick={() => void guardar()}>
         {guardando ? T.guardando : T.guardarReceta}
       </Boton>
     </>
   ) : (
     <>
       {avisoError}
+      {preguntas}
       {receta &&
         (confirmar ? (
           <div className="mr-auto flex flex-wrap items-center gap-2">
-            <span className="text-base font-bold">¿Borrar? También sale del menú.</span>
+            <span className="text-base font-bold">{TEXTOS_RECETAS.confirmarBorrar}</span>
             {r.dictado && nube && (
               <button
                 type="button"
@@ -705,17 +917,20 @@ function EditorReceta({
             🗑 Borrar
           </Boton>
         ))}
-      <Boton variante="fantasma" onClick={alCerrar}>
+      <Boton variante="fantasma" onClick={pedirCerrar}>
         Cancelar
       </Boton>
-      <Boton variante="primario" disabled={!r.nombre.trim() || guardando || hayErrores} onClick={() => void guardar()}>
+      {/* Mientras se confirma «Borrar» no se puede guardar (un toque de más guardaba la receta a medio borrar). */}
+      <Boton variante="primario" disabled={!r.nombre.trim() || guardando || hayErrores || confirmar || borradaAfuera} onClick={() => void guardar()}>
         {guardando ? T.guardando : "Guardar"}
       </Boton>
     </>
   );
 
   return (
-    <Modal titulo={titulo} alCerrar={alCerrar} ancho="max-w-4xl" pie={pie}>
+    // Tocar afuera, Escape o ✕ con cambios sin guardar pregunta antes de cerrar (una revisión de dictado no: queda
+    // guardada en el equipo). En la pared, la fila de ingredientes necesita más ancho (unidad y categoría enteras).
+    <Modal titulo={titulo} alCerrar={pedirCerrar} ancho="max-w-4xl lg:max-w-6xl" pie={pie}>
       <div className="space-y-6">
         {dictado && (
           <div className="space-y-3 rounded-2xl bg-acento-suave p-4 text-lg">
@@ -766,8 +981,10 @@ function EditorReceta({
           </Campo>
           <div className="flex gap-4">
             <div>
-              <span className="mb-1.5 block text-base font-bold text-tinta-suave">Porciones</span>
-              <Contador valor={r.porciones} alCambiar={(v) => set("porciones", v)} />
+              <span className="mb-1.5 block text-base font-bold text-tinta-suave" aria-hidden>
+                Porciones
+              </span>
+              <Contador valor={r.porciones} alCambiar={(v) => set("porciones", v)} max={Math.max(MAX_PORCIONES, inicio.r.porciones)} etiqueta="porciones" />
             </div>
             <Campo etiqueta="Minutos">
               <Entrada
@@ -784,12 +1001,16 @@ function EditorReceta({
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <span className="mb-1.5 block text-base font-bold text-tinta-suave">Ícono</span>
-            <div className="flex flex-wrap gap-1.5">
-              {EMOJIS_RECETA.map((e) => (
+            <span id="iconos-receta" className="mb-1.5 block text-base font-bold text-tinta-suave">
+              Ícono
+            </span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="iconos-receta">
+              {emojis.map((e) => (
                 <button
                   key={e}
                   type="button"
+                  aria-pressed={r.emoji === e}
+                  aria-label={`Ícono ${e}`}
                   onClick={() => set("emoji", e)}
                   className={cx("size-12 rounded-xl text-3xl", r.emoji === e ? "bg-acento-suave ring-[3px] ring-acento" : "bg-superficie-2")}
                 >
@@ -814,14 +1035,21 @@ function EditorReceta({
                     if (!a) return;
                     try {
                       set("foto", await reducirFoto(a));
+                      setErrorFoto(null);
                     } catch {
-                      setError("No se pudo leer esa foto. Prueba con otra (JPG o PNG).");
+                      setErrorFoto("No se pudo leer esa foto. Prueba con otra (JPG o PNG).");
                     }
                   }}
                 />
               </label>
               {r.foto && (
-                <Boton variante="fantasma" onClick={() => set("foto", undefined)}>
+                <Boton
+                  variante="fantasma"
+                  onClick={() => {
+                    set("foto", undefined);
+                    setErrorFoto(null);
+                  }}
+                >
                   Quitar
                 </Boton>
               )}
@@ -848,19 +1076,37 @@ function EditorReceta({
           <h3 className="mb-2 text-lg font-extrabold uppercase text-acento">Ingredientes</h3>
           <div className="space-y-2">
             {r.ingredientes.map((i) => {
-              const extra = !!r.dictado || !!i.comoLoDijo || !!i.estimado || !!i.nota;
+              // La fila de la nota: siempre en una receta dictada o importada; en una escrita a mano, si tiene
+              // nota (o «≈», o cómo se dijo) o si la abrieron con 📝.
+              const conDijoAqui = conDijo.has(i.id) || !!i.comoLoDijo;
+              const forzada = !!r.dictado || conDijoAqui || !!i.estimado || !!i.nota;
+              const extra = forzada || notasAbiertas.has(i.id);
               const errorCant = i.unidad !== "al gusto" ? errores[i.id] : undefined;
               const conFracciones = fraccionesDe === i.id && i.unidad !== "al gusto";
               const ayuda = conFracciones || !!errorCant;
+              const abrirNota = () => {
+                if (extra && !forzada && !i.nota) {
+                  setNotasAbiertas((x) => {
+                    const n = new Set(x);
+                    n.delete(i.id);
+                    return n;
+                  });
+                  return;
+                }
+                setNotasAbiertas((x) => new Set(x).add(i.id));
+                setTimeout(() => document.getElementById(`nota-${i.id}`)?.focus(), 0);
+              };
               return (
+                // Celular: nombre y ✕ / cantidad y unidad / categoría y 📝. Pared vertical: nombre, 📝 y ✕ / cantidad,
+                // unidad y categoría (enteras). Pared horizontal (lg, ventana más ancha): todo en una fila.
                 <div
                   key={i.id}
-                  className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] gap-2 rounded-2xl bg-superficie-2 p-2 md:grid-cols-[minmax(0,1fr)_6rem_9rem_13rem_auto]"
+                  className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] gap-2 rounded-2xl bg-superficie-2 p-2 md:grid-cols-[6rem_auto_minmax(0,1fr)_3rem_3rem] lg:grid-cols-[minmax(0,1fr)_6rem_auto_auto_3rem_3rem]"
                 >
                   <Entrada
                     aria-label="Ingrediente"
                     placeholder="Ingrediente"
-                    className="col-span-2 col-start-1 row-start-1 md:col-span-1 md:col-start-1 md:row-start-1"
+                    className="col-span-2 col-start-1 row-start-1 md:col-span-3 md:col-start-1 md:row-start-1 lg:col-span-1"
                     value={i.nombre}
                     onChange={(e) => {
                       const nombre = e.target.value;
@@ -877,7 +1123,7 @@ function EditorReceta({
                     aria-invalid={!!errorCant}
                     aria-describedby={errorCant ? `cant-error-${i.id}` : undefined}
                     className={cx(
-                      "col-start-1 row-start-2 md:col-start-2 md:row-start-1",
+                      "col-start-1 row-start-2 md:col-start-1 md:row-start-2 lg:col-start-2 lg:row-start-1",
                       errorCant ? "border-red-600 focus:border-red-600 noche:border-red-400" : i.estimado && "border-acento",
                     )}
                     // Texto (no número): se puede escribir «1/2», «1 ½», «0,5» o «media»; los botones ponen ¼ ⅓ ½ ⅔ ¾.
@@ -894,7 +1140,7 @@ function EditorReceta({
                   />
                   <Selector
                     aria-label="Unidad"
-                    className="col-span-2 col-start-2 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1"
+                    className="col-span-2 col-start-2 row-start-2 md:col-span-1 md:col-start-2 md:row-start-2 lg:col-start-3 lg:row-start-1"
                     value={i.unidad}
                     onChange={(e) => {
                       const u = e.target.value as Unidad;
@@ -915,7 +1161,7 @@ function EditorReceta({
                   </Selector>
                   <Selector
                     aria-label="Categoría"
-                    className="col-span-3 col-start-1 row-start-3 md:col-span-1 md:col-start-4 md:row-start-1"
+                    className="col-span-2 col-start-1 row-start-3 md:col-span-3 md:col-start-3 md:row-start-2 lg:col-span-1 lg:col-start-4 lg:row-start-1"
                     value={i.categoria}
                     onChange={(e) => setIng(i.id, { categoria: e.target.value as Ingrediente["categoria"] })}
                     onFocus={() => setFraccionesDe(null)}
@@ -927,14 +1173,26 @@ function EditorReceta({
                     ))}
                   </Selector>
                   <BotonIcono
+                    etiqueta={TEXTOS_RECETAS.agregarNota(i.nombre)}
+                    aria-pressed={extra}
+                    aria-controls={extra ? `nota-${i.id}` : undefined}
+                    className={cx(
+                      "col-start-3 row-start-3 md:col-start-4 md:row-start-1 lg:col-start-5",
+                      (i.nota || notasAbiertas.has(i.id)) && "bg-acento-suave ring-2 ring-acento cel:bg-acento-suave",
+                    )}
+                    onClick={abrirNota}
+                  >
+                    📝
+                  </BotonIcono>
+                  <BotonIcono
                     etiqueta="Quitar ingrediente"
-                    className="col-start-3 row-start-1 md:col-start-5"
+                    className="col-start-3 row-start-1 md:col-start-5 lg:col-start-6"
                     onClick={() => set("ingredientes", r.ingredientes.filter((x) => x.id !== i.id))}
                   >
                     ✕
                   </BotonIcono>
                   {ayuda && (
-                    <div className="col-span-3 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 md:row-start-2">
+                    <div className="col-span-3 col-start-1 row-start-4 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 md:row-start-3 lg:col-span-6 lg:row-start-2">
                       {conFracciones && (
                         <div data-fracciones={i.id} className="flex flex-wrap gap-1.5" role="group" aria-label="Fracciones">
                           {FRACCIONES_BOTONES.map(([g, nombre]) => (
@@ -963,30 +1221,44 @@ function EditorReceta({
                   {extra && (
                     <div
                       className={cx(
-                        "col-span-3 col-start-1 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1",
-                        ayuda ? "row-start-5 md:row-start-3" : "row-start-4 md:row-start-2",
+                        "col-span-3 col-start-1 flex flex-wrap items-center gap-2 md:col-span-5 md:col-start-1 lg:col-span-6",
+                        ayuda ? "row-start-5 md:row-start-4 lg:row-start-3" : "row-start-4 md:row-start-3 lg:row-start-2",
                       )}
                     >
-                      <button
-                        type="button"
-                        aria-pressed={!!i.estimado}
-                        disabled={i.cantidad == null}
-                        onClick={() => setIng(i.id, { estimado: i.estimado ? undefined : true })}
-                        className={cx(
-                          "inline-flex min-h-12 shrink-0 items-center rounded-2xl px-4 text-lg font-bold transition active:scale-[0.97] disabled:opacity-40",
-                          i.estimado ? "bg-acento text-acento-tinta" : "bg-superficie text-tinta-suave",
-                        )}
-                      >
-                        {T.estimada}
-                      </button>
+                      {/* «≈ estimada»: de Gemini (dictada, importada) o una cantidad propuesta; no en una escrita a mano. */}
+                      {(!!r.dictado || !!i.estimado) && (
+                        <button
+                          type="button"
+                          aria-pressed={!!i.estimado}
+                          disabled={i.cantidad == null}
+                          onClick={() => setIng(i.id, { estimado: i.estimado ? undefined : true })}
+                          className={cx(
+                            "inline-flex min-h-12 shrink-0 items-center rounded-2xl px-4 text-lg font-bold transition active:scale-[0.97] disabled:opacity-40 cel:min-h-11",
+                            i.estimado ? "bg-acento text-acento-tinta" : "bg-superficie text-tinta-suave",
+                          )}
+                        >
+                          {T.estimada}
+                        </button>
+                      )}
                       <Entrada
-                        aria-label="Nota del ingrediente"
+                        id={`nota-${i.id}`}
+                        aria-label={TEXTOS_RECETAS.agregarNota(i.nombre)}
                         placeholder={T.notaIngrediente}
                         className="min-w-40 flex-1"
                         value={i.nota ?? ""}
                         onChange={(e) => setIng(i.id, { nota: e.target.value || undefined })}
                       />
-                      {i.comoLoDijo && <span className="basis-full text-base text-tinta-suave md:basis-auto">{T.dijo(i.comoLoDijo)}</span>}
+                      {/* Cómo se dijo (o qué decía) la cantidad: se puede corregir si se entendió mal. */}
+                      {conDijoAqui && (
+                        <label className="flex min-w-0 basis-full items-center gap-2 text-base font-bold text-tinta-suave md:min-w-56 md:flex-1 md:basis-auto">
+                          <span className="shrink-0">{T.dijoEtiqueta}</span>
+                          <Entrada
+                            className="min-w-0 flex-1 font-normal"
+                            value={i.comoLoDijo ?? ""}
+                            onChange={(e) => setIng(i.id, { comoLoDijo: e.target.value || undefined })}
+                          />
+                        </label>
+                      )}
                       {revisar[i.id] && <span className="basis-full text-base font-bold text-red-700 noche:text-red-300">⚠ {revisar[i.id]}</span>}
                     </div>
                   )}
@@ -1005,15 +1277,18 @@ function EditorReceta({
           <div className="space-y-2">
             {r.pasos.map((p, n) => (
               <div key={n} className="flex items-start gap-2">
-                <span className="num mt-2 flex size-9 shrink-0 items-center justify-center rounded-full bg-acento font-extrabold text-acento-tinta">
+                <span className="num mt-2 flex size-9 shrink-0 items-center justify-center rounded-full bg-acento font-extrabold text-acento-tinta" aria-hidden>
                   {n + 1}
                 </span>
+                {/* Crece con el texto: en el celular se lee entero, sin una barra dentro de la ventana. */}
                 <AreaTexto
+                  crece
                   rows={2}
+                  aria-label={TEXTOS_RECETAS.paso(n + 1)}
                   value={p}
                   onChange={(e) => set("pasos", r.pasos.map((x, k) => (k === n ? e.target.value : x)))}
                 />
-                <BotonIcono etiqueta="Quitar paso" onClick={() => set("pasos", r.pasos.filter((_, k) => k !== n))}>
+                <BotonIcono etiqueta={`Quitar el paso ${n + 1}`} onClick={() => set("pasos", r.pasos.filter((_, k) => k !== n))}>
                   ✕
                 </BotonIcono>
               </div>
@@ -1025,7 +1300,7 @@ function EditorReceta({
         </div>
 
         <Campo etiqueta="Secreto o nota (opcional)">
-          <AreaTexto value={r.nota ?? ""} onChange={(e) => set("nota", e.target.value || undefined)} />
+          <AreaTexto crece rows={3} value={r.nota ?? ""} onChange={(e) => set("nota", e.target.value || undefined)} />
         </Campo>
       </div>
     </Modal>

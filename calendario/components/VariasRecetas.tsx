@@ -18,6 +18,7 @@ import { leerCantidad, textoParaEditar } from "@/lib/cantidades";
 import { conAprox } from "@/lib/dictados/textos";
 import { nuevoId } from "@/lib/ejemplo";
 import {
+  MAX_PORCIONES,
   MOTIVO_NO_CONOCIDO,
   MOTIVO_SIN_RESPUESTA,
   aceptarFila,
@@ -52,7 +53,8 @@ import { FRACCIONES_BOTONES } from "./fracciones";
 import { AreaTexto, Boton, BotonIcono, Casilla, Contador, Entrada, Modal, Selector, cx } from "./ui";
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const MAX_PORCIONES_PANTALLA = 40;
+// Como en una receta y en el menú (lib/varias.ts, MAX_PORCIONES).
+const MAX_PORCIONES_PANTALLA = MAX_PORCIONES;
 const emojiCategoria = (c: CategoriaIngrediente) => CATEGORIAS_INGREDIENTE.find((x) => x.nombre === c)?.emoji ?? "🛒";
 /** Se guarda (incluida y, si ya existía, no se salta). */
 const seGuarda = (t: Tarjeta) => t.incluir && !(t.existente && t.siExiste === "saltar");
@@ -246,7 +248,7 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
           <p className={cx("text-base cel:text-sm", texto.length > 20_000 ? "font-bold text-red-700 noche:text-red-300" : "text-tinta-suave")}>{T.letras(texto.length)}</p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-superficie-2 p-3 cel:p-2.5">
             <span className="text-lg font-bold cel:text-base">{T.porciones}</span>
-            <Contador valor={porciones} alCambiar={setPorciones} max={MAX_PORCIONES_PANTALLA} />
+            <Contador valor={porciones} alCambiar={setPorciones} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
             <span className="basis-full text-base text-tinta-suave cel:text-sm">{T.porcionesAyuda(estado.miembros.length)}</span>
           </div>
           {mensaje && (
@@ -292,7 +294,7 @@ export default function VariasRecetas({ alCerrar, alGuardado }: { alCerrar: () =
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-superficie-2 p-3 cel:p-2.5">
           <span className="text-lg font-bold cel:text-base">{T.porciones}</span>
-          <Contador valor={porciones} alCambiar={setPorciones} max={MAX_PORCIONES_PANTALLA} />
+          <Contador valor={porciones} alCambiar={setPorciones} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
           <span className="ml-auto font-bold text-tinta-suave cel:ml-0 cel:basis-full cel:text-sm">{T.resumen(tarjetas.length, sinIngredientes)}</span>
         </div>
 
@@ -491,7 +493,7 @@ function TarjetaVarias({
           {editando && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-bold">{T.porciones}</span>
-              <Contador valor={porcionesDe(t, arriba)} alCambiar={(v) => alCambiar((x) => ({ ...x, porciones: v }))} max={MAX_PORCIONES_PANTALLA} />
+              <Contador valor={porcionesDe(t, arriba)} alCambiar={(v) => alCambiar((x) => ({ ...x, porciones: v }))} max={MAX_PORCIONES_PANTALLA} etiqueta="porciones" />
             </div>
           )}
           {t.veces > 1 && <p className="text-base text-tinta-suave cel:text-sm">{T.veces(t.veces)}</p>}

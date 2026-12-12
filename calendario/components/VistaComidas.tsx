@@ -34,6 +34,7 @@ import {
 } from "@/lib/comidas";
 import { nuevoId } from "@/lib/ejemplo";
 import { conAprox } from "@/lib/dictados/textos";
+import { MAX_PORCIONES } from "@/lib/varias";
 import { useIrAHoyEnMovil } from "@/lib/hooks";
 import { Boton, BotonIcono, Casilla, Contador, Entrada, Modal, TextoQueCabe, cx } from "./ui";
 import { FotoReceta, RecetaDetalle } from "./VistaRecetas";
@@ -655,7 +656,7 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
       <div className="space-y-5 cel:space-y-4">
         <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-superficie-2 p-3 cel:gap-x-3 cel:gap-y-0 cel:py-1.5 cel:pl-3 cel:pr-1.5">
           <span className="text-lg font-bold cel:flex-1 cel:text-base">¿Para cuántos?</span>
-          <Contador valor={porciones} alCambiar={setPorciones} />
+          <Contador valor={porciones} alCambiar={setPorciones} max={Math.max(MAX_PORCIONES, porciones)} etiqueta="porciones" />
           <span className="text-base text-tinta-suave cel:basis-full cel:pb-1 cel:text-xs">Las cantidades se ajustan solas.</span>
         </div>
 
