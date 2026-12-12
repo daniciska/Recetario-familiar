@@ -465,6 +465,19 @@ await caso("buscarRecetas", () => {
   igual("lo que lleva, para mostrarlo", buscarRecetas(recetas, "zapallo").map((x) => x.lleva), [["Zapallo"], ["Zapallo"]]);
   ok("por nombre no dice «lleva»", buscarRecetas(recetas, "pastel")[0].lleva === undefined);
   igual("nada", nombres("lasaña"), []);
+  // «tres» no se acorta a «tr» (calzaba con «trigo», «trucha»); los plurales cortos sí encuentran el singular.
+  const otras: Receta[] = [
+    { ...base(), id: "t1", nombre: "Pan de trigo", ingredientes: [ing("t", "Harina", 1, "kg")] },
+    { ...base(), id: "t2", nombre: "Torta tres leches", ingredientes: [ing("u", "Leche", 1, "l")] },
+    { ...base(), id: "t3", nombre: "Tortilla de trucha", ingredientes: [ing("v", "Trucha", 1, "unidad")] },
+    { ...base(), id: "t4", nombre: "Ensalada de frutas", ingredientes: [ing("w", "Uva", 1, "kg"), ing("x", "Ají", 1, "unidad")] },
+    { ...base(), id: "t5", nombre: "Sopaipillas", ingredientes: [ing("y", "Pan", 1, "unidad")] },
+  ];
+  const en = (q: string) => buscarRecetas(otras, q).map((x) => x.receta.nombre);
+  igual("«tres» sólo la de tres leches", en("tres"), ["Torta tres leches"]);
+  igual("«uvas» encuentra «Uva»", en("uvas"), ["Ensalada de frutas"]);
+  igual("«ajíes» encuentra «Ají»", en("ajíes"), ["Ensalada de frutas"]);
+  igual("«panes» encuentra «Pan»", en("panes"), ["Pan de trigo", "Sopaipillas"]);
 });
 
 seccion("Aviso cuando la foto no se sube");

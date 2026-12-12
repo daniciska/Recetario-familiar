@@ -327,8 +327,18 @@ export interface Encontrada {
   lleva?: string[];
 }
 
-/** «papas» → «papa», «tomates» → «tomat»: así «papas» encuentra «papa» y «tomates» encuentra «tomate». */
-const raiz = (p: string) => (p.length > 3 ? p.replace(/(es|s)$/, "") : p);
+/**
+ * Las formas de una palabra buscada: tal cual y sin la «s» o el «es» del plural («papas» → «papa», «tomates» →
+ * «tomat», «panes» → «pan», «uvas» → «uva»). Sin el plural sólo si quedan 3 letras o más: «tres» no se vuelve
+ * «tr» (que calzaría con «trigo» o «trucha»).
+ */
+const formas = (p: string): string[] => {
+  const f = new Set([p]);
+  if (p.length >= 4 && p.endsWith("s")) f.add(p.slice(0, -1));
+  if (p.length >= 5 && p.endsWith("es")) f.add(p.slice(0, -2));
+  return [...f];
+};
+const tiene = (texto: string, f: string[]) => f.some((x) => texto.includes(x));
 
 /**
  * Las recetas que tienen todas las palabras buscadas en el nombre o en los ingredientes (sin tildes ni
@@ -337,19 +347,19 @@ const raiz = (p: string) => (p.length > 3 ? p.replace(/(es|s)$/, "") : p);
  */
 export function buscarRecetas(recetas: Receta[], busqueda: string): Encontrada[] {
   const porNombre = (a: Encontrada, b: Encontrada) => a.receta.nombre.localeCompare(b.receta.nombre, "es");
-  const palabras = sinTildes(busqueda).split(" ").filter(Boolean).map(raiz);
+  const palabras = sinTildes(busqueda).split(" ").filter(Boolean).map(formas);
   if (!palabras.length) return recetas.map((receta) => ({ receta })).sort(porNombre);
   const enNombre: Encontrada[] = [];
   const enIngredientes: Encontrada[] = [];
   for (const receta of recetas) {
     const nombre = sinTildes(receta.nombre);
-    if (palabras.every((p) => nombre.includes(p))) {
+    if (palabras.every((p) => tiene(nombre, p))) {
       enNombre.push({ receta });
       continue;
     }
     const ings = receta.ingredientes.map((i) => ({ i, t: sinTildes(i.nombre) }));
-    if (!palabras.every((p) => nombre.includes(p) || ings.some((x) => x.t.includes(p)))) continue;
-    const lleva = ings.filter((x) => palabras.some((p) => x.t.includes(p))).map((x) => x.i.nombre.trim());
+    if (!palabras.every((p) => tiene(nombre, p) || ings.some((x) => tiene(x.t, p)))) continue;
+    const lleva = ings.filter((x) => palabras.some((p) => tiene(x.t, p))).map((x) => x.i.nombre.trim());
     enIngredientes.push({ receta, lleva: [...new Set(lleva)] });
   }
   return [...enNombre.sort(porNombre), ...enIngredientes.sort(porNombre)];

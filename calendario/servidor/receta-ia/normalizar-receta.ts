@@ -9,7 +9,7 @@
 
 import { CATEGORIAS, UNIDADES, type CategoriaIA, type UnidadIA } from "./esquema";
 import { SINONIMOS_UNIDAD } from "./equivalencias";
-import { cantidadAlComienzo, leerCantidad } from "../../lib/cantidades";
+import { cantidadConUnidad, leerCantidad } from "../../lib/cantidades";
 import type { Ingrediente, Receta } from "../../lib/datos/tipos";
 
 export interface IngredienteBorrador {
@@ -213,11 +213,17 @@ function ingrediente(x: unknown, op: Required<OpcionesNormalizar>, transcripcion
   const un = unidad(x.unidad);
   if (!un.conocida) avisos.push(`Unidad desconocida ("${linea(x.unidad, 20)}")`);
   let num = numero(x.cantidad);
-  // Sin número, pero lo dijo («media taza», «un tercio», «1 ½»): no se pierde. Sólo si lo dicho empieza con la
-  // cantidad y es de una unidad de verdad (no «al gusto»).
-  if (num.n == null && comoLoDijo && un.u !== "al gusto") {
-    const c = cantidadAlComienzo(comoLoDijo);
-    if (c) num = { n: c.valor, ...(/(?:^|\s)(?:o|a)\s+\d|-\s*\d/.test(c.resto) ? { rango: true } : {}) };
+  let desdeDicho = false;
+  // Sin número, pero lo dijo («media taza», «un tercio», «1 ½», «1 kilo y medio»): no se pierde. Sólo si lo dicho
+  // empieza con la cantidad, no es una medida vaga («un puñado», «una pizca», «un chorro», «un vaso»: ésas tienen
+  // su propia tabla y no valen «1 taza»), y después del número no viene nada o viene la misma unidad. Queda «≈».
+  if (num.n == null && comoLoDijo && un.u !== "al gusto" && !VAGO.test(sinTildes(comoLoDijo))) {
+    const c = cantidadConUnidad(comoLoDijo);
+    const mismaUnidad = c && (c.unidad ? c.unidad === un.u && un.factor === 1 : !c.resto.trim() && !(c.docena && un.factor !== 1));
+    if (c && mismaUnidad) {
+      num = { n: c.valor, ...(/(?:^|\s)(?:o|a)\s+\d|-\s*\d/.test(c.resto) ? { rango: true } : {}) };
+      desdeDicho = true;
+    }
   }
   let cantidad = num.n;
   let u = un.u;
@@ -247,7 +253,7 @@ function ingrediente(x: unknown, op: Required<OpcionesNormalizar>, transcripcion
   if (cantidad != null && cantidad > MAXIMO[u]) avisos.push("Cantidad muy alta");
 
   let estimado = typeof x.estimado === "boolean" ? x.estimado : comoLoDijo ? VAGO.test(sinTildes(comoLoDijo)) : false;
-  if (un.estimado || num.rango) estimado = true;
+  if (un.estimado || num.rango || desdeDicho) estimado = true;
   if (cantidad == null) estimado = false;
 
   const categoriaApp = op.adivinarCategoria(nombre);

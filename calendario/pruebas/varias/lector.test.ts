@@ -114,7 +114,7 @@ const CASOS: [string, string, string[]][] = [
   ["porciones en una línea", "Lentejas\nPara 6 personas\n- 500 g de lentejas\n- 1 taza de arroz", ["Lentejas (6): 500 g Lentejas | 1 taza Arroz"]],
   ["tiempo y dificultad no son ingredientes", "Lentejas\nTiempo: 1 hora\nDificultad: fácil\n- 500 g de lentejas", ["Lentejas: 500 g Lentejas"]],
   ["un bloque de ingredientes después del nombre solo", "Cazuela\n\n- 1 pollo\n- 4 papas", ["Cazuela: 1 unidad Pollo | 4 unidad Papas"]],
-  ["emojis en los ingredientes", "🍲 Cazuela\n🍗 1 pollo\n🥔 4 papas\n🎃 1 trozo de zapallo", ["🍲 Cazuela: 1 unidad Pollo | 4 unidad Papas | 1 unidad Trozo de zapallo"]],
+  ["emojis en los ingredientes", "🍲 Cazuela\n🍗 1 pollo\n🥔 4 papas\n🎃 1 trozo de zapallo", ["🍲 Cazuela: 1 unidad Pollo | 4 unidad Papas | 1 unidad Zapallo"]],
 
   // --- Cantidades raras (de la mano de la mamá) ---
   [
@@ -173,6 +173,58 @@ const CASOS: [string, string, string[]][] = [
   ["«Ingredientes:» sin nombre", "Ingredientes: pollo, papas", []],
   ["sólo signos", "-----\n***\n12345", []],
   ["vacío", "   \n\n  ", []],
+
+  // --- Lo que encontraron las verificadoras ---
+  // WhatsApp: la charla y los saludos no son recetas ni ingredientes.
+  [
+    "WhatsApp: «Ya, aquí van…» y «Gracias mami» no son recetas",
+    "[10/12/26, 21:14] Mamá: Ya, aquí van las recetas pa la semana 👇\n[10/12/26, 21:15] Mamá: Charquicán\n[10/12/26, 21:15] Mamá: Pastel de choclo\n[10/12/26, 21:17] Papá: 👍\n[10/12/26, 21:18] Mamá: Ensalada chilena: 4 tomates, 1 cebolla, aceite, sal\n[10/12/26, 21:24] Sofía: <Multimedia omitido>\n[10/12/26, 21:24] Sofía: Gracias mami ❤️",
+    ["Charquicán:", "Pastel de choclo:", "Ensalada chilena: 4 unidad Tomates | 1 unidad Cebolla | - unidad Aceite | - al gusto Sal"],
+  ],
+  [
+    "WhatsApp: «Ok», «Ya», «Jajaja», «Bacán, gracias!», «Besos»",
+    "[10/12/26, 21:15] Mamá: Charquicán\n[10/12/26, 21:15] Mamá: Pastel de choclo\n[10/12/26, 21:17] Papá: Ok\n[10/12/26, 21:17] Papá: Ya\n[10/12/26, 21:18] Sofía: Jajaja\n[10/12/26, 21:18] Sofía: Bacán, gracias!\n[10/12/26, 21:19] Mamá: Besos",
+    ["Charquicán:", "Pastel de choclo:"],
+  ],
+  ["«Un beso, cuídate» no es un ingrediente", "Hola hija, aquí van:\nCharquicán\nPorotos granados\nPastel de choclo\nUn beso, cuídate", ["Charquicán:", "Porotos granados:", "Pastel de choclo:"]],
+  ["«Ya, aquí van…» con muletilla", "Ya, aquí van las recetas\nCharquicán\nPorotos granados", ["Charquicán:", "Porotos granados:"]],
+  ["«Papas» sola no es charla", "Charquicán\n- zapallo\n- papa", ["Charquicán: - unidad Zapallo | - unidad Papa"]],
+  // El segundo nombre parece un ingrediente (Lentejas, Arroz, Porotos), pero lleva los suyos colgando debajo.
+  ["anidado: «Lentejas» es otra receta", "• Cazuela\n  - pollo\n  - papas\n• Lentejas\n  - lentejas\n  - arroz", ["Cazuela: - unidad Pollo | - unidad Papas", "Lentejas: - unidad Lentejas | - unidad Arroz"]],
+  ["sin sangría: «Lentejas» es otra receta", "Cazuela\n- pollo\n- papas\nLentejas\n- lentejas\n- arroz", ["Cazuela: - unidad Pollo | - unidad Papas", "Lentejas: - unidad Lentejas | - unidad Arroz"]],
+  ["anidado: «Arroz» es otra receta", "- Pollo asado\n   * pollo\n   * papas\n- Arroz\n   * arroz\n   * zanahoria", ["Pollo asado: - unidad Pollo | - unidad Papas", "Arroz: - unidad Arroz | - unidad Zanahoria"]],
+  ["anidado: «Porotos» es otra receta", "• Charquicán\n  - papas\n  - zapallo\n• Porotos\n  - porotos\n  - zapallo", ["Charquicán: - unidad Papas | - unidad Zapallo", "Porotos: - unidad Porotos | - unidad Zapallo"]],
+  ["un ingrediente al final sin hijos sigue siendo ingrediente", "Pastel de choclo\n- choclo\n- pino\nAlbahaca", ["Pastel de choclo: - unidad Choclo | - unidad Pino | - unidad Albahaca"]],
+  // «Ingrediente: número» debajo de un título.
+  ["«Tomate: 3» bajo un título", "Pebre:\nTomate: 3\nCebolla: 1\nCilantro: a gusto", ["Pebre: 3 unidad Tomate | 1 unidad Cebolla | - al gusto Cilantro"]],
+  ["«Huevos: 3» bajo un título", "Queque:\nHuevos: 3\nHarina: 2 tazas", ["Queque: 3 unidad Huevos | 2 taza Harina"]],
+  ["«Huevos: 3» bajo «Ingredientes:»", "Queque\nIngredientes:\nHuevos: 3\nHarina: 2 tazas", ["Queque: 3 unidad Huevos | 2 taza Harina"]],
+  ["una línea rara no parte la receta", "Pebre:\nTomate: muchos\nCebolla: 1", ["Pebre: 1 unidad Cebolla ¿Tomate: muchos"]],
+  // «y medio» después de la unidad; «de» antes de la unidad.
+  ["«1 kilo y medio» y «una taza y media»", "Puré: 1 kilo y medio de papas, una taza y media de leche", ["Puré: 1.5 kg Papas | 1.5 taza Leche"]],
+  ["«2 kilos y medio»", "Pan amasado: 2 kilos y medio de harina", ["Pan amasado: 2.5 kg Harina"]],
+  ["«3/4 de taza», «1/2 de kilo»", "Queque: 3/4 de taza de leche, 2 huevos, 1/2 de kilo de carne", ["Queque: 0.75 taza Leche | 2 unidad Huevos | 0.5 kg Carne"]],
+  // Líneas en blanco entre ingredientes (Word, Google Docs).
+  ["viñetas separadas por líneas en blanco", "Cazuela\n\n- pollo\n\n- papas\n\n- zapallo", ["Cazuela: - unidad Pollo | - unidad Papas | - unidad Zapallo"]],
+  ["párrafos separados por líneas en blanco", "Cazuela\n\n1 kg de pollo\n\n4 papas\n\nzapallo", ["Cazuela: 1 kg Pollo | 4 unidad Papas | - unidad Zapallo"]],
+  [
+    "Word con «Ingredientes:» y «Preparación:» entre líneas en blanco",
+    "Cazuela\n\nIngredientes:\n\n1 pollo\n\n4 papas\n\nPreparación:\n\nCocer todo.\n\nCharquicán\n\nIngredientes:\n\n500 g carne\n\n1 kg papas",
+    ["Cazuela: 1 unidad Pollo | 4 unidad Papas #1", "Charquicán: 500 g Carne | 1 kg Papas"],
+  ],
+  ["párrafos: un nombre con sus ingredientes debajo es otra receta", "Cazuela\n\n1 kg pollo\n\nzapallo\n\nLentejas\n\n500 g lentejas", ["Cazuela: 1 kg Pollo | - unidad Zapallo", "Lentejas: 500 g Lentejas"]],
+  ["«4 papas» nunca es el nombre de una receta", "Cazuela: pollo, zapallo\n4 papas", ["Cazuela: - unidad Pollo | - unidad Zapallo | 4 unidad Papas"]],
+  ["«Tres leches» sí es un plato", "Tres leches\nCharquicán", ["Tres leches:", "Charquicán:"]],
+  // Planilla con una celda de varias líneas entre comillas.
+  ["planilla con una celda de varias líneas", 'Cazuela\t"pollo\npapas\nzapallo"\t6\nCharquicán\tcarne, papas\t4', ["Cazuela (6): - unidad Pollo | - unidad Papas | - unidad Zapallo", "Charquicán (4): - unidad Carne | - unidad Papas"]],
+  // Nombres con «:», « - » o una hora; «2x».
+  ["nombre con «:» adentro", "Pollo al jugo: estilo mamá: pollo, cebolla", ["Pollo al jugo: estilo mamá: - unidad Pollo | - unidad Cebolla"]],
+  ["nombre con « - » adentro", "Pebre - receta de la abuela - tomate, cebolla", ["Pebre - receta de la abuela: - unidad Tomate | - unidad Cebolla"]],
+  ["una hora en el nombre", "Cazuela a las 13:30: pollo, papas", ["Cazuela a las 13:30: - unidad Pollo | - unidad Papas"]],
+  ["«2x zanahorias»", "Ensalada: 2x zanahorias, lechuga", ["Ensalada: 2 unidad Zanahorias | - unidad Lechuga"]],
+  ["la lista con guiones no se confunde", "Cazuela: pollo - papas - zapallo", ["Cazuela: - unidad Pollo | - unidad Papas | - unidad Zapallo"]],
+  // «1 trozo de zapallo» es zapallo.
+  ["«trozo», «pedazo», «trocito» de algo", "Cazuela de vacuno: 1 kg de osobuco, 1 trozo de zapallo, un pedazo de zapallo italiano, 1 trocito de jengibre", ["Cazuela de vacuno: 1 kg Osobuco | 1 unidad Zapallo | 1 unidad Zapallo italiano | 1 unidad Jengibre"]],
 ];
 
 seccion("1. Formatos");
@@ -297,6 +349,15 @@ await caso("una oración suelta no es una receta", () => {
 await caso("«Ingredientes:» sin nombre queda sin usar", () => {
   const l = leerVarias("Ingredientes: pollo, papas");
   ok("sin usar", l.sinUsar.length === 1 && l.recetas.length === 0, l);
+});
+
+await caso("la charla y los saludos quedan como líneas sin usar", () => {
+  const l = leerVarias("[10/12/26, 21:14] Mamá: Ya, aquí van las recetas pa la semana 👇\n[10/12/26, 21:15] Mamá: Charquicán\n[10/12/26, 21:24] Sofía: Gracias mami ❤️\n[10/12/26, 21:25] Papá: Bacán, gracias!");
+  igual("sin usar", l.sinUsar, ["Ya, aquí van las recetas pa la semana 👇", "Gracias mami ❤️", "Bacán, gracias!"]);
+});
+await caso("«1 trozo» queda en «Dijo»", () => {
+  const { ing } = leerIngrediente("1 trozo de zapallo");
+  igual("trozo", ing && { nombre: ing.nombre, cantidad: ing.cantidad, unidad: ing.unidad, comoLoDijo: ing.comoLoDijo }, { nombre: "Zapallo", cantidad: 1, unidad: "unidad", comoLoDijo: "1 trozo" });
 });
 
 seccion("7. Nunca inventa");

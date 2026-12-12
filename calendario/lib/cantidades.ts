@@ -208,10 +208,38 @@ export function leerCantidad(texto: string, op: { cero?: boolean; unidad?: Unida
   if (p.negativo && p.valor !== 0) return { ok: false, error: "La cantidad no puede ser negativa." };
   if (p.valor === 0 && !op.cero) return { ok: false, error: "Tiene que ser más que 0. Si no lleva cantidad, déjalo vacío." };
   const max = op.unidad ? MAXIMO[op.unidad] : 100000;
-  if (op.unidad !== "al gusto" && p.valor > max)
-    return { ok: false, error: `Es demasiado: revisa la cantidad (como mucho ${formatoNumero(max, op.unidad ?? "g")}${op.unidad ? ` ${palabraUnidad(op.unidad, max)}` : ""}).` };
+  // «unidad» no tiene palabra («como mucho 500»): el espacio va sólo si hay palabra.
+  const conPalabra = (n: number) => {
+    const palabra = op.unidad ? palabraUnidad(op.unidad, n) : "";
+    return `${formatoNumero(n, op.unidad ?? "g")}${palabra ? ` ${palabra}` : ""}`;
+  };
+  if (op.unidad !== "al gusto" && p.valor > max) return { ok: false, error: `Es demasiado: revisa la cantidad (como mucho ${conPalabra(max)}).` };
+  // Tan poco que se mostraría «0 kg» o «0 tazas» (y al volver a leerlo diría «tiene que ser más que 0»).
+  const min = op.unidad ? MINIMO[op.unidad] : 0;
+  if (p.valor > 0 && p.valor < min - 1e-9) return { ok: false, error: `Es muy poco para medirlo: como mínimo ${conPalabra(min)}.` };
   return { ok: true, valor: p.valor };
 }
+
+/**
+ * Lo mínimo que se acepta en cada unidad: menos se mostraría como 0 («0 kg», «0 tazas»). En tazas, cucharadas y
+ * lo que se cuenta, ⅛ (la fracción de cocina más chica); en kg y litros, 0,01 (10 g); en g y ml, 0,1.
+ */
+export const MINIMO: Record<Unidad, number> = {
+  g: 0.1,
+  kg: 0.01,
+  ml: 0.1,
+  l: 0.01,
+  unidad: 1 / 8,
+  taza: 1 / 8,
+  cda: 1 / 8,
+  cdta: 1 / 8,
+  diente: 1 / 8,
+  atado: 1 / 8,
+  lata: 1 / 8,
+  paquete: 1 / 8,
+  pizca: 1 / 8,
+  "al gusto": 0,
+};
 
 /** La cantidad con que empieza un texto libre («1 1/2 kg de papas»): el valor y el resto, o null. */
 export function cantidadAlComienzo(
@@ -432,6 +460,54 @@ export function aliasUnidad(palabra: string): { unidad: Unidad; factor: number }
   return a ? { unidad: a[1], factor: a[2] } : null;
 }
 
+/** «y medio», «y media», «y cuarto», «y un cuarto», «y tres cuartos», «y un tercio» después de la unidad. */
+const Y_PARTE = /^y\s+(medio|media|un cuarto|cuarto|tres cuartos|un tercio|tercio)(?![a-záéíóúñ])\s*/i;
+const SUMA_PARTE: Record<string, number> = { medio: 0.5, media: 0.5, "un cuarto": 0.25, cuarto: 0.25, "tres cuartos": 0.75, "un tercio": 1 / 3, tercio: 1 / 3 };
+
+/**
+ * La unidad con que empieza lo que sigue a un número, en una receta («kg de papas», «de taza de leche» en «3/4 de
+ * taza…», «kilo y medio de papas»). `suma`: lo que agrega un «y medio» después de la unidad (se suma al número
+ * antes de multiplicar por el factor: «1 kilo y medio» = 1,5 kg). Sin unidad: `conUnidad` false y el resto tal cual
+ * (sin un «de» del comienzo).
+ */
+export function unidadYResto(resto: string, alias: (p: string) => { unidad: Unidad; factor: number } | null = aliasUnidad): {
+  unidad: Unidad;
+  factor: number;
+  suma: number;
+  resto: string;
+  conUnidad: boolean;
+} {
+  const t = resto.trim();
+  // «3/4 de taza de leche», «1/2 de kilo de carne»: el «de» entre el número y la unidad.
+  const sinDe = t.replace(/^de\s+/i, "");
+  const m = /^([a-záéíóúñ]+)\.?(?:\s+|$)(.*)$/i.exec(sinDe);
+  const a = m ? alias(m[1]) : null;
+  if (m && a) {
+    let r = m[2];
+    let suma = 0;
+    const y = Y_PARTE.exec(r);
+    if (y) {
+      suma = SUMA_PARTE[y[1].toLowerCase()] ?? 0;
+      r = r.slice(y[0].length);
+    }
+    return { unidad: a.unidad, factor: a.factor, suma, resto: r.replace(/^(?:de|del)\s+/i, "").trim(), conUnidad: true };
+  }
+  return { unidad: "unidad", factor: 1, suma: 0, resto: t.replace(/^(?:de|del)\s+/i, ""), conUnidad: false };
+}
+
+/**
+ * La cantidad y la unidad con que empieza un texto de receta («1 kilo y medio de papas» → 1,5 kg y «papas»;
+ * «una taza y media» → 1,5 taza; «3/4 de taza de leche» → 0,75 taza). `unidad` null si después del número no
+ * viene una unidad («2 huevos»). null si no empieza con una cantidad.
+ */
+export function cantidadConUnidad(texto: string): { valor: number; unidad: Unidad | null; resto: string; docena: boolean } | null {
+  const c = cantidadAlComienzo(texto);
+  if (!c) return null;
+  const u = unidadYResto(c.resto);
+  if (!u.conUnidad) return { valor: c.valor, unidad: null, resto: c.resto, docena: c.docena };
+  return { valor: (c.valor + u.suma) * u.factor, unidad: u.unidad, resto: u.resto, docena: c.docena };
+}
+
 /**
  * Lo que se escribe a mano en Compras: «2 kg de papas» → { cantidad: 2, unidad: "kg", nombre: "papas" }.
  * Entiende fracciones y mixtos («1 1/2 kg de papas», «½ kg», «1½ kg»), coma o punto («1,5 kg»), cucharadas
@@ -454,13 +530,30 @@ export function interpretarCompra(texto: string): { nombre: string; cantidad: nu
   let unidad: Unidad = "unidad";
   let resto = c.resto.replace(/^de\s+/i, "");
   const w = resto.match(/^([a-záéíóúñ]+)\.?(?:\s+(.*))?$/i);
-  const alias = w ? ALIAS.find(([re]) => re.test(w[1])) : undefined;
+  // Envases («2 tarros de leche», «3 sobres de té», «1 bolsa de pan»): el producto es lo que sigue. Una «bolsa
+  // de basura» o «de regalo» es el producto mismo.
+  const envase = w && !/^(?:de\s+)?(?:basura|aseo|regalo|papel|hielo|dormir|mano)\b/i.test(w[2] ?? "") ? ALIAS_RECETA.find(([re]) => re.test(w[1])) : undefined;
+  const alias = w ? (ALIAS.find(([re]) => re.test(w[1])) ?? envase) : undefined;
   // «media docena de huevos»: la docena ya la multiplicó el lector.
   if (w && alias) {
     if (!w[2]) return sin; // «2 kg» sin decir de qué
     unidad = alias[1];
+    let r = w[2];
+    // «1 kilo y medio de papas», «2 litros y medio de leche».
+    const y = Y_PARTE.exec(r);
+    if (y) {
+      cantidad += SUMA_PARTE[y[1].toLowerCase()] ?? 0;
+      r = r.slice(y[0].length);
+      if (!r.trim()) return sin;
+    }
     cantidad *= alias[2];
-    resto = w[2];
+    resto = r;
+    // Más de lo que cabe en la unidad («1.500 kg de papas»): el punto chileno de miles en kilos o litros es casi
+    // seguro una coma («1,500 kg»); si no, se deja sin cantidad para que la persona la revise.
+    if (cantidad > MAXIMO[unidad]) {
+      if ((unidad === "kg" || unidad === "l") && /^[1-9]\d{0,2}\.\d{3}(?!\d)/.test(t) && cantidad / 1000 <= MAXIMO[unidad]) cantidad /= 1000;
+      else return sin;
+    }
   } else if (c.palabras && !c.docena) {
     return sin; // «una lechuga», «media luna»: las palabras sólo cuentan delante de una unidad (o «docena»)
   } else if (/^x(\s+|$)/i.test(resto)) {
@@ -469,6 +562,6 @@ export function interpretarCompra(texto: string): { nombre: string; cantidad: nu
     return sin; // «7up», «4x4»: el número es parte del nombre
   }
   resto = resto.replace(/^de\s+/i, "").trim();
-  if (!resto || !(cantidad > 0) || cantidad > 100000) return sin;
+  if (!resto || !(cantidad > 0) || cantidad > MAXIMO[unidad]) return sin;
   return { nombre: resto, cantidad, unidad };
 }
