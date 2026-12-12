@@ -261,6 +261,34 @@ Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall impor
   con las recetas propias, modo compra en el celular y «ya lo tengo» en la vista previa de la lista. Y de
   importar: varias fotos por receta y enlaces de YouTube (medir el costo antes).
 
+### Hecho (sin publicar) · Cantidades con fracciones y «🚰 No se compra» (parte 1, 12 dic 2026)
+- Un lector y un formato comunes (`lib/cantidades.ts`) para el editor de recetas, el detalle, Generar lista y
+  Compras: «1 ½», «1 1/2», «½», «0,5», «media», «tres cuartos», «una y media»; rechaza negativos, cero, rangos y
+  cantidades imposibles con un aviso. Se muestra con fracción (tazas, cucharadas, lo que se cuenta) o con coma
+  (g, kg, ml, l). El editor tiene botones ¼ ⅓ ½ ⅔ ¾, marca en rojo lo que no entiende y no deja guardar. Al
+  cambiar las porciones redondea a medidas de cocina; en las porciones de la receta, exacto. Nunito no trae ⅓ ⅔ ⅛:
+  se dibujan con la letra del sistema y se leen bien (revisado en captura).
+- Categoría «🚰 No se compra» (agua de la llave, hielo de la casa), sola por el nombre; Generar lista no la manda
+  y deja sin marcar el agua de la llave que las recetas de antes tienen en Bebidas (sin tocar lo guardado).
+- Gemini (dictar e importar): el agua de la llave y el hielo van a «No se compra»; las cantidades en palabras o
+  fracciones se convierten en número y no se pierden (`receta-audio/3`, `receta-importada/2`).
+- **Esquema de datos 3** (un solo salto para esta parte y la siguiente): la categoría nueva, `alimentoId` en cada
+  espacio del menú y las colecciones `alimentos` y `glosario`, con el servidor que repone lo que borraría un
+  equipo con la versión publicada (tabla en `servidor/conservar.ts`; ver README → Datos). Probado con la
+  versión publicada de verdad (`base/out`) contra la nube local: guarda recetas y menú y no se pierde nada.
+- **Falta:** publicarlo (con la actualización de Next.js) y que la familia lo pruebe en la cocina.
+
+### Siguiente · Alimentos de la casa y Palabras de la familia (parte 2)
+Lo que deja preparado la parte 1 (no hay que volver a subir el esquema):
+- `Alimento` (`lib/datos/tipos.ts`): nombre, emoji, categoría de compra, porción por persona y unidad, cómo se
+  compra (`compra.unidad`, `compra.trae`) y `noComprar`. `PalabraFamilia`: palabra, significado, cantidad y
+  unidad, `subrayar: false`. Se normalizan conservando los campos que esta versión no conoce (chicos).
+- Un espacio del menú con un alimento se guarda como `{ alimentoId, texto: <nombre> }`: **el nombre va siempre
+  en `texto`**, para que la versión publicada lo vea y el servidor pueda reponer el `alimentoId` si ella guarda
+  el menú sin cambiar ese texto (`conservarAlimentosPlan`, `lib/comidas.ts`).
+- `alimentos` y `glosario` sin guardar no existen (no se crean vacías): la primera vez que se guarde una, la
+  pantalla tiene que partir de `estado.alimentos ?? []`.
+
 ### Fase 5 · Fotos en la pared
 - Álbum en Supabase Storage; se suben desde el iPhone (app web en la pantalla de inicio). Opcional: leer un álbum
   compartido de iCloud con "sitio web público" (no oficial, puede romperse).
