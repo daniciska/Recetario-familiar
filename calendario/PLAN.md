@@ -302,6 +302,35 @@ ingredientes que involucran esa receta». Ver README → Varias recetas.
 - **Falta:** publicarlo (con la actualización de Next.js), medir con la clave real qué tan buenos son los
   ingredientes y cantidades que propone Gemini para platos chilenos, y que la familia lo pruebe con su lista.
 
+### Hecho (sin publicar) · Arreglos de Recetas (12 dic 2026)
+Lo que encontró la revisión de Recetas («bugs-recetas»), con lo que ahí se recomendó. Ver README → Qué trae y Datos.
+- **Editor:** con cambios sin guardar, ✕, *Cancelar*, tocar afuera o Escape preguntan «¿Salir sin guardar?» (sin
+  cambios se cierra no más; arrastrar desde un campo y soltar afuera ya no cierra). Mientras se confirma *Borrar*,
+  *Guardar* queda apagado. Los pasos y la nota crecen con el texto (sin una barra dentro de la ventana en el
+  celular). 📝 abre la nota de cada ingrediente también en las recetas escritas a mano, y «Dijo:» / «Decía:» se
+  puede corregir. El ícono que puso Gemini (🥟) aparece en la grilla. En la pared, unidad y categoría se leen
+  enteras; en el celular la 📝 va al lado del nombre para que unidad y categoría sigan a todo el ancho.
+- **Dos equipos:** las ediciones a la misma receta se juntan campo por campo y sólo se pregunta lo que chocó; una
+  receta borrada en otro equipo no revive al guardar (*Guardarla de nuevo*) y el detalle avisa que la borraron.
+- **Borrar** una receta deja su nombre como texto en el menú de hoy y de antes, y la quita de los días que vienen.
+- **Porciones** hasta 100 en la receta, el menú y *Varias recetas* (antes 30 y 40).
+- **Fotos:** un PNG con fondo transparente queda con fondo blanco (antes negro). El aviso de una foto que no subió
+  dice la verdad («La nube no aceptó la foto (…)» o «no hay conexión») y se va al cambiar o quitar la foto.
+- **Buscar** por nombre o ingrediente (primero las del nombre); en la pared vertical el buscador va en su fila.
+- **Dictar:** con la nube llena dice «⏸️ Espera lugar en la nube» y sin internet «📶 Se sube cuando vuelva
+  internet» (antes «⬆️ Subiendo…» para siempre). Con un error que va a repetirse (formato, bloqueado),
+  *Intentar de nuevo* advierte antes de gastar la cuota de Gemini (en la ventana y en la lista). «📝 Ver lo que se
+  dijo» y «¿Cómo saco una nota de voz de WhatsApp?» se tocan con 44 px.
+- **Lector de pantalla:** buscador, «Menos/Más porciones», íconos, pasos («Paso 1», tachado con `aria-pressed`) y
+  las opciones de un choque tienen nombre. Textos del recetario vacío sin botones que no existen; un paso en
+  blanco no se muestra como un número solo.
+- Probado: `pruebas/recetas/juntar.test.ts` (109 casos: juntar, choques, borrada, modelo de la nube con 409, 300
+  pares al azar, borrar del menú, búsqueda, avisos de la foto, avance de dictar) y recorridos con la nube local
+  en el celular (390 desde el ícono, 360, 320, de noche) y en la pared (1280×800 y 800×1280): dos equipos, choques,
+  borrada, menú, fotos, dictadas, importadas y *Varias*, sin desbordes ni errores. Calendario, Tareas y Familia
+  de la pared idénticos píxel a píxel a la versión publicada.
+- **Falta:** publicarlo (con la actualización de Next.js) y que la familia lo pruebe con dos teléfonos.
+
 ### Siguiente · Alimentos de la casa y Palabras de la familia (parte 2)
 Lo que deja preparado la parte 1 (no hay que volver a subir el esquema):
 - `Alimento` (`lib/datos/tipos.ts`): nombre, emoji, categoría de compra, porción por persona y unidad, cómo se
