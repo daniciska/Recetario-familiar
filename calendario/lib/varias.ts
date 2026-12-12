@@ -1,0 +1,1170 @@
+// «📋 Varias recetas»: agregar de una vez muchas recetas de la casa con sus INGREDIENTES (para el Menú y la
+// lista de compras), sin pasos. Aquí está todo lo que no es pantalla, sin red y determinista:
+//
+// 1. leerVarias(texto): el lector local. Separa las recetas y lee cada ingrediente con el lector de cantidades
+//    de la parte 1 (lib/cantidades.ts) y la categoría con el clasificador de Compras (lib/compras.ts). Entiende:
+//    - una línea con nombre e ingredientes: «Cazuela: pollo, zapallo, papas», «Porotos con riendas - 500 g
+//      porotos, ¼ zapallo», «Cazuela (pollo, papas)», «Cazuela = …», «Cazuela → …»;
+//    - un bloque: el nombre en una línea y debajo un ingrediente por línea («- 2 papas», «• sal», «1 cebolla»),
+//      con «Ingredientes:» o sin; «Preparación:» y lo que sigue quedan como pasos (no se pierden);
+//    - una lista de nombres solos («Charquicán», «Cazuela, Charquicán», uno por línea, numerada o con viñetas);
+//    - lo que se pega de WhatsApp (con la fecha y el nombre de quien lo mandó, *negritas*, emojis), listas
+//      numeradas («1. Cazuela…», «1) …», «1️⃣ …»), viñetas, y una planilla (columnas separadas por tabulación:
+//      nombre | ingredientes | porciones; la primera fila puede ser de títulos).
+//    Lo que no entiende (una oración larga en medio de los ingredientes) queda en `dudosas`: se le pasa a Gemini
+//    y, si no hay Gemini, se muestra para completarlo a mano. Nunca inventa: lo que no está escrito no aparece.
+// 2. La revisión (tarjetasDe, aplicarSugerencias, recetasAGuardar, deshacerVarias…): una tarjeta por receta, con
+//    lo que propuso la app marcado como «sugerido», las recetas que ya existen (saltar / agregar como nueva /
+//    completar ingredientes), los repetidos del mismo pegado juntados y los topes.
+//
+// Las recetas que salen de aquí son recetas normales (lib/datos/tipos.ts, esquema de datos 3, sin campos
+// nuevos): lo sugerido queda como un ingrediente más, con «≈» (estimado) si la cantidad la propuso la app.
+
+import type { CategoriaIngrediente, Ingrediente, Receta, Unidad } from "./datos/tipos";
+import { GLIFOS, aliasUnidad, cantidadAlComienzo, leerCantidad, MAXIMO } from "./cantidades";
+import { adivinarCategoriaIngrediente, claveIngrediente, sinTildes } from "./compras";
+
+// ---------- Topes ----------
+
+/** Recetas por pegado: más se leen, pero sólo se muestran estas (las demás, en el próximo pegado). */
+export const MAX_RECETAS = 40;
+/** Letras por pegado (≈ 40 recetas con 10 ingredientes cada una, con holgura). */
+export const MAX_CARACTERES = 20_000;
+/** Ingredientes por receta. */
+export const MAX_INGREDIENTES = 40;
+/** Largo de un nombre de receta o de ingrediente. */
+export const MAX_NOMBRE = 80;
+/** Recetas por pedido a Gemini: caben holgadas en el plazo de una función (ver servidor/varias.ts). */
+export const TANDA_GEMINI = 5;
+/** Porciones de la app (como las de Gemini en normalizar-receta.ts). */
+export const MAX_PORCIONES = 100;
+
+// ---------- Tipos ----------
+
+export interface IngredienteLeido {
+  nombre: string;
+  cantidad: number | null;
+  unidad: Unidad;
+  categoria: CategoriaIngrediente;
+  /** La línea tal como venía (para mostrarla si algo no calza). */
+  escrito: string;
+  nota?: string;
+  /** La cantidad como venía, si no es lo mismo que queda («dos o tres», «un puñado»). */
+  comoLoDijo?: string;
+  /** La cantidad salió de una medida vaga o de un rango («≈»). */
+  estimado?: true;
+}
+
+export interface RecetaLeida {
+  nombre: string;
+  emoji?: string;
+  porciones?: number;
+  ingredientes: IngredienteLeido[];
+  /** Líneas que el lector no entendió (para Gemini o para completar a mano). */
+  dudosas: string[];
+  pasos: string[];
+  /** Cuántas veces venía en el pegado (las repetidas se juntan). */
+  veces: number;
+}
+
+export interface Lectura {
+  recetas: RecetaLeida[];
+  /** Recetas que se leyeron pero no caben en este pegado (MAX_RECETAS). */
+  sobran: number;
+  /** Más letras que MAX_CARACTERES: no se leyó. */
+  largo: boolean;
+  /** Líneas que no son de ninguna receta (un saludo, «Ingredientes:» sin nombre arriba…): se muestran. */
+  sinUsar: string[];
+}
+
+// ---------- Texto ----------
+
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f​-‏‪-‮⁠-⁩﻿]/g;
+
+/** WhatsApp exportado o copiado: «[12/11/26, 10:30] Mamá: …», «12/11/26 10:30 - Mamá: …». */
+const PREFIJO_WHATSAPP =
+  /^\[?\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?\s?m\.?)?\]?\s*(?:[-–]\s*)?[^:\n]{1,40}:\s+/i;
+/** Líneas de sistema de WhatsApp. */
+const LINEA_SISTEMA = /^<?(multimedia omitido|media omitted|imagen omitida|este mensaje fue eliminado|mensaje eliminado|se elimin[oó] este mensaje)>?$/i;
+
+/** El texto parejo: NFC, sin caracteres invisibles, sin espacios duros. Conserva tabulaciones y saltos. */
+export function limpiarPegado(t: string): string {
+  return t
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .replace(CONTROL, "")
+    .replace(/[   ]/g, " ")
+    .replace(/[ ]+$/gm, "");
+}
+
+/** Clave para comparar nombres de recetas: sin tildes, mayúsculas, signos ni emojis. */
+export function claveNombre(n: string): string {
+  return sinTildes(n)
+    .replace(/[^a-z0-9ñ ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const EMOJI = /\p{Extended_Pictographic}/u;
+const palabras = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
+const mayuscula = (t: string) => (t ? t.charAt(0).toLocaleUpperCase("es") + t.slice(1) : t);
+
+/** Quita espacios de sobra, comillas y signos sueltos de los extremos. */
+function prolijo(t: string): string {
+  return t
+    .replace(/\s+/g, " ")
+    .replace(/^["'«“”‘’\s.,;:·|]+|["'»“”‘’\s,;:·|]+$/g, "")
+    .trim();
+}
+
+// ---------- Líneas ----------
+
+type Marca = "" | "num" | "vineta" | "emoji" | "negrita";
+
+interface Linea {
+  texto: string;
+  /** Viñeta, número, emoji o *negrita* al comienzo. */
+  marca: Marca;
+  /** La viñeta exacta («-», «•», «*»…): dos viñetas distintas son dos niveles. */
+  signo: string;
+  sangria: number;
+  /** El emoji de comida del comienzo, si había («🍲 Cazuela»). */
+  emoji?: string;
+  /** Terminaba en «:» («Cazuela:»). */
+  dosPuntos: boolean;
+}
+
+const VINETAS = "-–—•·*▪▫◦●○►▶➤→✓✔☑✗+>";
+const RE_VINETA = new RegExp(`^([${VINETAS.replace(/[-\]\\^]/g, "\\$&")}])\\s*(?=\\S)`, "u");
+const RE_NUMERO = /^(?:\d{1,2}|[a-z])\s*[.)]\s+(?=\S)|^\d{1,2}\s*[-–:]\s+(?=\D)|^\d️?⃣\s*/iu;
+
+function leerLinea(crudo: string): Linea | null {
+  let t = crudo.replace(PREFIJO_WHATSAPP, "");
+  const sangria = (/^[ \t]*/.exec(t)?.[0] ?? "").replace(/\t/g, "    ").length;
+  t = t.trim();
+  if (!t || LINEA_SISTEMA.test(t)) return null;
+  let marca: Marca = "";
+  let signo = "";
+  let emoji: string | undefined;
+  // *Cazuela* · _Cazuela_ · ~Cazuela~ (negritas de WhatsApp): un título.
+  const neg = /^([*_~]{1,2})([^*_~].*?)\1:?\s*$/.exec(t);
+  if (neg) {
+    marca = "negrita";
+    signo = neg[1];
+    t = neg[2].trim() + (/:\s*$/.test(t) ? ":" : "");
+  } else {
+    let m: RegExpExecArray | null;
+    if ((m = RE_NUMERO.exec(t)) && !/^\d+[.,]\d/.test(t)) {
+      marca = "num";
+      signo = "num";
+      t = t.slice(m[0].length);
+    } else if ((m = RE_VINETA.exec(t))) {
+      // «- 2 papas», «• sal». Un «-» pegado a un número es un negativo («-2»): no es viñeta (y no se acepta).
+      marca = "vineta";
+      signo = m[1] === "–" || m[1] === "—" ? "-" : m[1];
+      t = t.slice(m[0].length);
+    }
+  }
+  // Emojis al comienzo: el primero de comida queda como ícono de la receta.
+  for (;;) {
+    const seg = [...new Intl.Segmenter("es", { granularity: "grapheme" }).segment(t)][0]?.segment ?? "";
+    if (!seg || !EMOJI.test(seg) || /^[0-9#*]️?⃣$/.test(seg)) break;
+    if (!emoji && !/[✅☑✔✓👉⭐❤️🔸🔹🔶🔷▪▫●○►▶➡️⬇️📌📍💡✨🛒]/u.test(seg)) emoji = seg;
+    if (!marca) {
+      marca = "emoji";
+      signo = "emoji";
+    }
+    t = t.slice(seg.length).trimStart();
+  }
+  // Negrita después de la viñeta o del número: «1. *Cazuela*».
+  const neg2 = /^([*_~]{1,2})([^*_~].*?)\1(:?)\s*$/.exec(t);
+  if (neg2) t = neg2[2].trim() + neg2[3];
+  t = t.replace(/\*([^*]+)\*/g, "$1").trim();
+  if (!t) return null;
+  const dosPuntos = /:\s*$/.test(t);
+  return { texto: t, marca, signo, sangria, emoji, dosPuntos };
+}
+
+const nivel = (l: Linea) => `${l.sangria >= 2 ? "s" : ""}${l.signo}`;
+
+// ---------- Cabeceras ----------
+
+const CAB_INGREDIENTES = /^(?:los\s+)?(?:ingredientes?|lista de ingredientes|necesitas|se necesita|lleva|materiales)\s*:?\s*(.*)$/i;
+const CAB_PREPARACION =
+  /^(?:la\s+)?(?:preparaci[oó]n|pasos?|procedimiento|modo de preparaci[oó]n|modo de preparar|forma de preparar|elaboraci[oó]n|instrucciones|c[oó]mo se hace|c[oó]mo hacerl[oa])\s*:?\s*(.*)$/i;
+/** «Para el pino:», «Masa:», «Relleno:»: partes de una misma receta. */
+const CAB_PARTE =
+  /^(?:para\s+(?:el|la|los|las|servir|decorar|acompa[nñ]ar)\b.{0,30}|masa|relleno|pino|salsa|cobertura|decoraci[oó]n|crema|alm[ií]bar|merengue|ali[nñ]o|base|acompa[nñ]amiento|marinada|caldo|bet[uú]n|glas[eé]|ba[nñ]o|topping)\s*:$/i;
+
+// ---------- Platos ----------
+
+/** Palabras que dicen que es un plato (y no un ingrediente). */
+const PLATO =
+  /(^|\s)(cazuela|charquic[aá]n|pastel|porotos con|porotos granados|humitas?|empanadas?|carbonada|ajiaco|chupe|pantruca|sopaipillas?|calzones rotos|picarones|leche asada|arroz con leche|mote con huesillos?|curanto|estofado|guiso|bud[ií]n|tortilla de|ensalada|sopa|crema de|pur[eé]|queque|torta|kuchen|pie de|galletas?|arvejado|chorrillana|lasa[nñ]a|[nñ]oquis|tallarines con|fideos con|arroz con|pollo con|carne con|papas con|al horno|a la plancha|al jugo|a lo pobre|a la chilena|completos?|s[aá]ndwich|ceviche|cebiche|panqueques?|alfajor(es)?|pizza|quiche|tarta|risotto|chapsui|tacos?|lentejas con|garbanzos con|rellen[oa]s?|asado|parrillada|guat[ií]a|plateada|pollo arvejado|valdiviano|paila marina|caldillo|pescado frito|reineta frita|merluza frita|costillar|chancho en piedra|pebre|jalea|flan|mousse|postre)(\s|$)/;
+
+export function esPlato(nombre: string): boolean {
+  return PLATO.test(` ${sinTildes(nombre)} `.replace(/[^a-z0-9ñ ]+/g, " "));
+}
+
+/** ¿Parece un ingrediente suelto («Zapallo», «Papas», «Ají de color»)? */
+function pareceIngrediente(t: string): boolean {
+  if (palabras(t) > 4 || esPlato(t)) return false;
+  if (empiezaConCantidad(t)) return true;
+  return adivinarCategoriaIngrediente(t) !== "Otros";
+}
+
+/** ¿Es una oración (un paso, una explicación) y no un nombre ni un ingrediente? */
+function esOracion(t: string): boolean {
+  const n = palabras(t);
+  if (n > 9) return true;
+  if (n >= 4 && /[.!?]$/.test(t.trim())) return true;
+  return n >= 2 && VERBO_PASO.test(sinTildes(t));
+}
+const VERBO_PASO =
+  /^(pica|picar|corta|cortar|cocina|cocinar|hierve|hervir|agrega|agregar|anade|anadir|mezcla|mezclar|pon|poner|frie|freir|sofrie|sofreir|lava|lavar|sirve|servir|deja|dejar|calienta|calentar|hornea|hornear|revuelve|revolver|echa|echar|bate|batir|pela|pelar|cuece|cocer|incorpora|incorporar|retira|retirar|lleva|llevar|enfria|enfriar|muele|moler|machaca|machacar|dora|dorar|tapa|tapar|cuela|colar|une|unir|vierte|verter|espolvorea|espolvorear|rellena|rellenar|precalienta|precalentar)\s/;
+
+// ---------- Ingredientes ----------
+
+/** Sin cantidad que se pueda medir: queda «al gusto». */
+const AL_GUSTO =
+  /(?:^|\s|,)\(?\s*(?:a gusto|al gusto|a\/g|c\/n|c\.n\.?|cn|c\/s|cantidad necesaria|cantidad suficiente|lo necesario|lo que (?:pida|acepte|admita|necesite)|al ojo|a ojo|opcional)\s*\)?\.?$/i;
+
+/** Medidas caseras vagas al comienzo («un puñado de cilantro»): como la tabla de servidor/receta-ia/equivalencias.ts. */
+const VAGAS: [RegExp, number, Unidad][] = [
+  [/^un(?:a)?\s+pu[nñ]adito\s+(?:de\s+)?/i, 0.25, "taza"],
+  [/^un(?:a)?\s+pu[nñ]ado\s+(?:de\s+)?/i, 0.5, "taza"],
+  [/^un\s+chorrito\s+(?:de\s+)?/i, 1, "cda"],
+  [/^un\s+(?:buen\s+)?chorro\s+(?:de\s+)?/i, 0.25, "taza"],
+  [/^un\s+poquit[oa]\s+(?:de\s+)?/i, 1, "cda"],
+  [/^un\s+vaso\s+(?:de\s+)?/i, 1, "taza"],
+  [/^(?:un\s+pocillo|una\s+tacita)\s+(?:de\s+)?/i, 0.5, "taza"],
+  [/^un\s+cuchar[oó]n\s+(?:de\s+)?/i, 0.5, "taza"],
+  [/^unas\s+ramitas\s+(?:de\s+)?/i, 0.25, "atado"],
+];
+
+/** Rango al comienzo: «2-3 papas», «2 a 3 papas», «dos o tres papas» (vale el mayor, con «≈»). */
+const NUM_PALABRA: Record<string, number> = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
+const RE_RANGO = /^(\d+(?:[.,]\d+)?|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\s*(?:-|–|a|o)\s*(\d+(?:[.,]\d+)?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b\s*(.*)$/i;
+const valorRango = (s: string) => NUM_PALABRA[sinTildes(s)] ?? Number(s.replace(",", "."));
+
+/** Cantidad al final: «Carne molida 500 g», «Huevos x 3», «Papas (1 kg)», «Zapallo: ¼», «Leche 1 lt». */
+const NUM_FINAL = `(?:\\d+\\s+\\d+\\s*/\\s*\\d+|\\d+\\s*[${Object.keys(GLIFOS).join("")}]|\\d+\\s*/\\s*\\d+|\\d+(?:[.,]\\d+)?|[${Object.keys(GLIFOS).join("")}])`;
+const RE_FINAL = new RegExp(`^(.+?)\\s*(?:[:=–—-]|\\bx|×|\\()?\\s*(${NUM_FINAL})\\s*([a-záéíóúñ]+\\.?)?\\s*\\)?$`, "i");
+
+function empiezaConCantidad(t: string): boolean {
+  const s = t.trim();
+  if (RE_RANGO.test(s) && /^\S+\s*(?:-|–|a|o)\s*\S+\s+\S/.test(s)) return true;
+  const c = cantidadAlComienzo(s);
+  if (!c) return false;
+  // «Una lechuga», «media cebolla»: también son cantidades en una receta (en Compras no).
+  return !c.pegado || !!aliasUnidad(c.resto.split(/\s+/)[0] ?? "");
+}
+
+function ingredienteFinal(
+  nombreCrudo: string,
+  cantidad: number | null,
+  unidad: Unidad,
+  escrito: string,
+  extra: { nota?: string; comoLoDijo?: string; estimado?: boolean } = {},
+): IngredienteLeido | null {
+  let nombre = prolijo(nombreCrudo.replace(/^(?:de|del)\s+/i, "").replace(/\.+\s*$/, ""));
+  if (!/\p{L}/u.test(nombre)) return null;
+  if (nombre.length > MAX_NOMBRE) nombre = `${nombre.slice(0, MAX_NOMBRE - 1).trimEnd()}…`;
+  nombre = mayuscula(nombre);
+  const categoria = adivinarCategoriaIngrediente(nombre);
+  if (cantidad != null && (!(cantidad > 0) || !Number.isFinite(cantidad) || (unidad !== "al gusto" && cantidad > MAXIMO[unidad]))) cantidad = null;
+  // Sin cantidad: lo de la despensa de condimentos es «al gusto»; lo demás queda sin cantidad (se puede escribir).
+  if (cantidad == null && unidad !== "al gusto" && (categoria === "Condimentos y especias" || categoria === "No se compra")) unidad = "al gusto";
+  if (unidad === "al gusto") cantidad = null;
+  return {
+    nombre,
+    cantidad,
+    unidad,
+    categoria,
+    escrito: escrito.trim(),
+    ...(extra.nota ? { nota: extra.nota.slice(0, 200) } : {}),
+    ...(extra.comoLoDijo ? { comoLoDijo: extra.comoLoDijo.slice(0, 200) } : {}),
+    ...(extra.estimado && cantidad != null ? { estimado: true as const } : {}),
+  };
+}
+
+/**
+ * Un ingrediente escrito a mano: «500 g porotos», «500 g de porotos», «½ zapallo», «una cebolla», «sal a gusto»,
+ * «2 cdas. de azúcar», «Carne molida 500 g», «Huevos x 3», «2 o 3 papas», «un puñado de cilantro», «Pollo».
+ * null si no hay nada que sea un nombre. `dudosa`: no se entendió bien (una oración, sólo un número…).
+ */
+export function leerIngrediente(texto: string, conComa = false): { ing: IngredienteLeido | null; dudosa: boolean } {
+  const escrito = texto.trim();
+  let t = prolijo(escrito.replace(/^[-–—•·*▪▫◦●○►▶➤✓✔☑+>]\s*/u, ""));
+  if (!t) return { ing: null, dudosa: false };
+  if (!/\p{L}/u.test(t)) return { ing: null, dudosa: true }; // «500 g», «2»: falta de qué
+  if (esOracion(t)) return { ing: null, dudosa: true };
+  let nota: string | undefined;
+  // «1 cebolla, picada» (un ingrediente por línea): lo de después de la coma es una nota.
+  if (conComa) {
+    const c = /^([^,]+?),\s+(\D[^,]*)$/.exec(t);
+    if (c && palabras(c[2]) <= 5) {
+      t = c[1];
+      nota = c[2];
+    }
+  }
+  // Paréntesis que no son una cantidad: «(picada)», «(opcional)».
+  const par = /^(.*?)\s*\(([^()]*)\)\s*(.*)$/.exec(t);
+  if (par && !empiezaConCantidad(par[2]) && !AL_GUSTO.test(` ${par[2]}`)) {
+    nota = [nota, prolijo(par[2])].filter(Boolean).join("; ") || undefined;
+    t = prolijo(`${par[1]} ${par[3]}`);
+  }
+  // Al gusto.
+  const ag = AL_GUSTO.exec(t);
+  if (ag) {
+    const resto = prolijo(t.slice(0, ag.index).replace(/^(?:sal|aceite)?\s*$/i, (x) => x));
+    const dicho = prolijo(ag[0].replace(/[()]/g, ""));
+    const vago = /pida|acepte|admita|necesite|ojo/i.test(dicho);
+    if (/opcional/i.test(dicho)) nota = [nota, "opcional"].filter(Boolean).join("; ");
+    // «Sal a gusto» → Sal, al gusto. «1 taza de leche (opcional)» → sigue con la cantidad.
+    if (!/opcional/i.test(dicho) || !empiezaConCantidad(resto)) {
+      const ing = ingredienteFinal(resto.replace(/^(?:\d+\s*)?(?:pizcas?\s+de\s+)?/i, (x) => (/\d/.test(x) ? x : "")), null, "al gusto", escrito, {
+        nota,
+        comoLoDijo: vago ? dicho : undefined,
+      });
+      return { ing, dudosa: !ing };
+    }
+    t = resto;
+  }
+  // Medidas vagas.
+  for (const [re, cant, uni] of VAGAS) {
+    const m = re.exec(t);
+    if (m) {
+      const ing = ingredienteFinal(t.slice(m[0].length), cant, uni, escrito, { nota, comoLoDijo: prolijo(m[0].replace(/\s+de\s*$/i, "")), estimado: true });
+      return { ing, dudosa: !ing };
+    }
+  }
+  // Rango: «2-3 papas», «2 o 3 papas», «dos o tres papas».
+  const r = RE_RANGO.exec(t);
+  if (r && r[3] && /\p{L}/u.test(r[3]) && !/^\d+\s*\/\s*\d/.test(t)) {
+    const a = valorRango(r[1]);
+    const b = valorRango(r[2]);
+    if (a > 0 && b > 0 && b >= a) {
+      const { unidad, factor, resto } = unidadAlComienzo(r[3]);
+      const ing = ingredienteFinal(resto, b * factor, unidad, escrito, { nota, comoLoDijo: prolijo(t.slice(0, t.length - r[3].length)), estimado: true });
+      if (ing) return { ing, dudosa: false };
+    }
+  }
+  // Cantidad al comienzo.
+  const c = cantidadAlComienzo(t);
+  if (c) {
+    const { unidad, factor, resto, conUnidad } = unidadAlComienzo(c.resto);
+    if (!c.pegado || conUnidad) {
+      if (!/\p{L}/u.test(resto)) return { ing: null, dudosa: true }; // «2 kg» sin decir de qué
+      const ing = ingredienteFinal(resto, c.valor * factor, unidad, escrito, { nota });
+      return { ing, dudosa: !ing };
+    }
+  }
+  // Cantidad al final.
+  const f = RE_FINAL.exec(t);
+  if (f && /\p{L}/u.test(f[1])) {
+    const leida = leerCantidad(f[2]);
+    const a = f[3] ? aliasUnidad(f[3]) : null;
+    if (leida.ok && leida.valor != null && (!f[3] || a)) {
+      const ing = ingredienteFinal(f[1], leida.valor * (a?.factor ?? 1), a?.unidad ?? "unidad", escrito, { nota });
+      if (ing) return { ing, dudosa: false };
+    }
+  }
+  // Sólo el nombre.
+  const ing = ingredienteFinal(t, null, "unidad", escrito, { nota });
+  return { ing, dudosa: !ing };
+}
+
+/** «kg de papas» → kg, «papas»; «papas» → unidad, «papas». */
+function unidadAlComienzo(resto: string): { unidad: Unidad; factor: number; resto: string; conUnidad: boolean } {
+  const m = /^([a-záéíóúñ]+)\.?(?:\s+|$)(.*)$/i.exec(resto.trim());
+  const a = m ? aliasUnidad(m[1]) : null;
+  if (m && a) return { unidad: a.unidad, factor: a.factor, resto: m[2].replace(/^(?:de|del)\s+/i, ""), conUnidad: true };
+  return { unidad: "unidad", factor: 1, resto: resto.replace(/^(?:de|del)\s+/i, ""), conUnidad: false };
+}
+
+// ---------- Listas en una línea ----------
+
+const SEP_NOMBRE = /\s*(?::|=|→|->|=>|\s[-–—]\s|\s\|\s)\s*/;
+
+/** «pollo, zapallo, papas y choclo» → los ingredientes (sin cortar «1,5 kg» ni «1 y ½»). */
+export function partirLista(s: string): string[] {
+  const protegido = s.replace(/(\d),(\d)/g, "$1\u0001$2");
+  return protegido
+    .split(/\s*[,;]\s*|\s+\+\s+|\s+\/\s+|\s+·\s+/)
+    .flatMap((p) => p.split(/\s+y\s+(?!(?:\d|[½¼¾⅓⅔⅛]|medi[oa]\b|un cuarto\b|cuarto\b|tres cuartos\b|un tercio\b|dos tercios\b))/i))
+    .map((p) => prolijo(p.replace(/\u0001/g, ",")))
+    .filter((p) => p && /\p{L}|\d/u.test(p));
+}
+
+/** «Cazuela: pollo, zapallo» → nombre y lista; «Cazuela (pollo, papas)» también. null si no es así. */
+function separarNombre(t: string): { nombre: string; lista: string } | null {
+  const par = /^([^()]{2,80}?)\s*\(([^()]*[,;][^()]*)\)\s*\.?$/.exec(t);
+  if (par) return { nombre: par[1], lista: par[2] };
+  const m = SEP_NOMBRE.exec(t);
+  if (!m || m.index === 0) return null;
+  // «10:30» no es un separador.
+  if (m[0] === ":" && /\d$/.test(t.slice(0, m.index)) && /^\d{2}\b/.test(t.slice(m.index + 1))) return null;
+  const nombre = t.slice(0, m.index);
+  const lista = t.slice(m.index + m[0].length);
+  if (!lista.trim() || palabras(nombre) > 10 || nombre.length > MAX_NOMBRE) return null;
+  return { nombre, lista };
+}
+
+// ---------- Porciones y nombre ----------
+
+const RE_PORCIONES = [
+  /\s*[([]\s*(?:para\s+)?(\d{1,3})\s*(?:porciones|porci[oó]n|personas|pers\.?|p\.)?\s*[)\]]\s*$/i,
+  /\s*[-–,]?\s*(?:para\s+)?(\d{1,3})\s*(?:porciones|personas|pers\.)\s*$/i,
+  /\s+para\s+(\d{1,3})\s*$/i,
+];
+
+/** El nombre de la receta, limpio, y las porciones si las traía («Cazuela (para 6)», «Cazuela - 6 porciones»). */
+function nombreYPorciones(crudo: string): { nombre: string; porciones?: number } {
+  let t = crudo.trim().replace(/:\s*$/, "");
+  let porciones: number | undefined;
+  for (const re of RE_PORCIONES) {
+    const m = re.exec(t);
+    if (m) {
+      const n = Number(m[1]);
+      if (n >= 1 && n <= MAX_PORCIONES) {
+        porciones = n;
+        t = t.slice(0, m.index);
+        break;
+      }
+    }
+  }
+  t = prolijo(t.replace(/^receta(?:\s+de\s+|:\s*)(?=\S)/i, "").replace(/\.+\s*$/, ""));
+  if (t.length > MAX_NOMBRE) t = `${t.slice(0, MAX_NOMBRE - 1).trimEnd()}…`;
+  return { nombre: mayuscula(t), ...(porciones ? { porciones } : {}) };
+}
+
+// ---------- Lector ----------
+
+function nuevaReceta(nombreCrudo: string, emoji?: string): RecetaLeida | null {
+  // «Charquicán 🥔»: el emoji del final también es el ícono.
+  let crudo = nombreCrudo;
+  for (;;) {
+    const segs = [...new Intl.Segmenter("es", { granularity: "grapheme" }).segment(crudo.trimEnd())];
+    const ult = segs[segs.length - 1]?.segment ?? "";
+    if (!ult || !EMOJI.test(ult) || /^[0-9#*]️?⃣$/.test(ult)) break;
+    emoji ??= ult;
+    crudo = crudo.trimEnd().slice(0, -ult.length);
+  }
+  const { nombre, porciones } = nombreYPorciones(crudo);
+  if (!/\p{L}/u.test(nombre)) return null;
+  return { nombre, ...(emoji ? { emoji } : {}), ...(porciones ? { porciones } : {}), ingredientes: [], dudosas: [], pasos: [], veces: 1 };
+}
+
+function agregarIngrediente(r: RecetaLeida, texto: string, conComa: boolean) {
+  const { ing, dudosa } = leerIngrediente(texto, conComa);
+  if (ing) r.ingredientes.push(ing);
+  else if (dudosa && texto.trim()) r.dudosas.push(texto.trim().slice(0, 200));
+}
+
+function agregarLista(r: RecetaLeida, lista: string) {
+  // «pollo - papas - zapallo» (sin comas): el guion también separa.
+  const sinComas = !/[,;]/.test(lista.replace(/(\d),(\d)/g, "$1$2"));
+  const items = sinComas && /\s[-–—]\s/.test(lista) ? lista.split(/\s+[-–—]\s+/).flatMap(partirLista) : partirLista(lista);
+  for (const it of items) agregarIngrediente(r, it, false);
+}
+
+/** ¿Es la línea «Ingrediente: cantidad» de una receta («Aceite: 2 cdas.», «Sal: a gusto»)? */
+function esIngredienteConDosPuntos(nombre: string, lista: string): boolean {
+  if (/[,;]/.test(lista.replace(/(\d),(\d)/g, "$1$2"))) return false;
+  if (esPlato(nombre)) return false;
+  return (empiezaConCantidad(lista) || AL_GUSTO.test(` ${lista}`)) && palabras(nombre) <= 4;
+}
+
+/** «Aceite: ½ taza» → ½ taza de aceite; «Sal: a gusto» → sal, al gusto; «Huevos: 3» → 3 huevos. */
+function agregarDosPuntos(r: RecetaLeida, nombre: string, lista: string, escrito: string) {
+  const texto = AL_GUSTO.test(` ${lista}`) ? `${nombre} ${lista}` : `${lista} ${nombre}`;
+  const { ing, dudosa } = leerIngrediente(texto, false);
+  if (ing) r.ingredientes.push({ ...ing, escrito: escrito.trim() });
+  else if (dudosa) r.dudosas.push(escrito.trim().slice(0, 200));
+}
+
+/** Lo que va detrás de una coma y es una nota del ingrediente («1 cebolla, picada», «papas, peladas»). */
+const NOTA_TRAS_COMA =
+  /^(?:picad|cortad|en |pelad|rallad|molid|cocid|sin |con |bien |finamente|trozad|lavad|desgranad|remojad|sancochad|a la |a lo |tipo |opcional|de preferencia|ojal|ojal[aá]|chic|grande|median|madur|fresc|congelad|desmenuzad|deshuesad|laminad|en trozos|en cubos|en rodajas|en tiras|a gusto|al gusto|derretid|tibi|fri[oa]|caliente|blanda|blando|batid|tamizad|cernid)/i;
+
+/** Una línea debajo de un nombre: un ingrediente («1 cebolla, picada») o varios («pollo, papas, zapallo»). */
+function agregarLinea(r: RecetaLeida, t: string) {
+  const sinDecimales = t.replace(/(\d),(\d)/g, "$1$2");
+  const comas = (sinDecimales.match(/[,;]/g) ?? []).length;
+  const despues = sinDecimales.split(/[,;]/)[1]?.trim() ?? "";
+  if (comas >= 2 || (comas === 1 && !NOTA_TRAS_COMA.test(sinTildes(despues)) && (pareceIngrediente(despues) || empiezaConCantidad(despues)))) {
+    agregarLista(r, t);
+    return;
+  }
+  agregarIngrediente(r, t, true);
+}
+
+/** Un día o una comida delante de un nombre («Lunes: cazuela», «Almuerzo: charquicán»). */
+const DIA_O_COMIDA = /^(lunes|martes|miercoles|jueves|viernes|sabado|domingo|almuerzo|cena|once|desayuno|comida|plato de fondo|fondo|entrada|postre|semana \d+|dia \d+)$/;
+
+/** «Charquicán, Cazuela, Pastel de choclo» → los nombres (sólo con comas; «Arroz con leche y canela» es uno). */
+function partirNombres(t: string): string[] {
+  const partes = t
+    .replace(/(\d),(\d)/g, "$1\u0001$2")
+    .split(/\s*[,;]\s*/)
+    .map((p) => prolijo(p.replace(/\u0001/g, ",")))
+    .filter((p) => /\p{L}/u.test(p));
+  if (partes.length < 2) return partes;
+  // Si alguno es una cantidad o una oración, no es una lista de nombres.
+  if (partes.some((p) => empiezaConCantidad(p) || palabras(p) > 8)) return [t];
+  return partes;
+}
+
+/** Saludos y encabezados de un mensaje («Hola hija, aquí van las recetas:», «Menú de la semana:»). */
+const SALUDO =
+  /^(hola|holi|buen[oa]s|aqui|aca|ahi van|te (mando|paso|dejo|envio|comparto)|les (mando|paso|dejo|envio|comparto)|estas son|esta es|mira |oye|besos|carinos|saludos|gracias|un beso|abrazo|chao|(mis |las |nuestras |unas )?recetas\b|lista de recetas|menu\b|minuta\b|semana\b)/i;
+
+/** Datos de la receta que no son ingredientes. */
+const META =
+  /^(?:(?:porciones|rinde|rendimiento|para)\s*:?\s*(\d{1,3})\s*(?:porciones|personas|pers\.?|platos)?\.?$|(\d{1,3})\s+(?:porciones|personas)\.?$|(?:tiempo|tiempo de preparaci[oó]n|tiempo de cocci[oó]n|duraci[oó]n|dificultad|calor[ií]as|categor[ií]a|tipo de plato)\s*:.*$)/i;
+
+/** Una planilla: columnas separadas por tabulación (nombre | ingredientes | porciones). */
+function leerPlanilla(lineas: string[]): RecetaLeida[] {
+  const recetas: RecetaLeida[] = [];
+  for (const [i, l] of lineas.entries()) {
+    const cols = l.split("\t").map((c) => c.trim().replace(/^"(.*)"$/s, "$1"));
+    if (!cols[0]) continue;
+    if (i === 0 && /^(nombre|receta|plato|recetas|platos)$/i.test(sinTildes(cols[0]))) continue; // títulos
+    const r = nuevaReceta(cols[0]);
+    if (!r) continue;
+    if (cols[1]) agregarLista(r, cols[1].replace(/\n/g, ", "));
+    const p = Number((cols[2] ?? "").replace(/[^\d]/g, ""));
+    if (p >= 1 && p <= MAX_PORCIONES) r.porciones = p;
+    recetas.push(r);
+  }
+  return recetas;
+}
+
+/**
+ * Lee lo pegado. No inventa nada: cada receta trae sólo lo que estaba escrito. Las que vienen repetidas en el
+ * mismo pegado se juntan (`veces`). Más de MAX_RECETAS: se devuelven las primeras y `sobran` dice cuántas no.
+ */
+export function leerVarias(texto: string): Lectura {
+  if (texto.length > MAX_CARACTERES) return { recetas: [], sobran: 0, largo: true, sinUsar: [] };
+  const limpio = limpiarPegado(texto);
+  const filas = limpio.split("\n");
+  const conTab = filas.filter((f) => f.includes("\t") && f.split("\t")[0].trim());
+  const llenas = filas.filter((f) => f.trim());
+  let recetas: RecetaLeida[];
+  const sinUsar: string[] = [];
+  if (conTab.length && conTab.length >= llenas.length * 0.6) recetas = leerPlanilla(llenas);
+  else recetas = leerTexto(filas, sinUsar);
+  // Sin nombre de verdad o sin nada: fuera.
+  recetas = recetas.filter((r) => r.nombre && /\p{L}/u.test(r.nombre));
+  for (const r of recetas) {
+    if (r.ingredientes.length > MAX_INGREDIENTES) r.ingredientes = r.ingredientes.slice(0, MAX_INGREDIENTES);
+    r.dudosas = r.dudosas.slice(0, 20);
+    r.pasos = r.pasos.slice(0, 40);
+  }
+  const juntas = juntarRepetidas(recetas);
+  return {
+    recetas: juntas.slice(0, MAX_RECETAS),
+    sobran: Math.max(0, juntas.length - MAX_RECETAS),
+    largo: false,
+    sinUsar: sinUsar.slice(0, 20).map((x) => x.slice(0, 200)),
+  };
+}
+
+/** Bloques separados por líneas en blanco. */
+function leerTexto(filas: string[], sinUsar: string[]): RecetaLeida[] {
+  const bloques: Linea[][] = [];
+  let bloque: Linea[] = [];
+  for (const f of filas) {
+    if (!f.trim()) {
+      if (bloque.length) bloques.push(bloque);
+      bloque = [];
+      continue;
+    }
+    const l = leerLinea(f);
+    if (l) bloque.push(l);
+  }
+  if (bloque.length) bloques.push(bloque);
+
+  const recetas: RecetaLeida[] = [];
+  // La última receta «de bloque» (nombre arriba): un bloque que parte con «Ingredientes:» o «Preparación:», o
+  // que sigue una preparación, es de ella.
+  let ultima: RecetaLeida | null = null;
+  let ultimaEnPrep = false;
+  for (const b of bloques) {
+    const primera = b[0];
+    if (ultima && (CAB_INGREDIENTES.test(primera.texto) || CAB_PREPARACION.test(primera.texto) || (ultimaEnPrep && esOracion(primera.texto)))) {
+      const r = leerBloque(b, ultima, ultimaEnPrep, sinUsar);
+      ultimaEnPrep = r.enPrep;
+      continue;
+    }
+    // Un bloque de ingredientes sueltos («- 2 papas» sin nombre) después de un nombre solo: de esa receta.
+    if (ultima && !ultima.ingredientes.length && !ultima.pasos.length && b.every((l) => l.marca === "vineta" || empiezaConCantidad(l.texto)) && b.some((l) => empiezaConCantidad(l.texto) || pareceIngrediente(l.texto))) {
+      const r = leerBloque(b, ultima, false, sinUsar);
+      ultimaEnPrep = r.enPrep;
+      continue;
+    }
+    const r = leerBloque(b, null, false, sinUsar);
+    recetas.push(...r.recetas);
+    ultima = r.ultimaDeBloque;
+    ultimaEnPrep = r.enPrep;
+  }
+  return recetas;
+}
+
+/**
+ * Un bloque (líneas seguidas). `sigue`: la receta de un bloque anterior a la que pertenece éste (sus
+ * ingredientes o su preparación vienen después de una línea en blanco).
+ */
+function leerBloque(
+  b: Linea[],
+  sigue: RecetaLeida | null,
+  prepAntes: boolean,
+  sinUsar: string[],
+): { recetas: RecetaLeida[]; ultimaDeBloque: RecetaLeida | null; enPrep: boolean } {
+  const recetas: RecetaLeida[] = [];
+  let actual: RecetaLeida | null = sigue;
+  /** La receta actual se armó como bloque (nombre arriba, ingredientes debajo) y no en una sola línea. */
+  let deBloque = !!sigue;
+  let nivelReceta: string | null = sigue ? null : nivel(b[0]);
+  let cabecera = !!sigue; // el nombre era un título («Cazuela:», *Cazuela*): lo de debajo es suyo
+  let enPrep = prepAntes;
+  let ultimaDeBloque: RecetaLeida | null = null;
+
+  // ¿Las líneas lisas del mismo nivel que el nombre son ingredientes (nombre + ingredientes) o más nombres?
+  const lisas = b.filter((l) => nivel(l) === nivel(b[0]) && !separarNombre(l.texto) && !CAB_INGREDIENTES.test(l.texto) && !CAB_PREPARACION.test(l.texto));
+  const restoLisas = lisas.slice(1).filter((l) => !empiezaConCantidad(l.texto));
+  // Una lista numerada es de nombres («1. Cazuela / 2. Lentejas»): los ingredientes casi nunca van numerados.
+  const sonIngredientes =
+    b[0].marca !== "num" &&
+    restoLisas.length > 0 &&
+    restoLisas.filter((l) => pareceIngrediente(l.texto)).length >= Math.ceil(restoLisas.length * 0.6) &&
+    (!pareceIngrediente(b[0].texto) || esPlato(b[0].texto) || b[0].dosPuntos);
+
+  const empezar = (l: Linea, texto: string, comoBloque: boolean) => {
+    const r = nuevaReceta(texto, l.emoji);
+    if (!r) return;
+    recetas.push(r);
+    actual = r;
+    deBloque = comoBloque;
+    nivelReceta = nivel(l);
+    cabecera = l.dosPuntos || l.marca === "negrita";
+    enPrep = false;
+    if (comoBloque) ultimaDeBloque = r;
+  };
+
+  for (const [i, l] of b.entries()) {
+    const t = l.texto;
+    // «Porciones: 6», «Para 6 personas», «Rinde 8»: de la receta; «Tiempo: 1 hora», «Dificultad: fácil»: no son ingredientes.
+    const meta = META.exec(t);
+    if (meta) {
+      const n = Number(meta[1] ?? meta[2]);
+      if (actual && n >= 1 && n <= MAX_PORCIONES) actual.porciones = n;
+      continue;
+    }
+    const ci = CAB_INGREDIENTES.exec(t);
+    // «Ingredientes: …» o «Preparación: …» sin un nombre arriba: no hay de qué receta son (se muestran aparte).
+    if (ci && !actual) {
+      sinUsar.push(t);
+      continue;
+    }
+    if (CAB_PREPARACION.test(t) && !actual) {
+      sinUsar.push(t);
+      enPrep = true;
+      continue;
+    }
+    if (enPrep && !actual) {
+      if (!((l.marca === "negrita" || l.dosPuntos) && palabras(t) <= 6)) {
+        sinUsar.push(t);
+        continue;
+      }
+      enPrep = false;
+    }
+    // «Hola hija, aquí van las recetas:», «Recetas de la semana:», «Besos»: no es una receta.
+    if (!actual && SALUDO.test(sinTildes(t))) {
+      sinUsar.push(t);
+      continue;
+    }
+    if (ci && actual) {
+      enPrep = false;
+      cabecera = true;
+      deBloque = true;
+      if (ci[1].trim()) agregarLista(actual, ci[1]);
+      continue;
+    }
+    const cp = CAB_PREPARACION.exec(t);
+    if (cp && actual) {
+      enPrep = true;
+      deBloque = true;
+      if (cp[1].trim()) actual.pasos.push(cp[1].trim().slice(0, 500));
+      continue;
+    }
+    if (enPrep && actual) {
+      // Un título nuevo («*Charquicán*», «Charquicán:») termina la preparación; lo demás son pasos.
+      if (!((l.marca === "negrita" || l.dosPuntos) && palabras(t) <= 6 && !esOracion(t.replace(/:$/, "")))) {
+        actual.pasos.push(t.slice(0, 500));
+        continue;
+      }
+      enPrep = false;
+    }
+    if (actual && CAB_PARTE.test(t) && deBloque) continue; // «Para el pino:»: sigue la misma receta
+
+    const sep = separarNombre(t);
+    const mismoNivel = nivelReceta !== null && nivel(l) === nivelReceta;
+    // «Aceite: ½ taza», «Sal: a gusto» debajo de un nombre (con otra viñeta o después de un título): un ingrediente.
+    if (sep && actual && deBloque && (cabecera || !mismoNivel) && esIngredienteConDosPuntos(sep.nombre, sep.lista)) {
+      agregarDosPuntos(actual, sep.nombre, sep.lista, t);
+      continue;
+    }
+    if (sep) {
+      // «Receta: Cazuela» es el nombre, no una receta llamada «Receta».
+      if (/^(receta|plato|nombre)$/i.test(sinTildes(sep.nombre.trim()))) {
+        empezar(l, sep.lista, true);
+        continue;
+      }
+      // «Lunes: cazuela», «Almuerzo: charquicán, ensalada»: un día o una comida delante de los nombres.
+      if (DIA_O_COMIDA.test(sinTildes(sep.nombre.trim()))) {
+        for (const n of partirNombres(sep.lista)) empezar(l, n, false);
+        continue;
+      }
+      empezar(l, sep.nombre, false);
+      if (actual) agregarLista(actual, sep.lista);
+      continue;
+    }
+    if (actual && deBloque) {
+      // Mismo nivel que el nombre y no es un ingrediente evidente: otro nombre (salvo que el bloque sea nombre +
+      // ingredientes lisos, o que el nombre fuera un título).
+      const evidente = empiezaConCantidad(t) || AL_GUSTO.test(` ${t}`);
+      const titulo = l.dosPuntos || l.marca === "negrita";
+      if (titulo && !evidente && i > 0) {
+        empezar(l, t, true);
+        continue;
+      }
+      if (mismoNivel && !evidente && !cabecera && !sonIngredientes && l.marca !== "vineta") {
+        empezar(l, t, true);
+        continue;
+      }
+      if (mismoNivel && !evidente && !cabecera && !sonIngredientes && l.marca === "vineta" && nivelReceta === nivel(l)) {
+        empezar(l, t, true);
+        continue;
+      }
+      if (esOracion(t) && !evidente) {
+        actual.dudosas.push(t.slice(0, 200));
+        continue;
+      }
+      agregarLinea(actual, t);
+      continue;
+    }
+    if (actual && !deBloque && !mismoNivel && nivelReceta !== null) {
+      // Debajo de una receta de una línea, con otra viñeta: más ingredientes suyos.
+      agregarLinea(actual, t);
+      continue;
+    }
+    // Un nombre (sólo o con ingredientes debajo). Una oración no es un nombre.
+    if (esOracion(t)) {
+      if (actual) actual.dudosas.push(t.slice(0, 200));
+      else sinUsar.push(t);
+      continue;
+    }
+    // «Charquicán, Cazuela, Pastel de choclo»: varios nombres en una línea.
+    const nombres = partirNombres(t);
+    if (nombres.length > 1) {
+      for (const n of nombres) empezar(l, n, false);
+      continue;
+    }
+    empezar(l, t, true);
+  }
+  return { recetas, ultimaDeBloque: ultimaDeBloque ?? (sigue && !recetas.length ? sigue : null), enPrep };
+}
+
+/** Las que vienen dos veces en el mismo pegado (mismo nombre sin tildes ni mayúsculas) quedan en una. */
+export function juntarRepetidas(recetas: RecetaLeida[]): RecetaLeida[] {
+  const por = new Map<string, RecetaLeida>();
+  const salida: RecetaLeida[] = [];
+  for (const r of recetas) {
+    const k = claveNombre(r.nombre);
+    const previa = por.get(k);
+    if (!previa) {
+      const copia = { ...r, ingredientes: [...r.ingredientes], dudosas: [...r.dudosas], pasos: [...r.pasos] };
+      por.set(k, copia);
+      salida.push(copia);
+      continue;
+    }
+    previa.veces += r.veces;
+    const ya = new Set(previa.ingredientes.map((i) => claveIngrediente(i.nombre)));
+    for (const i of r.ingredientes) if (!ya.has(claveIngrediente(i.nombre))) previa.ingredientes.push(i);
+    for (const d of r.dudosas) if (!previa.dudosas.includes(d)) previa.dudosas.push(d);
+    if (!previa.pasos.length) previa.pasos = [...r.pasos];
+    previa.porciones ??= r.porciones;
+    previa.emoji ??= r.emoji;
+  }
+  return salida;
+}
+
+// ---------- Emoji ----------
+
+const EMOJI_POR_NOMBRE: [RegExp, string][] = [
+  [/choclo|humita/, "🌽"], [/empanada/, "🥟"], [/torta|queque|kuchen|bizcocho|pie /, "🍰"], [/leche asada|flan|budin/, "🍮"],
+  [/sopaipilla|calzon|picaron|churro/, "🍩"], [/poroto|lenteja|garbanzo/, "🫘"], [/tallarin|fideo|pasta|lasana|noqui/, "🍝"],
+  [/pescado|jurel|merluza|reineta|salmon|congrio|marisco|paila/, "🐟"], [/pollo|ave|pavo/, "🍗"], [/ensalada|pebre/, "🥗"],
+  [/ pan |^pan |hallulla|marraqueta|sandwich/, "🍞"], [/arroz/, "🍚"], [/cazuela|sopa|caldo|charquican|guiso|carbonada|estofado|crema de|ajiaco|chupe/, "🍲"],
+  [/carne|asado|bistec|plateada|costillar|chuleta|lomo|filete/, "🥩"], [/huevo|tortilla/, "🍳"], [/palta/, "🥑"], [/panqueque|waffle/, "🥞"],
+  [/pizza/, "🍕"], [/jugo|bebida|cola de mono|ponche|mote con huesillo|batido/, "🥤"], [/fruta|manzana|platano/, "🍎"],
+];
+
+export function emojiDe(nombre: string): string {
+  const n = ` ${sinTildes(nombre)} `;
+  return EMOJI_POR_NOMBRE.find(([re]) => re.test(n))?.[1] ?? "🍲";
+}
+
+// ---------- Revisión ----------
+
+/** Un ingrediente en la tarjeta de revisión. */
+export interface FilaVarias extends Ingrediente {
+  /** Lo propuso la app (no estaba escrito): se ve gris con «sugerido» hasta que se acepta o se quita. */
+  sugerido?: true;
+  /** La cantidad la propuso la app (al guardar queda con «≈»). */
+  cantidadSugerida?: true;
+  /** La línea tal como venía escrita. */
+  escrito?: string;
+}
+
+export type SiExiste = "saltar" | "nueva" | "completar";
+
+/**
+ * Qué le falta a la tarjeta: "nada" (lista); "ingredientes" (venía sólo el nombre: la app los propone);
+ * "lineas" (líneas que el lector no entendió: Gemini las interpreta); "cantidades" (ingredientes sin cantidad:
+ * la app las propone sólo si se pide).
+ */
+export type Falta = "nada" | "ingredientes" | "lineas";
+
+export interface Tarjeta {
+  clave: string;
+  nombre: string;
+  emoji: string;
+  /** null: la de arriba («Porciones» de todo el pegado). */
+  porciones: number | null;
+  ingredientes: FilaVarias[];
+  pasos: string[];
+  dudosas: string[];
+  veces: number;
+  incluir: boolean;
+  /** Una receta guardada con el mismo nombre (sin tildes ni mayúsculas). */
+  existente?: { id: string; nombre: string };
+  siExiste: SiExiste;
+  /** Lo que la app tiene que completar (ver Falta) y cómo va. */
+  falta: Falta;
+  estado: "lista" | "pendiente" | "completando" | "fallo";
+  /** Por qué no se pudo completar (para mostrarlo en la tarjeta). */
+  aviso?: string;
+}
+
+export function buscarExistente(recetas: Pick<Receta, "id" | "nombre">[], nombre: string): { id: string; nombre: string } | undefined {
+  const k = claveNombre(nombre);
+  if (!k) return undefined;
+  const r = recetas.find((x) => claveNombre(x.nombre) === k);
+  return r ? { id: r.id, nombre: r.nombre } : undefined;
+}
+
+const aFila = (i: IngredienteLeido, id: string): FilaVarias => ({
+  id,
+  nombre: i.nombre,
+  cantidad: i.cantidad,
+  unidad: i.unidad,
+  categoria: i.categoria,
+  ...(i.nota ? { nota: i.nota } : {}),
+  ...(i.comoLoDijo ? { comoLoDijo: i.comoLoDijo } : {}),
+  ...(i.estimado ? { estimado: true as const } : {}),
+  escrito: i.escrito,
+});
+
+export function faltaDe(t: Pick<Tarjeta, "ingredientes" | "dudosas">): Falta {
+  if (t.dudosas.length) return "lineas";
+  if (!t.ingredientes.length) return "ingredientes";
+  return "nada";
+}
+
+/** Las tarjetas de revisión de una lectura (con las recetas que ya existen marcadas: «saltar» por omisión). */
+export function tarjetasDe(lectura: Lectura, existentes: Pick<Receta, "id" | "nombre">[], nuevoId: (p: string) => string): Tarjeta[] {
+  return lectura.recetas.map((r) => {
+    const existente = buscarExistente(existentes, r.nombre);
+    const ingredientes = r.ingredientes.map((i) => aFila(i, nuevoId("ing")));
+    const falta = faltaDe({ ingredientes, dudosas: r.dudosas });
+    return {
+      clave: nuevoId("var"),
+      nombre: r.nombre,
+      emoji: r.emoji ?? emojiDe(r.nombre),
+      porciones: r.porciones ?? null,
+      ingredientes,
+      pasos: r.pasos,
+      dudosas: r.dudosas,
+      veces: r.veces,
+      incluir: !existente,
+      ...(existente ? { existente } : {}),
+      siExiste: "saltar",
+      falta,
+      estado: falta === "nada" ? "lista" : "pendiente",
+    };
+  });
+}
+
+/** ¿Hay que pedirle algo a la app (Gemini) para esta tarjeta? Sólo las incluidas que no se saltan. */
+export function necesitaGemini(t: Tarjeta): boolean {
+  if (!t.incluir || t.falta === "nada") return false;
+  if (t.existente && t.siExiste === "saltar") return false;
+  return t.estado === "pendiente" || t.estado === "fallo";
+}
+
+/** Ingredientes sin cantidad (lo escrito sin número, que no es «al gusto»). */
+export const sinCantidad = (t: Tarjeta) => t.ingredientes.filter((i) => i.cantidad == null && i.unidad !== "al gusto");
+
+// ---------- Pedido y respuesta de la app (Gemini) ----------
+
+/** Lo que se le pide a /api/varias por receta. */
+export interface PedidoReceta {
+  clave: string;
+  nombre: string;
+  porciones: number;
+  /** Líneas que el lector no entendió: Gemini las interpreta (sólo esas; no agrega otras). */
+  lineas?: string[];
+  /** Ingredientes escritos sin cantidad: Gemini propone sólo la cantidad. */
+  sinCantidad?: string[];
+}
+
+export interface PedidoVarias {
+  recetas: PedidoReceta[];
+}
+
+/** Un ingrediente que devuelve /api/varias (ya validado en el servidor). */
+export interface IngredienteSugerido {
+  nombre: string;
+  cantidad: number | null;
+  unidad: Unidad;
+  categoria: CategoriaIngrediente;
+  /** true: lo propuso la app (no estaba escrito). */
+  sugerido: boolean;
+  /** true: la cantidad la propuso o la calculó la app. */
+  estimado: boolean;
+  nota?: string;
+  comoLoDijo?: string;
+}
+
+export type RespuestaReceta =
+  | { clave: string; ok: true; emoji?: string; ingredientes: IngredienteSugerido[] }
+  | { clave: string; ok: false; motivo: string };
+
+export interface RespuestaVarias {
+  recetas: RespuestaReceta[];
+  modelo?: string;
+}
+
+/** Porciones de una tarjeta (la suya o la de arriba). */
+export const porcionesDe = (t: Pick<Tarjeta, "porciones">, arriba: number) => t.porciones ?? arriba;
+
+/** El pedido de una tarjeta: según lo que le falta (y, si `cantidades`, también las cantidades que faltan). */
+export function pedidoDe(t: Tarjeta, arriba: number, cantidades = false): PedidoReceta {
+  const base = { clave: t.clave, nombre: t.nombre, porciones: porcionesDe(t, arriba) };
+  const faltan = cantidades ? sinCantidad(t).map((i) => i.nombre) : [];
+  return {
+    ...base,
+    ...(t.falta === "lineas" ? { lineas: t.dudosas } : {}),
+    ...(faltan.length ? { sinCantidad: faltan } : {}),
+  };
+}
+
+/** Las tandas de pedidos (TANDA_GEMINI recetas cada una). */
+export function tandas<T>(lista: T[], tam = TANDA_GEMINI): T[][] {
+  const r: T[][] = [];
+  for (let i = 0; i < lista.length; i += tam) r.push(lista.slice(i, i + tam));
+  return r;
+}
+
+/**
+ * Junta lo que propuso la app con lo que estaba escrito. Lo escrito nunca cambia: lo sugerido se agrega
+ * (marcado) si no hay ya un ingrediente con ese nombre; a un ingrediente escrito sin cantidad sólo se le pone la
+ * cantidad propuesta (marcada); las líneas que no se entendían se reemplazan por lo que Gemini leyó de ellas.
+ */
+export function aplicarSugerencias(t: Tarjeta, r: RespuestaReceta, nuevoId: (p: string) => string): Tarjeta {
+  if (!r.ok) return { ...t, estado: "fallo", aviso: r.motivo };
+  const filas = t.ingredientes.map((f) => ({ ...f }));
+  const porClave = new Map(filas.map((f) => [claveIngrediente(f.nombre), f]));
+  for (const s of r.ingredientes.slice(0, MAX_INGREDIENTES)) {
+    const k = claveIngrediente(s.nombre);
+    const previa = porClave.get(k);
+    if (previa) {
+      // Escrito sin cantidad: sólo la cantidad, marcada.
+      if (previa.cantidad == null && previa.unidad !== "al gusto" && s.cantidad != null) {
+        previa.cantidad = s.cantidad;
+        previa.unidad = s.unidad;
+        previa.cantidadSugerida = true;
+      }
+      continue;
+    }
+    if (filas.length >= MAX_INGREDIENTES) break;
+    // De una línea que no se entendía (sugerido: false) o propuesto por la app (sugerido: true).
+    const fila: FilaVarias = {
+      id: nuevoId("ing"),
+      nombre: s.nombre,
+      cantidad: s.unidad === "al gusto" ? null : s.cantidad,
+      unidad: s.unidad,
+      categoria: s.categoria,
+      ...(s.nota ? { nota: s.nota } : {}),
+      ...(s.comoLoDijo ? { comoLoDijo: s.comoLoDijo } : {}),
+      ...(s.sugerido ? { sugerido: true as const } : {}),
+      ...(s.estimado && s.cantidad != null ? { cantidadSugerida: true as const } : {}),
+    };
+    filas.push(fila);
+    porClave.set(k, fila);
+  }
+  const usoLineas = t.falta === "lineas";
+  return {
+    ...t,
+    ...(r.emoji && t.emoji === emojiDe(t.nombre) && !t.ingredientes.length ? { emoji: r.emoji } : {}),
+    ingredientes: filas,
+    dudosas: usoLineas ? [] : t.dudosas,
+    falta: "nada",
+    estado: "lista",
+    aviso: undefined,
+  };
+}
+
+/** La app no pudo completar: queda «sin ingredientes» (o con las líneas sin entender) para completar a mano. */
+export function marcarFallo(t: Tarjeta, aviso: string): Tarjeta {
+  return { ...t, estado: "fallo", aviso };
+}
+
+// ---------- Guardar ----------
+
+/** La fila como ingrediente de la receta: sin las marcas de la revisión («≈» si la cantidad la propuso la app). */
+export function filaAIngrediente(f: FilaVarias): Ingrediente {
+  const cantidad = f.unidad === "al gusto" ? null : f.cantidad;
+  const estimado = (f.estimado || f.cantidadSugerida) && cantidad != null;
+  return {
+    id: f.id,
+    nombre: f.nombre.trim().slice(0, 200),
+    cantidad,
+    unidad: f.unidad,
+    categoria: f.categoria,
+    ...(f.comoLoDijo ? { comoLoDijo: f.comoLoDijo.slice(0, 200) } : {}),
+    ...(estimado ? { estimado: true as const } : {}),
+    ...(f.nota ? { nota: f.nota.slice(0, 200) } : {}),
+  };
+}
+
+export interface Guardado {
+  /** Recetas nuevas (para agregar a la lista). */
+  nuevas: Receta[];
+  /** Recetas que ya existían y se completaron: cómo estaban y cómo quedan (para deshacer). */
+  completadas: { antes: Receta; despues: Receta }[];
+  /** Tarjetas que no se guardan (desmarcadas, o que ya existen y se saltan). */
+  saltadas: number;
+}
+
+/**
+ * Lo que se guarda: una receta nueva por tarjeta incluida, salvo las que ya existen («saltar»: nada;
+ * «completar»: se agregan a la existente los ingredientes que no tiene; «nueva»: otra receta con el mismo
+ * nombre). Las filas sin nombre no se guardan.
+ */
+export function recetasAGuardar(tarjetas: Tarjeta[], arriba: number, existentes: Receta[], nuevoId: (p: string) => string): Guardado {
+  const nuevas: Receta[] = [];
+  const completadas: { antes: Receta; despues: Receta }[] = [];
+  let saltadas = 0;
+  const porId = new Map(existentes.map((r) => [r.id, r]));
+  for (const t of tarjetas) {
+    const ingredientes = t.ingredientes.filter((f) => f.nombre.trim()).map(filaAIngrediente);
+    if (!t.incluir || !t.nombre.trim()) {
+      saltadas++;
+      continue;
+    }
+    const existente = t.existente ? porId.get(t.existente.id) : undefined;
+    if (existente && t.siExiste === "saltar") {
+      saltadas++;
+      continue;
+    }
+    if (existente && t.siExiste === "completar") {
+      const ya = new Set(existente.ingredientes.map((i) => claveIngrediente(i.nombre)));
+      const agregar = ingredientes.filter((i) => !ya.has(claveIngrediente(i.nombre)));
+      if (!agregar.length) {
+        saltadas++;
+        continue;
+      }
+      // La cantidad está pensada para las porciones de la tarjeta: se lleva a las de la receta guardada.
+      const factor = existente.porciones / porcionesDe(t, arriba);
+      const escaladas = agregar.map((i) => (i.cantidad == null || factor === 1 ? i : { ...i, cantidad: Math.round(i.cantidad * factor * 1000) / 1000 }));
+      completadas.push({ antes: existente, despues: { ...existente, ingredientes: [...existente.ingredientes, ...escaladas] } });
+      continue;
+    }
+    const nombre = t.nombre.trim().slice(0, 200);
+    nuevas.push({
+      id: nuevoId("rec"),
+      nombre,
+      emoji: t.emoji || emojiDe(nombre),
+      porciones: Math.min(MAX_PORCIONES, Math.max(1, Math.round(porcionesDe(t, arriba)))),
+      ingredientes,
+      pasos: t.pasos.filter((p) => p.trim()),
+    });
+  }
+  return { nuevas, completadas, saltadas };
+}
+
+/** La lista de recetas con lo guardado aplicado. */
+export function aplicarGuardado(lista: Receta[], g: Guardado): Receta[] {
+  const cambiadas = new Map(g.completadas.map((c) => [c.despues.id, c.despues]));
+  return [...lista.map((r) => cambiadas.get(r.id) ?? r), ...g.nuevas.filter((n) => !lista.some((r) => r.id === n.id))];
+}
+
+/**
+ * Deshacer «Guardar N recetas»: quita las nuevas que siguen igual y no están en el menú, y devuelve las
+ * completadas a como estaban si nadie las cambió después. `quedan`: las que no se pudieron deshacer.
+ */
+export function deshacerVarias(lista: Receta[], g: Guardado, enMenu: Set<string>): { lista: Receta[]; deshechas: number; quedan: number } {
+  const igual = (a: Receta, b: Receta) => JSON.stringify(a) === JSON.stringify(b);
+  const nuevas = new Map(g.nuevas.map((n) => [n.id, n]));
+  const completadas = new Map(g.completadas.map((c) => [c.despues.id, c]));
+  let deshechas = 0;
+  let quedan = 0;
+  const salida: Receta[] = [];
+  for (const r of lista) {
+    const n = nuevas.get(r.id);
+    if (n) {
+      if (igual(r, n) && !enMenu.has(r.id)) {
+        deshechas++;
+        continue;
+      }
+      quedan++;
+    }
+    const c = completadas.get(r.id);
+    if (c) {
+      if (igual(r, c.despues)) {
+        deshechas++;
+        salida.push(c.antes);
+        continue;
+      }
+      quedan++;
+    }
+    salida.push(r);
+  }
+  return { lista: salida, deshechas, quedan };
+}
+
+/** «Se agregaron 12 recetas», «Se agregó 1 receta y se completaron 2». */
+export function textoGuardado(g: Guardado): string {
+  const n = g.nuevas.length;
+  const c = g.completadas.length;
+  const partes = [
+    n ? `Se ${n === 1 ? "agregó 1 receta" : `agregaron ${n} recetas`}` : "",
+    c ? `${n ? "y se" : "Se"} ${c === 1 ? "completó 1 que ya estaba" : `completaron ${c} que ya estaban`}` : "",
+  ].filter(Boolean);
+  return partes.join(" ") || "No se agregó nada";
+}
+
+/** Porciones por omisión: las personas de la familia (si hay), o 4. */
+export function porcionesFamilia(miembros: number): number {
+  return miembros >= 1 && miembros <= 20 ? miembros : 4;
+}
+
+/** Texto de una cantidad sugerida para leer («≈ 2 tazas»). Útil en pruebas. */
+export function leerCantidadSimple(t: string): number | null {
+  const l = leerCantidad(t, { cero: false });
+  return l.ok ? l.valor : null;
+}

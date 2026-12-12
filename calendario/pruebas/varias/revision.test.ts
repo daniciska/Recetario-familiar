@@ -1,0 +1,229 @@
+// «📋 Varias recetas»: la revisión antes de guardar (lib/varias.ts). Las tarjetas (una por receta), lo que
+// propone la app marcado «sugerido» sin tocar nunca lo escrito, las que ya existen (saltar / nueva / completar),
+// las tandas para Gemini, lo que se guarda (recetas normales del esquema 3, sin pasos) y «Deshacer».
+//   node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/varias/revision.test.ts
+import { normalizarReceta } from "@/lib/datos/normalizar";
+import type { Receta } from "@/lib/datos/tipos";
+import { generarLista } from "@/lib/compras";
+import {
+  TANDA_GEMINI,
+  aplicarGuardado,
+  aplicarSugerencias,
+  deshacerVarias,
+  filaAIngrediente,
+  leerVarias,
+  marcarFallo,
+  necesitaGemini,
+  pedidoDe,
+  porcionesFamilia,
+  recetasAGuardar,
+  sinCantidad,
+  tandas,
+  tarjetasDe,
+  textoGuardado,
+  type RespuestaReceta,
+  type Tarjeta,
+} from "@/lib/varias";
+import { caso, fin, igual, ok, seccion } from "../comidas/comun";
+
+let n = 0;
+const nuevoId = (p: string) => `${p}-${++n}`;
+
+const EXISTENTES: Receta[] = [
+  {
+    id: "r-caz",
+    nombre: "Cazuela",
+    emoji: "🍲",
+    porciones: 4,
+    ingredientes: [{ id: "i1", nombre: "Pollo", cantidad: 1, unidad: "unidad", categoria: "Carnes y pescados" }],
+    pasos: ["Cocinar."],
+  },
+];
+
+const PEGADO = [
+  "Cazuela: pollo, zapallo, papas", // ya existe
+  "Porotos con riendas - 500 g porotos, ¼ zapallo, 200 g tallarines, 1 cebolla",
+  "Charquicán", // sólo el nombre
+  "Pebre\n- 3 tomates\n- lo que haya de cilantro en la feria, ojalá harto porque a todos les gusta", // una línea dudosa
+].join("\n\n");
+
+seccion("1. Tarjetas");
+let tarjetas: Tarjeta[] = [];
+await caso("tarjetasDe", () => {
+  tarjetas = tarjetasDe(leerVarias(PEGADO), EXISTENTES, nuevoId);
+  igual("nombres", tarjetas.map((t) => t.nombre), ["Cazuela", "Porotos con riendas", "Charquicán", "Pebre"]);
+  const [caz, por, cha, peb] = tarjetas;
+  ok("la que ya existe: marcada, sin incluir, «saltar»", caz.existente?.id === "r-caz" && !caz.incluir && caz.siExiste === "saltar", caz);
+  ok("con ingredientes: lista", por.estado === "lista" && por.falta === "nada" && por.incluir, por);
+  ok("sólo nombre: le faltan ingredientes", cha.falta === "ingredientes" && cha.estado === "pendiente", cha);
+  ok("línea dudosa: «lineas»", peb.falta === "lineas" && peb.dudosas.length === 1, peb);
+  ok("emoji por nombre", por.emoji === "🫘" && cha.emoji === "🍲", [por.emoji, cha.emoji]);
+  ok("porciones: las de arriba (null)", tarjetas.every((t) => t.porciones === null));
+  ok("claves distintas", new Set(tarjetas.map((t) => t.clave)).size === 4);
+  ok("filas con id", tarjetas.flatMap((t) => t.ingredientes).every((f) => f.id && f.escrito));
+});
+await caso("necesitaGemini", () => {
+  const [caz, por, cha, peb] = tarjetas;
+  ok("la que se salta no", !necesitaGemini(caz));
+  ok("la lista no", !necesitaGemini(por));
+  ok("sólo nombre sí", necesitaGemini(cha));
+  ok("dudosa sí", necesitaGemini(peb));
+  ok("desmarcada no", !necesitaGemini({ ...cha, incluir: false }));
+  ok("la que existe y se completa sí (si le falta)", necesitaGemini({ ...caz, incluir: true, siExiste: "completar", falta: "ingredientes", estado: "pendiente" }));
+  ok("después de un fallo se puede reintentar", necesitaGemini(marcarFallo(cha, "x")));
+});
+await caso("pedidoDe", () => {
+  const [, por, cha, peb] = tarjetas;
+  igual("sólo nombre", pedidoDe(cha, 6), { clave: cha.clave, nombre: "Charquicán", porciones: 6 });
+  igual("dudosa: manda las líneas", pedidoDe(peb, 4).lineas, peb.dudosas);
+  igual("cantidades: sólo si se piden", pedidoDe(por, 4).sinCantidad, undefined);
+  const conSin = leerVarias("Cazuela: pollo, papas, sal").recetas[0];
+  const t = tarjetasDe({ recetas: [conSin], sobran: 0, largo: false, sinUsar: [] }, [], nuevoId)[0];
+  igual("sin cantidad (sin «al gusto»)", sinCantidad(t).map((i) => i.nombre), ["Pollo", "Papas"]);
+  igual("pedido con cantidades", pedidoDe(t, 4, true).sinCantidad, ["Pollo", "Papas"]);
+  ok("porciones de la tarjeta mandan", pedidoDe({ ...cha, porciones: 2 }, 6).porciones === 2);
+});
+await caso("tandas", () => {
+  igual(`de ${TANDA_GEMINI}`, tandas([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).map((x) => x.length), [5, 5, 2]);
+  igual("vacía", tandas([]), []);
+});
+await caso("porcionesFamilia", () => {
+  igual("con familia", porcionesFamilia(5), 5);
+  igual("sin familia: 4", porcionesFamilia(0), 4);
+  igual("raro: 4", porcionesFamilia(50), 4);
+});
+
+seccion("2. Sugerencias de la app (nunca cambia lo escrito)");
+await caso("sólo nombre: todo sugerido", () => {
+  const cha = tarjetas[2];
+  const r: RespuestaReceta = {
+    clave: cha.clave,
+    ok: true,
+    emoji: "🥔",
+    ingredientes: [
+      { nombre: "Papas", cantidad: 1, unidad: "kg", categoria: "Verduras y frutas", sugerido: true, estimado: true },
+      { nombre: "Zapallo", cantidad: 500, unidad: "g", categoria: "Verduras y frutas", sugerido: true, estimado: true },
+      { nombre: "Sal", cantidad: null, unidad: "al gusto", categoria: "Condimentos y especias", sugerido: true, estimado: false },
+    ],
+  };
+  const t = aplicarSugerencias(cha, r, nuevoId);
+  ok("lista", t.estado === "lista" && t.falta === "nada", t);
+  ok("todas marcadas «sugerido»", t.ingredientes.length === 3 && t.ingredientes.every((f) => f.sugerido), t.ingredientes);
+  ok("cantidad sugerida marcada (no en «al gusto»)", t.ingredientes[0].cantidadSugerida && !t.ingredientes[2].cantidadSugerida);
+  ok("emoji de la app si no había otro", t.emoji === "🥔", t.emoji);
+  ok("al guardar: estimado", filaAIngrediente(t.ingredientes[0]).estimado === true && !("sugerido" in filaAIngrediente(t.ingredientes[0])));
+  tarjetas[2] = t;
+});
+await caso("lo escrito nunca cambia", () => {
+  const base = tarjetasDe(leerVarias("Cazuela de vacuno: 1 kg de osobuco, papas, sal"), [], nuevoId)[0];
+  const antes = JSON.stringify(base.ingredientes);
+  const r: RespuestaReceta = {
+    clave: base.clave,
+    ok: true,
+    ingredientes: [
+      { nombre: "Osobuco", cantidad: 2, unidad: "kg", categoria: "Carnes y pescados", sugerido: false, estimado: true }, // escrito con cantidad: no se toca
+      { nombre: "papa", cantidad: 6, unidad: "unidad", categoria: "Verduras y frutas", sugerido: false, estimado: true }, // escrito sin cantidad: sólo la cantidad
+      { nombre: "Sal", cantidad: 1, unidad: "cdta", categoria: "Condimentos y especias", sugerido: false, estimado: true }, // «al gusto»: no se toca
+      { nombre: "Choclo", cantidad: 2, unidad: "unidad", categoria: "Verduras y frutas", sugerido: true, estimado: true },
+    ],
+  };
+  const t = aplicarSugerencias(base, r, nuevoId);
+  const [oso, pap, sal, cho] = t.ingredientes;
+  ok("osobuco igual", oso.cantidad === 1 && oso.unidad === "kg" && !oso.cantidadSugerida, oso);
+  ok("papas: nombre como lo escribió, cantidad sugerida", pap.nombre === "Papas" && pap.cantidad === 6 && pap.cantidadSugerida && !pap.sugerido, pap);
+  ok("sal sigue al gusto", sal.unidad === "al gusto" && sal.cantidad == null, sal);
+  ok("choclo agregado como sugerido", cho?.nombre === "Choclo" && cho.sugerido, cho);
+  ok("la tarjeta original no se tocó", JSON.stringify(base.ingredientes) === antes);
+});
+await caso("líneas dudosas: se reemplazan por lo leído", () => {
+  const peb = tarjetas[3];
+  const r: RespuestaReceta = {
+    clave: peb.clave,
+    ok: true,
+    ingredientes: [{ nombre: "Cilantro", cantidad: 1, unidad: "atado", categoria: "Verduras y frutas", sugerido: false, estimado: true, comoLoDijo: "harto" }],
+  };
+  const t = aplicarSugerencias(peb, r, nuevoId);
+  ok("sin dudosas", t.dudosas.length === 0 && t.falta === "nada", t);
+  ok("el tomate escrito sigue primero", t.ingredientes[0].nombre === "Tomates" && t.ingredientes[0].cantidad === 3, t.ingredientes);
+  ok("cilantro leído de la línea: no «sugerido», cantidad «≈»", !t.ingredientes[1].sugerido && t.ingredientes[1].cantidadSugerida, t.ingredientes[1]);
+  tarjetas[3] = t;
+});
+await caso("fallo: queda para completar a mano", () => {
+  const t = aplicarSugerencias(tarjetas[1], { clave: tarjetas[1].clave, ok: false, motivo: "No se pudo" }, nuevoId);
+  ok("fallo con aviso", t.estado === "fallo" && t.aviso === "No se pudo");
+  ok("ingredientes intactos", t.ingredientes === tarjetas[1].ingredientes || JSON.stringify(t.ingredientes) === JSON.stringify(tarjetas[1].ingredientes));
+});
+
+seccion("3. Guardar");
+let guardado: ReturnType<typeof recetasAGuardar>;
+await caso("recetasAGuardar con «saltar»", () => {
+  guardado = recetasAGuardar(tarjetas, 4, EXISTENTES, nuevoId);
+  igual("nuevas", guardado.nuevas.map((r) => r.nombre), ["Porotos con riendas", "Charquicán", "Pebre"]);
+  ok("saltada 1 (Cazuela)", guardado.saltadas === 1 && guardado.completadas.length === 0, guardado.saltadas);
+  for (const r of guardado.nuevas) {
+    const norm = normalizarReceta(JSON.parse(JSON.stringify(r)));
+    ok(`«${r.nombre}» es una receta válida (esquema 3) sin pasos`, norm && norm.pasos.length === 0 && norm.ingredientes.length === r.ingredientes.length, norm);
+    ok(`«${r.nombre}» sin marcas de la revisión`, r.ingredientes.every((i) => !("sugerido" in i) && !("escrito" in i) && !("cantidadSugerida" in i)));
+  }
+  ok("porciones de arriba", guardado.nuevas.every((r) => r.porciones === 4));
+  igual("texto", textoGuardado(guardado), "Se agregaron 3 recetas");
+});
+await caso("«agregar como nueva»", () => {
+  const t = tarjetas.map((x) => (x.existente ? { ...x, incluir: true, siExiste: "nueva" as const } : x));
+  const g = recetasAGuardar(t, 4, EXISTENTES, nuevoId);
+  ok("4 nuevas, una Cazuela más", g.nuevas.length === 4 && g.nuevas[0].nombre === "Cazuela" && g.nuevas[0].id !== "r-caz", g.nuevas.map((r) => r.id));
+});
+await caso("«completar ingredientes»", () => {
+  const t = tarjetas.map((x) => (x.existente ? { ...x, incluir: true, siExiste: "completar" as const, porciones: 8 } : x));
+  const caz = t[0];
+  caz.ingredientes = [
+    { ...caz.ingredientes[0] }, // Pollo: ya lo tiene
+    { id: "f1", nombre: "Papas", cantidad: 8, unidad: "unidad", categoria: "Verduras y frutas" },
+  ];
+  const g = recetasAGuardar(t, 4, EXISTENTES, nuevoId);
+  ok("una completada", g.completadas.length === 1 && g.nuevas.length === 3, g);
+  const d = g.completadas[0].despues;
+  ok("agrega sólo lo que falta", d.ingredientes.map((i) => i.nombre).join(",") === "Pollo,Papas", d.ingredientes);
+  ok("escalado a sus porciones (8 → 4)", d.ingredientes[1].cantidad === 4, d.ingredientes[1]);
+  ok("no toca lo demás", d.pasos[0] === "Cocinar." && d.ingredientes[0].id === "i1");
+  igual("texto", textoGuardado(g), "Se agregaron 3 recetas y se completó 1 que ya estaba");
+  const lista = aplicarGuardado(EXISTENTES, g);
+  ok("lista: 4 recetas, la cazuela cambiada", lista.length === 4 && lista[0].ingredientes.length === 2);
+  const des = deshacerVarias(lista, g, new Set());
+  ok("deshacer: vuelve a como estaba", des.lista.length === 1 && JSON.stringify(des.lista[0]) === JSON.stringify(EXISTENTES[0]) && des.deshechas === 4, des);
+});
+await caso("filas sin nombre no se guardan; desmarcadas tampoco", () => {
+  const t = tarjetas.map((x, i) => (i === 1 ? { ...x, ingredientes: [...x.ingredientes, { id: "v", nombre: "  ", cantidad: 1, unidad: "unidad" as const, categoria: "Otros" as const }] } : i === 2 ? { ...x, incluir: false } : x));
+  const g = recetasAGuardar(t, 4, EXISTENTES, nuevoId);
+  ok("sin la desmarcada", g.nuevas.length === 2 && g.saltadas === 2, g);
+  ok("sin la fila vacía", g.nuevas[0].ingredientes.every((i) => i.nombre.trim()));
+});
+
+seccion("4. Deshacer");
+await caso("deshacer quita las nuevas", () => {
+  const lista = aplicarGuardado(EXISTENTES, guardado);
+  const d = deshacerVarias(lista, guardado, new Set());
+  ok("vuelve a la lista de antes", JSON.stringify(d.lista) === JSON.stringify(EXISTENTES), d);
+  ok("3 deshechas", d.deshechas === 3 && d.quedan === 0);
+});
+await caso("las que ya están en el menú o se editaron se quedan", () => {
+  const lista = aplicarGuardado(EXISTENTES, guardado);
+  const editada = lista.map((r) => (r.id === guardado.nuevas[1].id ? { ...r, nombre: "Charquicán de la mamá" } : r));
+  const d = deshacerVarias(editada, guardado, new Set([guardado.nuevas[0].id]));
+  ok("se quita sólo la que sigue igual y no está en el menú", d.deshechas === 1 && d.quedan === 2 && d.lista.length === 3, d);
+});
+
+seccion("5. Las recetas guardadas sirven en el Menú y en Generar lista");
+await caso("generarLista con recetas sin pasos", () => {
+  const lista = aplicarGuardado(EXISTENTES, guardado);
+  const por = lista.find((r) => r.nombre === "Porotos con riendas")!;
+  const plan = { "2026-12-14|almuerzo": { recetaId: por.id, porciones: 8 } };
+  const items = generarLista(plan, lista, "2026-12-14");
+  const nombres = items.map((i) => i.nombre.toLowerCase());
+  ok("porotos en la lista", nombres.some((x) => x.includes("poroto")), items);
+  const porotos = items.find((i) => i.nombre.toLowerCase().includes("poroto"));
+  ok("escalado ×2 (4 → 8 porciones)", porotos && ((porotos.unidad === "kg" && porotos.cantidad === 1) || (porotos.unidad === "g" && porotos.cantidad === 1000)), porotos);
+  ok("dice de qué receta", porotos?.recetas.includes("Porotos con riendas"), porotos);
+});
+
+fin();

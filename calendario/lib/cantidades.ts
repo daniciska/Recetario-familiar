@@ -409,6 +409,29 @@ const ALIAS: [RegExp, Unidad, number][] = [
   [/^pizcas?$/i, "pizca", 1],
 ];
 
+/** Además, en una receta: «tarro» es una lata, «tz» una taza, «sobre» un paquete (ver aliasUnidad). */
+const ALIAS_RECETA: [RegExp, Unidad, number][] = [
+  [/^(tarros?|tarritos?)$/i, "lata", 1],
+  [/^(sobres?|sobrecitos?|bolsas?|bolsitas?|paq|paqs|pqte|pqtes)$/i, "paquete", 1],
+  [/^(tz|tzs)$/i, "taza", 1],
+  [/^(cucharaditas?|cditas?|cdtas?|cdta|cucharitas?)$/i, "cdta", 1],
+  [/^(cucharadas?|cdas?|cda)$/i, "cda", 1],
+  [/^(atados?|atadito)$/i, "atado", 1],
+  [/^(k|kl|kgr|kgrs)$/i, "kg", 1],
+  [/^(lt|lts|ltr|ltrs)$/i, "l", 1],
+  [/^(unidades|unids?|u)$/i, "unidad", 1],
+];
+
+/**
+ * La unidad de cocina que nombra una palabra («kilos» → kg, «cucharadas» → cda, «tarro» → lata, «docena» → 12
+ * unidades), o null. Para leer recetas escritas a mano (lib/varias.ts). `palabra` sin el punto final.
+ */
+export function aliasUnidad(palabra: string): { unidad: Unidad; factor: number } | null {
+  const p = palabra.replace(/\.$/, "");
+  const a = ALIAS.find(([re]) => re.test(p)) ?? ALIAS_RECETA.find(([re]) => re.test(p));
+  return a ? { unidad: a[1], factor: a[2] } : null;
+}
+
 /**
  * Lo que se escribe a mano en Compras: «2 kg de papas» → { cantidad: 2, unidad: "kg", nombre: "papas" }.
  * Entiende fracciones y mixtos («1 1/2 kg de papas», «½ kg», «1½ kg»), coma o punto («1,5 kg»), cucharadas
