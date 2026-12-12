@@ -239,7 +239,7 @@ await caso("D", async () => {
   ok("D0 el equipo al día parte sin datos en la nube", (await repo.cargar()) === null);
   await repo.guardar("recetas", [json(DICTADA), json(OTRA)]);
   const put = enviados.filter((e) => e.metodo === "PUT").at(-1)!;
-  ok("D1 RepositorioNube.guardar manda esquema: 2", put.cuerpo?.esquema === 2 && put.cuerpo.versionBase === 0 && put.status === 200, put);
+  ok("D1 RepositorioNube.guardar manda esquema: 3", put.cuerpo?.esquema === 3 && put.cuerpo.versionBase === 0 && put.status === 200, put);
   igual("D2 la receta dictada queda completa en la nube", await dictadaEnNube(), json(DICTADA));
 
   const v1 = await equipoViejo((rs) => guardarRecetaVieja(rs, { ...rs.find((x) => x.id === "rec_otra")!, nombre: "Porotos con riendas" }));
@@ -275,7 +275,7 @@ await caso("D", async () => {
   }
   ok("D13 el equipo al día chocó una vez (409) y rehízo su cambio", choco);
   const d3 = await dictadaEnNube();
-  ok("D14 con esquema 2 sí se pueden borrar las dudas", !("dudas" in d3) && d3.dictado?.id === ID, d3);
+  ok("D14 con esquema 3 sí se pueden borrar las dudas", !("dudas" in d3) && d3.dictado?.id === ID, d3);
 
   // Un equipo viejo no las devuelve: ya no están en lo guardado.
   await equipoViejo((rs) => rs);

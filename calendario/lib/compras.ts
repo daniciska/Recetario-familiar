@@ -314,6 +314,10 @@ function paraMostrar(cantidad: number | null, unidad: Unidad): { cantidad: numbe
   if (cantidad == null) return { cantidad, unidad };
   if (unidad === "cdta") {
     const r = legible(cantidad, unidad);
+    // Muchas cucharadas que no son enteras («13 ⅓ cdas.»): mejor en tazas, hacia arriba («1 taza»).
+    const cdas = cantidad / 3;
+    if (r.unidad === "cda" && cantidad >= 12 && Math.abs(cdas - Math.round(cdas)) > 1e-6)
+      return { cantidad: redondear(cantidad / 48, "taza"), unidad: "taza" };
     return { cantidad: redondear(r.cantidad!, r.unidad), unidad: r.unidad };
   }
   return legible(redondear(cantidad, unidad), unidad);

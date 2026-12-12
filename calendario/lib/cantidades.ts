@@ -165,7 +165,7 @@ function prefijo(t: string): Prefijo | null {
     docena = true;
   }
   // ¿Viene un rango? «2-3», «2 a 3», «2 o 3».
-  const r = s.match(/^\s*(?:-|–|a|o)\s*(?=\d)/);
+  const r = s.match(new RegExp(`^\\s*(?:-|–|a|o)\\s*(?=\\d|[${CLASE_GLIFOS}]|(?:${PALABRA_ENTERA}|${PALABRA_PARTE})(?![a-z]))`));
   return { valor, largo, ...(negativo ? { negativo } : {}), ...(r ? { rango: true } : {}), ...(docena ? { docena } : {}) };
 }
 
