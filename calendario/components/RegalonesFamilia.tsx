@@ -8,7 +8,7 @@ import { useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
 import type { AnimalRegalon, Miembro, Regalon } from "@/lib/datos/tipos";
-import { ANIMAL_POR_OMISION, ANIMALES, MAX_NOMBRE_REGALON, infoAnimal, sugerirNombre } from "@/lib/regalones";
+import { ANIMAL_POR_OMISION, ANIMALES, MAX_NOMBRE_REGALON, infoAnimal, nombreEsElAnimal, sugerirNombre } from "@/lib/regalones";
 import { useAccionesRegalones, useEstadoRegalon, useRegalones } from "@/lib/regalonesHooks";
 import { DibujoRegalon } from "./RegalonDibujo";
 import { Avatar, Boton, Entrada, Modal, cx } from "./ui";
@@ -72,17 +72,20 @@ function FilaRegalon({ miembro, regalon, alAbrir, alAlternar }: { miembro: Miemb
         )}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xl font-extrabold leading-tight cel:text-[1.0625rem]">{miembro.nombre}</span>
-          <span className="block truncate text-base font-bold text-tinta-suave cel:text-sm">
-            {regalon ? (
-              <>
-                {regalon.nombre}
-                {/* En un celular angosto (320 px) el animal ya se ve en el dibujo: queda «Bellotita · ✏️ Cambiar». */}
-                <span className="max-[22rem]:hidden"> · {infoAnimal(regalon.animal).corto}</span> · ✏️ Cambiar
-              </>
-            ) : (
-              "Sin regalón"
-            )}
-          </span>
+          {regalon ? (
+            // El lápiz primero y siempre a la vista; en un celular angosto (320 px) queda «✏️ Bellotita» (el animal ya
+            // se ve en el dibujo y toda la fila es el botón «Cambiar a …»). Con el nombre igual al animal no se repite.
+            <span className="flex min-w-0 items-center gap-1 text-base font-bold text-tinta-suave cel:text-sm">
+              <span aria-hidden className="shrink-0">
+                ✏️
+              </span>
+              <span className="min-w-0 truncate">{regalon.nombre}</span>
+              {!nombreEsElAnimal(regalon.nombre, regalon.animal) && <span className="shrink-0 max-[22rem]:hidden">· {infoAnimal(regalon.animal).corto}</span>}
+              <span className="shrink-0 max-[22rem]:hidden">· Cambiar</span>
+            </span>
+          ) : (
+            <span className="block truncate text-base font-bold text-tinta-suave cel:text-sm">Sin regalón</span>
+          )}
         </span>
       </button>
       <Interruptor activo={!!regalon} etiqueta={`Regalón de ${miembro.nombre}`} alCambiar={alAlternar} />
@@ -178,17 +181,24 @@ function EditorRegalon({ miembro, alCerrar, alQuitar }: { miembro: Miembro; alCe
         </>
       }
     >
-      <div className="space-y-5 cel:space-y-4">
+      {/* En un celular de 320 × 568 todo un poco más junto: el nombre se ve sin deslizar. */}
+      <div className="space-y-5 cel:space-y-4 max-[22rem]:space-y-3">
         {error && <p role="alert" className="rounded-2xl bg-red-600/15 px-4 py-2 text-lg font-bold text-red-700 noche:text-red-300">{error}</p>}
         {!actual && (
-          <p className="text-lg cel:text-base">
-            Gana energía cada vez que <strong>{miembro.nombre}</strong> hace una tarea, y crece. Si pasan días sin tareas le falta energía y descansa
-            hasta que vuelvan. Las estrellas y los premios siguen igual.
-          </p>
+          <>
+            <p className="text-lg cel:hidden">
+              Gana energía cada vez que <strong>{miembro.nombre}</strong> hace una tarea, y crece. Si pasan días sin tareas le falta energía y
+              descansa hasta que vuelvan. Las estrellas y los premios siguen igual.
+            </p>
+            {/* Celular: corto, para que «¿Cómo se va a llamar?» se vea sin deslizar (también en uno chico de 320 × 568). */}
+            <p className="hidden text-base cel:block">
+              Gana energía con cada tarea de <strong>{miembro.nombre}</strong> y crece.
+            </p>
+          </>
         )}
         <div>
           <span className="mb-1.5 block text-base font-bold text-tinta-suave">{actual ? "Animal" : "Elige un animal"}</span>
-          <div className="grid grid-cols-3 gap-2 md:grid-cols-5">
+          <div className="grid grid-cols-3 gap-2 max-[22rem]:gap-1.5 md:grid-cols-5">
             {ANIMALES.map((a) => {
               const elegido = a.id === animal;
               return (
@@ -203,7 +213,7 @@ function EditorRegalon({ miembro, alCerrar, alQuitar }: { miembro: Miembro; alCe
                     elegido ? "border-acento bg-acento-suave" : "border-transparent bg-superficie-2",
                   )}
                 >
-                  <DibujoRegalon animal={a.id} etapa={est?.etapa.id ?? "cria"} detalles={est?.detalles ?? []} animo={elegido ? "lleno" : "bien"} className="size-20 cel:size-16" />
+                  <DibujoRegalon animal={a.id} etapa={est?.etapa.id ?? "cria"} detalles={est?.detalles ?? []} animo={elegido ? "lleno" : "bien"} className="size-20 cel:size-16 max-[22rem]:size-14" />
                   <span className="max-w-full truncate text-base font-extrabold cel:text-sm">{a.corto}</span>
                 </button>
               );

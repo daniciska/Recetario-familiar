@@ -352,17 +352,38 @@ const CARINO_ANIMAL: Readonly<Record<AnimalRegalon, string>> = {
   chinchilla: "{n} esponja su pelaje 💛",
   pinguino: "{n} aletea de alegría 💛",
   zorro: "{n} mueve la cola 💛",
-  monito: "{n} se afirma con la cola y te mira 💛",
+  monito: "{n} enrolla la colita 💛",
 };
+/** Los mismos sin el nombre, para un nombre largo en una burbuja chica (la columna de la pared y el celular en «Todos»). */
+const CARINO_COMUN_SIN_NOMBRE = ["¡Le encanta el cariño! 💛", "Se acurruca contigo 💛", "Te da las gracias 💛"];
+const CARINO_ANIMAL_SIN_NOMBRE: Readonly<Record<AnimalRegalon, string>> = {
+  pudu: "Mueve las orejitas 💛",
+  chinchilla: "Esponja su pelaje 💛",
+  pinguino: "Aletea de alegría 💛",
+  zorro: "Mueve la cola 💛",
+  monito: "Enrolla la colita 💛",
+};
+/** Desde cuántas letras el nombre no cabe en la burbuja de una tarjeta chica (ahí el cariño va sin el nombre). */
+export const NOMBRE_LARGO_BURBUJA = 12;
+export const nombreLargoParaBurbuja = (nombre: string): boolean => [...nombre].length > NOMBRE_LARGO_BURBUJA;
 
-/** El mensaje corto al hacerle cariño (tocarlo): `vez` = cuántas veces se ha tocado seguidas (va rotando). */
-export function textoCarino(animal: AnimalRegalon, nombre: string, vez = 0): string {
-  const l = [CARINO_ANIMAL[animal] ?? CARINO_COMUN[0], ...CARINO_COMUN];
+/**
+ * El mensaje corto al hacerle cariño (tocarlo): `vez` = cuántas veces se ha tocado seguidas (va rotando). `sinNombre`:
+ * para una burbuja chica con un nombre largo («Se acurruca contigo 💛»).
+ */
+export function textoCarino(animal: AnimalRegalon, nombre: string, vez = 0, sinNombre = false): string {
+  const l = sinNombre
+    ? [CARINO_ANIMAL_SIN_NOMBRE[animal] ?? CARINO_COMUN_SIN_NOMBRE[0], ...CARINO_COMUN_SIN_NOMBRE]
+    : [CARINO_ANIMAL[animal] ?? CARINO_COMUN[0], ...CARINO_COMUN];
   return l[((vez % l.length) + l.length) % l.length].replace("{n}", nombre);
 }
 
 /** El mensaje cuando duerme y lo tocan (de noche no se despierta: es normal). Sin «dormido/dormida»: sirve para cualquier nombre. */
-export const textoCarinoDurmiendo = (nombre: string): string => `${nombre} sonríe en sueños… 💤`;
+export const textoCarinoDurmiendo = (nombre: string, sinNombre = false): string => (sinNombre ? "Sonríe en sueños… 💤" : `${nombre} sonríe en sueños… 💤`);
+
+/** ¿El nombre es el del animal («Pudú» para un pudú)? Ahí no se repite: «Pudú · Pudú». */
+export const nombreEsElAnimal = (nombre: string, animal: AnimalRegalon): boolean =>
+  clave(nombre) === clave(infoAnimal(animal).corto) || clave(nombre) === clave(infoAnimal(animal).nombre);
 
 // ---------- La energía que vale ----------
 

@@ -172,7 +172,7 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
                   {miembro && <Estrellas n={saldo.get(miembro.id) ?? 0} />}
                 </div>
                 {/* 🐾 Su regalón (sin regalón no se dibuja nada) */}
-                {miembro && <TarjetaRegalon miembroId={miembro.id} variante="columna" color={miembro.color} />}
+                {miembro && <TarjetaRegalon miembroId={miembro.id} variante="columna" color={miembro.color} persona={miembro.nombre} />}
                 {tareas.length === 0 && <p className="py-3 text-center text-lg text-tinta-suave">Nada para hoy 🎉</p>}
                 {tareas.map((t) => (
                   <FilaTarea key={t.id} t={t} hoy={hoy} miembros={miembros} enColumna alMarcar={() => marcar(t)} alEditar={() => proteger(() => setEditando(t))} />
@@ -184,7 +184,7 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
 
         <div className={cx("space-y-2", filtro === "todos" && "md:hidden")}>
           {/* 🐾 Celular en «Todos»: los regalones; con una persona elegida (pared o celular), el suyo. */}
-          {filtro === "todos" ? <RegalonesDeHoy miembros={estado.miembros} /> : <TarjetaRegalon miembroId={filtro} variante="lista" color={miembros.get(filtro)?.color} />}
+          {filtro === "todos" ? <RegalonesDeHoy miembros={estado.miembros} /> : <TarjetaRegalon miembroId={filtro} variante="lista" color={miembros.get(filtro)?.color} persona={miembros.get(filtro)?.nombre} />}
           {deHoy.length === 0 && <Vacio emoji="🎉" texto="Nada para hoy." />}
           {deHoy.map((t) => (
             <FilaTarea key={t.id} t={t} hoy={hoy} miembros={miembros} alMarcar={() => marcar(t)} alEditar={() => proteger(() => setEditando(t))} />

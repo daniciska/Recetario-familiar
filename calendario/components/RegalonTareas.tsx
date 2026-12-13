@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Miembro } from "@/lib/datos/tipos";
-import { ANIMO_CORTO, NOMBRE_ANIMO, textoCarino, textoCarinoDurmiendo, textoSiguiente, type EstadoRegalon } from "@/lib/regalones";
+import { ANIMO_CORTO, nombreEsElAnimal, nombreLargoParaBurbuja, textoCarino, textoCarinoDurmiendo, textoSiguiente, type EstadoRegalon } from "@/lib/regalones";
 import { useEnergiaGanada, useEstadoRegalon, useRegalones } from "@/lib/regalonesHooks";
 import { COLOR_NIVEL, EMOJI_ANIMO } from "@/lib/regalonesDibujo";
 import { DibujoRegalon } from "./RegalonDibujo";
@@ -37,7 +37,21 @@ export function BarraEnergia({ r, pista = "bg-superficie", className }: { r: Est
 const fondoTarjeta = (color?: string) =>
   color ? { background: `color-mix(in srgb, ${color} 18%, var(--c-superficie-2))`, boxShadow: `inset 0 0 0 2px color-mix(in srgb, ${color} 45%, transparent)` } : undefined;
 
-export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: string | undefined; variante: VarianteRegalon; color?: string }) {
+/**
+ * `persona`: el nombre de su dueño, para el lector de pantalla («Bellotita, el regalón de Sofía: …»), que lee la frase
+ * del ánimo, la energía y lo que viene (el aria-label reemplaza lo que se ve).
+ */
+export function TarjetaRegalon({
+  miembroId,
+  variante,
+  color,
+  persona,
+}: {
+  miembroId: string | undefined;
+  variante: VarianteRegalon;
+  color?: string;
+  persona?: string;
+}) {
   const r = useEstadoRegalon(miembroId);
   const gana = useEnergiaGanada(miembroId ?? "\u0000");
   const [carino, setCarino] = useState<number | null>(null);
@@ -51,8 +65,18 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
 
   const { regalon, animal } = r;
   const nombre = regalon.nombre;
-  const mensaje = carino == null ? null : r.durmiendo ? textoCarinoDurmiendo(nombre) : textoCarino(regalon.animal, nombre, carino);
-  const etiqueta = `${nombre}, ${animal.nombre.toLowerCase()} (${r.etapa.nombre.toLowerCase()}): ${NOMBRE_ANIMO[r.animo].toLowerCase()}, energía ${r.energia} de 100. Tócalo para hacerle cariño.`;
+  // En las burbujas chicas (columna de la pared y celular en «Todos») un nombre largo no cabe: el cariño va sin él.
+  const sinNombre = variante !== "lista" && nombreLargoParaBurbuja(nombre);
+  const mensaje = carino == null ? null : r.durmiendo ? textoCarinoDurmiendo(nombre, sinNombre) : textoCarino(regalon.animal, nombre, carino, sinNombre);
+  const siguiente = textoSiguiente(r.siguiente, nombre);
+  const etiqueta = [
+    `${nombre}, ${persona ? `el regalón de ${persona}` : "regalón"} (${animal.nombre.toLowerCase()}, ${r.etapa.nombre.toLowerCase()}): ${r.texto}`,
+    `Energía ${r.energia} de 100.`,
+    siguiente && `${siguiente}.`,
+    "Tócalo para hacerle cariño.",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const dibujo = (clase: string) => (
     <DibujoRegalon
       animal={regalon.animal}
@@ -92,7 +116,8 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
           izquierda,
         )}
       >
-        {mensaje}
+        {/* Si igual no cupiera, se corta en 3 líneas (no se sale de la burbuja). */}
+        <span className="line-clamp-3 overflow-hidden">{mensaje}</span>
       </span>
     );
 
@@ -129,7 +154,6 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
       </button>
     );
 
-  const siguiente = textoSiguiente(r.siguiente, nombre);
   return (
     <button {...comun} className="relative flex w-full min-w-0 items-center gap-3 rounded-2xl p-2 pr-3 text-left transition active:scale-[0.99] cel:gap-2.5 cel:rounded-xl cel:p-1.5 cel:pr-2.5">
       {dibujo("size-24 cel:size-[4.5rem]")}
@@ -137,7 +161,8 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="truncate text-xl font-extrabold leading-tight cel:text-lg">{nombre}</span>
           <span className="shrink-0 text-base font-bold text-tinta-suave cel:text-sm">
-            {animal.corto} · {r.etapa.nombre.toLowerCase()}
+            {/* Con el nombre sugerido igual al animal («Pudú») no se repite: «Pudú · cría». */}
+            {nombreEsElAnimal(nombre, regalon.animal) ? r.etapa.nombre.toLowerCase() : `${animal.corto} · ${r.etapa.nombre.toLowerCase()}`}
           </span>
         </span>
         <BarraEnergia r={r} className="my-1" />
@@ -150,15 +175,29 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
   );
 }
 
-/** Celular, «Todos»: los regalones de la familia, compactos (dos por fila). Sin regalones, nada. */
+/**
+ * Celular, «Todos»: los regalones de la familia, compactos (dos por fila). Con 3 o más, en el celular van en una sola
+ * fila que se desliza de lado (si no, en un celular chico casi no se verían las tareas). Sin regalones, nada.
+ */
 export function RegalonesDeHoy({ miembros }: { miembros: Miembro[] }) {
   const { activos } = useRegalones();
   const con = miembros.filter((m) => activos.some((r) => r.miembroId === m.id));
   if (!con.length) return null;
+  const fila = con.length >= 3;
   return (
-    <div className={cx("grid gap-2", con.length > 1 && "grid-cols-2")}>
+    <div
+      data-regalones-fila={fila || undefined}
+      className={cx(
+        "grid gap-2",
+        con.length > 1 && "grid-cols-2",
+        fila &&
+          "cel:flex cel:snap-x cel:snap-mandatory cel:overflow-x-auto cel:overscroll-x-contain cel:[scrollbar-width:none]",
+      )}
+    >
       {con.map((m) => (
-        <TarjetaRegalon key={m.id} miembroId={m.id} variante="mini" color={m.color} />
+        <div key={m.id} className={cx("min-w-0", fila && "cel:w-[9.25rem] cel:shrink-0 cel:snap-start")}>
+          <TarjetaRegalon miembroId={m.id} variante="mini" color={m.color} persona={m.nombre} />
+        </div>
       ))}
     </div>
   );

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DibujoRegalon, ESPECIES } from "../../components/RegalonDibujo.tsx";
+import { BANDA_PINGUINO, DibujoRegalon, ESPECIES, NOCHE } from "../../components/RegalonDibujo.tsx";
 import { ANIMALES, ANIMO_CORTO, DETALLES, ETAPAS, NOMBRE_ANIMO, type Animo, type Detalle } from "../../lib/regalones";
 import { BOCAS, COLOR_NIVEL, EMOJI_ANIMO, OJOS, planDibujo, POSES } from "../../lib/regalonesDibujo";
 import { caso, fin, igual, ok, seccion } from "../comidas/comun";
@@ -132,6 +132,53 @@ await caso("un cariño nuevo vuelve a empezar la animación", () => {
   const a = renderToStaticMarkup(createElement(DibujoRegalon, { animal: "monito", etapa: "joven", animo: "bien", carino: 1 }));
   const b = renderToStaticMarkup(createElement(DibujoRegalon, { animal: "monito", etapa: "joven", animo: "bien", carino: 2 }));
   ok("los dos con corazones y la reacción «reg-carino»", a.includes("reg-carino") && b.includes("reg-carino") && a.includes("reg-corazon"));
+});
+
+await caso("el pingüino no se ve enojado (verificadora: la banda blanca parecía cejas fruncidas)", () => {
+  // La banda es un aro: empieza y termina en la coronilla (y < 32), lejos de los ojos (en (52, 45) y (68, 45)).
+  const nums = (BANDA_PINGUINO.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  const inicio = [nums[0], nums[1]];
+  const final = nums.slice(-2);
+  ok("empieza y termina sobre la coronilla, en el mismo punto (un aro, sin puntas)", inicio[1] < 32 && final[1] < 32 && inicio[0] === final[0] && inicio[1] === final[1], { inicio, final });
+  const ojos = [
+    [52, 45],
+    [68, 45],
+  ];
+  const lejos = [inicio, final].every(([x, y]) => ojos.every(([ox, oy]) => Math.hypot(x - ox, y - oy) > 12));
+  ok("sin extremos cerca de los ojos", lejos);
+  const cabeza = renderToStaticMarkup(createElement("svg", null, ESPECIES.pinguino.cabeza("joven")));
+  ok("la cabeza usa esa banda", cabeza.includes(`d="${BANDA_PINGUINO}"`));
+  const mancha = /<ellipse cx="60" cy="([\d.]+)" rx="([\d.]+)" ry="([\d.]+)" fill="#f2a0ad"/.exec(cabeza);
+  ok("la mancha rosada es chica (no parece una mueca)", !!mancha && Number(mancha[2]) <= 6.5 && Number(mancha[3]) <= 3.3, mancha?.[0]);
+  for (const animo of ["bien", "sin", "durmiendo"] as const) {
+    const svg = renderToStaticMarkup(createElement(DibujoRegalon, { animal: "pinguino", etapa: "cria", animo }));
+    ok(`pico cerrado (${animo}) sin raya clara (parecía dientes)`, !svg.includes("#d6d3dc"));
+  }
+});
+await caso("el cielo de noche queda dentro de su círculo y las «z» no tapan la luna", () => {
+  // El fondo es un círculo de r 56 centrado en (60, 62).
+  const dentro = (x: number, y: number, r: number) => Math.hypot(x - 60, y - 62) + r <= 56;
+  const { c, corte, d } = NOCHE.luna;
+  ok("la luna (todo su círculo) queda dentro del cielo", dentro(c.cx, c.cy, c.r), Math.hypot(c.cx - 60, c.cy - 62) + c.r);
+  ok("las estrellas y los puntitos también", [...NOCHE.estrellas, ...NOCHE.puntos].every(([x, y, r]) => dentro(x, y, r)));
+  // Las puntas de la medialuna están en los dos círculos (el de la luna y el del corte).
+  const puntas = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  const [x1, y1] = [puntas[0], puntas[1]];
+  const [x2, y2] = [puntas[7], puntas[8]];
+  const en = (x: number, y: number, k: { cx: number; cy: number; r: number }) => Math.abs(Math.hypot(x - k.cx, y - k.cy) - k.r) < 0.05;
+  ok("la medialuna: sus puntas están donde se cruzan la luna y el corte", en(x1, y1, c) && en(x1, y1, corte) && en(x2, y2, c) && en(x2, y2, corte), { x1, y1, x2, y2 });
+  ok("ya no hay un círculo «tapador» del color del cielo (asomaba fuera del cielo)", !renderToStaticMarkup(createElement(DibujoRegalon, { animal: "pudu", etapa: "cria", animo: "durmiendo" })).includes('cx="96.5"'));
+  // Cada «z» es un cuadrado de lado 2t (más el grosor del trazo): ninguno toca el círculo de la luna ni sale del cielo.
+  const zetas = NOCHE.zetas.map(([x, y, t]) => ({ x, y, t: t + 1 }));
+  const tocaLuna = zetas.filter(({ x, y, t }) => {
+    const px = Math.max(x - t, Math.min(c.cx, x + t));
+    const py = Math.max(y - t, Math.min(c.cy, y + t));
+    return Math.hypot(px - c.cx, py - c.cy) < c.r + 0.5;
+  });
+  ok("las «z» no tocan la luna", tocaLuna.length === 0, tocaLuna);
+  ok("las «z» quedan dentro del cielo", zetas.every(({ x, y, t }) => [[x - t, y - t], [x + t, y - t], [x - t, y + t], [x + t, y + t]].every(([a, b]) => dentro(a, b, 0))));
+  const svg = renderToStaticMarkup(createElement(DibujoRegalon, { animal: "monito", etapa: "joven", animo: "durmiendo" }));
+  ok("el dibujo de noche usa esas «z»", svg.includes(`M ${NOCHE.zetas[0][0] - 2.6} ${NOCHE.zetas[0][1] - 2.6}`) && svg.includes(NOCHE.luna.d));
 });
 
 seccion("3. Animaciones y textos");

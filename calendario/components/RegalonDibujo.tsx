@@ -179,6 +179,9 @@ const CHINCHILLA: Especie = {
 
 const NEGRO = "#2c3140";
 const BLANCO = "#fbfbfd";
+/** La banda blanca de la cara del pingüino de Humboldt (pruebas/regalones/dibujo.test.ts revisa que no tenga puntas junto a los ojos). */
+export const BANDA_PINGUINO =
+  "M 60 30.6 C 50 30.2 42.4 35 41.6 43 C 40.6 52 46 59 52 62.6 Q 60 65.6 68 62.6 C 74 59 79.4 52 78.4 43 C 77.6 35 70 30.2 60 30.6";
 const PINGUINO: Especie = {
   fondo: "mar",
   cuerpo: (e, pose) => (
@@ -215,15 +218,10 @@ const PINGUINO: Especie = {
     <>
       {e === "cria" && <path d="M 54.5 29.8 q 2.8 -6.5 5.5 -0.6 q 2.8 -6.5 5.5 0.6" fill="none" stroke={NEGRO} strokeWidth={2.6} strokeLinecap="round" />}
       <circle cx={60} cy={46} r={19} fill={NEGRO} {...L} />
-      {/* la banda blanca: nace junto al pico, pasa sobre cada ojo y baja por los lados hasta la garganta */}
-      <path
-        d="M 56.5 40.5 C 52 32.5 43 33 41.6 43 C 40.6 52 46 59 52 62.6 Q 60 65.6 68 62.6 C 74 59 79.4 52 78.4 43 C 77 33 68 32.5 63.5 40.5"
-        fill="none"
-        stroke={BLANCO}
-        strokeWidth={3.4}
-        strokeLinecap="round"
-      />
-      <ellipse cx={60} cy={53.2} rx={8.6} ry={4.7} fill="#f2a0ad" />
+      {/* la banda blanca: un aro que nace en la coronilla, rodea la cara por los lados y se junta en la garganta.
+          Sin puntas junto a los ojos (con puntas que suben desde el pico se leían como cejas de enojo). */}
+      <path d={BANDA_PINGUINO} fill="none" stroke={BLANCO} strokeWidth={3.4} strokeLinecap="round" />
+      <ellipse cx={60} cy={52.4} rx={6.4} ry={3.2} fill="#f2a0ad" />
     </>
   ),
   cara: { y: 45, dx: 8, rx: 3, ry: 3.6, boca: 52, mejilla: [13, 56], pico: true, fondoOjo: BLANCO },
@@ -402,8 +400,8 @@ function Pico({ boca }: { boca: Boca }) {
   if (!abierto)
     return (
       <g>
+        {/* cerrado: sin raya clara (parecía una fila de dientes) */}
         <path d="M 55 52 Q 60 49.6 65 52 L 60 59.6 Z" fill="#3a3a44" {...Lf(1)} />
-        <path d="M 56.7 54.2 L 63.3 54.2" stroke="#d6d3dc" strokeWidth={1} strokeLinecap="round" />
       </g>
     );
   const a = boca === "bostezo" ? 4.5 : 2.8;
@@ -522,6 +520,35 @@ function Estrella({ x, y, r, className }: { x: number; y: number; r: number; cla
 
 // ---------- Fondo: su lugar, o el cielo de noche ----------
 
+/**
+ * El cielo de noche (el fondo es un círculo de r 56 centrado en (60, 62)): estrellas [x, y, r], puntitos, la luna (la
+ * medialuna que queda de un círculo `c` al que le falta el círculo `corte`) y dónde van las «z» cuando duerme. Todo
+ * queda dentro del círculo y las «z» no tocan la luna (pruebas/regalones/dibujo.test.ts).
+ */
+export const NOCHE = {
+  estrellas: [
+    [24, 36, 2.4],
+    [38, 18, 1.7],
+    [100, 58, 1.8],
+  ],
+  puntos: [
+    [18, 60, 0.9],
+    [76, 13, 0.8],
+    [104, 40, 0.8],
+  ],
+  luna: {
+    c: { cx: 90, cy: 30, r: 9.5 },
+    corte: { cx: 94.5, cy: 26.5, r: 8.6 },
+    // De la punta de arriba (88.17, 20.68) por el borde de afuera hasta la de abajo (98.59, 34.07), y de vuelta por el corte.
+    d: "M 88.17 20.68 A 9.5 9.5 0 1 0 98.59 34.07 A 8.6 8.6 0 0 1 88.17 20.68 Z",
+  },
+  /** Las dos «z» [x, y, tamaño] de noche: a la derecha de la cabeza y bajo la luna. */
+  zetas: [
+    [86, 50, 2.6],
+    [97, 46, 3.4],
+  ],
+} as const;
+
 function FondoLugar({ fondo, noche }: { fondo: Fondo; noche: boolean }) {
   // Círculo de r 56 centrado en (60, 62); el suelo es el casquete de abajo (desde y ≈ 86).
   const suelo = "M 9.4 86 Q 60 77 110.6 86 A 56 56 0 0 1 9.4 86 Z";
@@ -530,16 +557,15 @@ function FondoLugar({ fondo, noche }: { fondo: Fondo; noche: boolean }) {
       <g>
         <circle cx={60} cy={62} r={56} className="reg-cielo" />
         <g className="reg-estrellas" fill="#fff1b8">
-          <Estrella x={24} y={36} r={2.4} className="reg-brillo" />
-          <Estrella x={38} y={18} r={1.7} className="reg-brillo reg-d2" />
-          <Estrella x={100} y={58} r={1.8} className="reg-brillo reg-d3" />
-          <circle cx={18} cy={60} r={0.9} />
-          <circle cx={76} cy={13} r={0.8} />
-          <circle cx={104} cy={40} r={0.8} />
+          {NOCHE.estrellas.map(([x, y, r], i) => (
+            <Estrella key={i} x={x} y={y} r={r} className={["reg-brillo", "reg-brillo reg-d2", "reg-brillo reg-d3"][i]} />
+          ))}
+          {NOCHE.puntos.map(([x, y, r], i) => (
+            <circle key={i} cx={x} cy={y} r={r} />
+          ))}
         </g>
-        {/* luna en cuarto creciente: una luna llena tapada por un círculo del color del cielo */}
-        <circle cx={92} cy={28} r={9.5} fill="#fff1b8" />
-        <circle cx={96.5} cy={24.5} r={8.6} className="reg-cielo" />
+        {/* luna en cuarto creciente: una medialuna dibujada (dentro del círculo del cielo, sin tapar nada) */}
+        <path d={NOCHE.luna.d} fill="#fff1b8" />
         <path d={suelo} className="reg-suelo-noche" />
       </g>
     );
@@ -696,8 +722,8 @@ export function DibujoRegalon({ animal, etapa, detalles = [], animo, carino, gan
       </g>
       {p.zetas > 0 && (
         <g className={p.noche ? "reg-zeta-noche" : "reg-zeta-dia"}>
-          <Zeta x={86} y={p.noche ? 44 : 64} t={2.6} className="reg-zeta" />
-          {p.zetas > 1 && <Zeta x={95} y={p.noche ? 34 : 54} t={3.4} className="reg-zeta reg-d2" />}
+          <Zeta x={p.noche ? NOCHE.zetas[0][0] : 86} y={p.noche ? NOCHE.zetas[0][1] : 64} t={2.6} className="reg-zeta" />
+          {p.zetas > 1 && <Zeta x={p.noche ? NOCHE.zetas[1][0] : 95} y={p.noche ? NOCHE.zetas[1][1] : 54} t={3.4} className="reg-zeta reg-d2" />}
         </g>
       )}
       {p.chispas && (
