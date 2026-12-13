@@ -475,7 +475,7 @@ caso quedó en las pruebas (ver README → Varias recetas):
   Compras y Menú idénticos píxel a píxel a la versión publicada.
 
 ### Hecho (sin publicar) · Regalones (12–13 dic 2026)
-Listo en dos partes, probado y documentado (README → 🐾 Regalones). **Falta publicarlo cuando la familia lo pida.**
+Listo en tres partes (la tercera, los arreglos de la verificación final), probado y documentado (README → 🐾 Regalones). **Falta publicarlo cuando la familia lo pida.**
 Mientras nadie adopte uno, la app es igual a la publicada (sólo Familia suma la sección, apagada).
 
 Parte 1: **datos y lógica**.
@@ -541,6 +541,31 @@ Parte 2 (13 dic 2026): **dibujos y pantallas**.
   ≥ 13 px y sin errores en la consola). Todo apagado: Calendario, Tareas, Compras, Menú y Recetas de la pared
   (1280×800 y 800×1280, de día y de noche, «Usar sólo en este equipo») idénticos píxel a píxel a la publicada
   (20 de 20); Familia cambia sólo desde la sección nueva hacia abajo.
+Parte 3 (13 dic 2026): **arreglos de la verificación final** (15 hallazgos: 1 grave, 2 medios, 12 menores; todos
+arreglados, con su caso en las pruebas).
+- Datos: un toque doble y después borrar la tarea ya no le da energía al regalón (la energía se decide al guardar la
+  tarea, con lo que se ve en ese momento: `energiaAlGuardar`; y borrar una pendiente quita la que no valía:
+  `sinEnergiaQueNoVale`). Adoptar sin red ya no deja un regalón «fantasma» (el store deshace también una colección
+  opcional que todavía no existía en la nube). La adopción cuenta desde la hora, con 5 minutos de margen
+  (`inicioRegalon`): quitar y volver a adoptar el mismo día no repite las tareas, y un reloj adelantado no adelanta
+  la fecha. Una vez ↔ repetida, en cadena y de ida y vuelta, no pierde ni duplica energía (`energiaAlEditar`, refs
+  sin repetir y los días hechos quedan en `hechas`). Sin red no se festeja: con regalón, el aviso sale entero cuando
+  se guardó. Un respaldo de 150 000 movimientos no revienta la pila. Un nombre de puros caracteres invisibles pasa a
+  ser el del animal.
+- Pantalla: el pingüino ya no se ve enojado (banda blanca redonda sobre los ojos); la luna (creciente) y las estrellas
+  quedan dentro del cielo y las «z» no la tocan; el cariño cabe en la burbuja (sin el nombre si es largo, hasta 3
+  líneas); la fila de Familia en 320 deja ver «✏️»; adoptar en un celular de 320 × 568 muestra el campo del nombre
+  sin deslizar; el lector dice de quién es el regalón; «Monito · Monito» ya no se repite; en un celular chico con 3
+  o más regalones, «Todos» los muestra en una fila que se desliza y se ven las tareas.
+- Probado: `pruebas/regalones/correcciones.test.ts` (nueva, 58), `dibujo.test.ts` (45), `logica.test.ts` (136),
+  `datos.test.ts` (52); `navegador.e2e.mjs` con la versión publicada de verdad (81 OK; además, doble toque y
+  borrar, sin red no guarda ni festeja, adoptar sin red); las sondas de las verificadoras contra esta compilación
+  (datos: nube 38 OK, adoptar sin red 6 OK, lógica 45 OK y pila hasta 150 000 movimientos; pantalla: celular 77, pared 26, burbuja 26, adoptar en 320 × 568 18 y una nueva con lo que faltaba comprobar —«Todos» en 320 con 5 regalones, ✏️ en la fila, lector, «Monito»— 21; todas sin MAL); `correr.sh` entero (48 suites, 5265 OK, 0 MAL). Con todo apagado,
+  Calendario, Tareas, Compras, Menú y Recetas de la pared (1280×800 y 800×1280, de día y de noche) idénticos píxel
+  a píxel a la versión publicada (24 de 24).
+- Queda (menor, de antes): un doble toque muy rápido puede dejar la tarea hecha o no según el orden en que la nube
+  recibe los dos guardados, y sus estrellas descuadradas (pasa igual en la versión publicada: 4 de 8 en la sonda de
+  la verificadora); la energía ya acompaña siempre a la tarea. Ver el pendiente de las estrellas aquí abajo.
 - **Falta:** publicarlo cuando la familia lo pida. Ideas para después, si las quieren: un gráfico de la semana con
   `energiaPorDia`. Los límites de la parte 1 siguen (README → Límites).
 - **Pendiente de antes (no es de los regalones):** dos toques muy seguidos en el mismo equipo, si uno de sus guardados
