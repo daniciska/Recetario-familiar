@@ -4,7 +4,7 @@
 
 import type { EstadoApp, MovimientoEnergia, MovimientoEstrellas, Tarea } from "./datos/tipos";
 import { ahoraEnSantiago, diaSemana } from "./fechas";
-import { conEnergia, preguntarQuienHizo, regalonDe, sinEnergia, textoFestejo } from "./regalones";
+import { conEnergia, energiaAlEditar, esDeTarea, preguntarQuienHizo, regalonDe, sinEnergia, sinEnergiaQueNoVale, textoFestejo } from "./regalones";
 
 /** ¿Le toca hoy? Las de una sola vez siempre se muestran (hasta que se limpian). */
 export function tocaEn(t: Tarea, fecha: string): boolean {
@@ -40,9 +40,21 @@ export type PlanMarcar =
       estrellas?: (l: MovimientoEstrellas[]) => MovimientoEstrellas[];
       /** Sin valor: no se toca (nadie tiene regalón: exactamente como antes de los regalones). */
       energia?: (l: MovimientoEnergia[] | undefined) => MovimientoEnergia[];
-      /** El regalón que ganó energía (para su festejo en pantalla). */
+      /**
+       * Lo que de verdad se guarda en la energía, recién cuando la tarea quedó guardada, según lo que el equipo ve en
+       * ese momento (`despues`: su estado de ese instante). null: nada. Al marcar: nada si la tarea ya no está hecha
+       * (otro toque la desmarcó en el intertanto: si no, su energía quedaría guardada sin valer, y volvería a contar
+       * al borrar la tarea). Al desmarcar: la energía de esa tarea que se ve en ese momento (también la de un toque
+       * anterior que se guardó recién); si alguien la volvió a marcar en el intertanto, sólo la que se veía al tocar
+       * (la de esa marca nueva se queda).
+       */
+      energiaAlGuardar?: (despues: Pick<EstadoApp, "tareas" | "energia">) => ((l: MovimientoEnergia[] | undefined) => MovimientoEnergia[]) | null;
+      /** El regalón que ganó energía (para su festejo en pantalla, cuando la energía quedó guardada). */
       gana?: { regalonId: string; miembroId: string; nombre: string };
+      /** El festejo completo («+2 ⭐ para Sofía · ⚡ +energía para Pudú»). */
       festejo?: string;
+      /** Sólo la parte de las estrellas, que se muestra al tiro como siempre (la energía, cuando se guarda). */
+      festejoEstrellas?: string;
     };
 
 /**
@@ -84,7 +96,18 @@ export function planMarcar(
     // La energía se quita (de quien la haya ganado): sólo los movimientos de esta tarea que se ven aquí, para no
     // borrar uno que otro equipo anotó a la vez al marcarla (ver conEnergia). Si no hay ninguno, no se toca.
     const ids = new Set((estado.energia ?? []).filter((m) => m.ref === ref).map((m) => m.id));
-    return { preguntar: false, tareas, estrellas, ...(ids.size ? { energia: (l: MovimientoEnergia[] | undefined) => sinEnergia(l, ref, ids) } : {}) };
+    const energiaAlGuardar = (despues: Pick<EstadoApp, "tareas" | "energia">) => {
+      const ahora = despues.tareas.find((x) => x.id === t.id);
+      const ver = ahora && hechaEn(ahora, hoy) ? ids : new Set((despues.energia ?? []).filter((m) => m.ref === ref).map((m) => m.id));
+      return ver.size ? (l: MovimientoEnergia[] | undefined) => sinEnergia(l, ref, ver) : null;
+    };
+    return {
+      preguntar: false,
+      tareas,
+      estrellas,
+      energiaAlGuardar,
+      ...(ids.size ? { energia: (l: MovimientoEnergia[] | undefined) => sinEnergia(l, ref, ids) } : {}),
+    };
   }
   const plan: Extract<PlanMarcar, { preguntar: false }> = { preguntar: false, tareas };
   const textos: string[] = [];
@@ -92,11 +115,17 @@ export function planMarcar(
     plan.estrellas = (l) => [...l, { id: op.nuevoId("est"), miembroId: para, cantidad: t.estrellas!, motivo: t.titulo, fecha: op.ahoraIso, ref }];
     const nombre = estado.miembros.find((m) => m.id === para)?.nombre;
     textos.push(`+${t.estrellas} ⭐${nombre ? ` para ${nombre}` : ""}`);
+    plan.festejoEstrellas = textos[0];
   }
   const reg = regalonDe(estado, para);
   if (reg) {
     const id = op.nuevoId("ene");
-    plan.energia = (l) => conEnergia(l, { id, miembroId: reg.miembroId, fecha: op.ahoraIso, ref });
+    const energia = (l: MovimientoEnergia[] | undefined) => conEnergia(l, { id, miembroId: reg.miembroId, fecha: op.ahoraIso, ref });
+    plan.energia = energia;
+    plan.energiaAlGuardar = (despues) => {
+      const ahora = despues.tareas.find((x) => x.id === t.id);
+      return ahora && hechaEn(ahora, hoy) ? energia : null;
+    };
     plan.gana = { regalonId: reg.id, miembroId: reg.miembroId, nombre: reg.nombre };
     textos.push(textoFestejo(reg.nombre));
   }
@@ -109,8 +138,13 @@ export interface PlanEditar {
   limpio: Tarea;
   /** Mover las estrellas de hoy a la referencia nueva: [de, a]. */
   moverEstrellas: [string, string] | null;
-  /** Mover la energía de hoy a la referencia nueva: [de, a]. */
+  /** Mover la energía de hoy a la referencia nueva: [de, a] (va dentro de `energia`). */
   moverEnergia: [string, string] | null;
+  /**
+   * Todo lo que cambia en la energía (va en su `actualizar`, después de guardar la tarea): null si no se toca (no
+   * cambia de una vez a repetida o al revés, o la tarea no tiene energía: sin regalones, exactamente como antes).
+   */
+  energia: ((l: MovimientoEnergia[] | undefined) => MovimientoEnergia[]) | null;
 }
 
 /**
@@ -129,6 +163,7 @@ export function planEditar(estado: EstadoTareas, tarea: Tarea | undefined, f: Ta
   };
   let moverEstrellas: [string, string] | null = null;
   let moverEnergia: [string, string] | null = null;
+  let energia: PlanEditar["energia"] = null;
   if (tarea && esUnaVez(tarea) !== esUnaVez(limpio)) {
     const refVieja = refDe(tarea, hoy);
     const mov = estado.estrellas.find((m) => m.ref === refVieja);
@@ -143,6 +178,19 @@ export function planEditar(estado: EstadoTareas, tarea: Tarea | undefined, f: Ta
     const sigueHecha = hechaEn(limpio, hoy) && tocaEn(limpio, hoy);
     if (mov && sigueHecha) moverEstrellas = [refVieja, refDe(limpio, hoy)];
     if (ene && sigueHecha) moverEnergia = [refVieja, refDe(limpio, hoy)];
+    // Con regalones: la energía de la tarea (energiaAlEditar). De una vez a repetida, la de otros días con ref de
+    // día (de cuando fue repetida antes) sigue valiendo si ese día queda en `hechas` (el historial de la tarea).
+    if (estado.energia?.some((m) => esDeTarea(m, tarea.id))) {
+      const suya = sinEnergiaQueNoVale(estado.energia, tarea).filter((m) => esDeTarea(m, tarea.id));
+      const mover = moverEnergia;
+      energia = (l) => energiaAlEditar(l, tarea, mover);
+      if (!esUnaVez(limpio)) {
+        const dias = suya
+          .map((m) => m.ref!.slice(tarea.id.length + 1, tarea.id.length + 11))
+          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < hoy);
+        if (dias.length) limpio.hechas = [...new Set([...(limpio.hechas ?? []), ...dias])].sort().slice(-60);
+      }
+    }
   }
-  return { limpio, moverEstrellas, moverEnergia };
+  return { limpio, moverEstrellas, moverEnergia, energia };
 }

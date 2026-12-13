@@ -82,10 +82,14 @@ export const infoAnimal = (a: AnimalRegalon): InfoAnimal => ANIMALES.find((x) =>
 
 export const MAX_NOMBRE_REGALON = 24;
 
-/** El nombre limpio (sin espacios de sobra, de 24 letras como mucho); vacío o inválido → el nombre corto del animal. */
+/**
+ * El nombre limpio (sin espacios de sobra, de 24 letras como mucho); vacío, inválido o hecho sólo de caracteres que
+ * no se ven (espacios de ancho cero pegados desde otra app) → el nombre corto del animal.
+ */
 export function nombreRegalon(x: unknown, animal: AnimalRegalon): string {
-  const t = typeof x === "string" ? [...x.replace(/\s+/g, " ").trim()].slice(0, MAX_NOMBRE_REGALON).join("").trim() : "";
-  return t || infoAnimal(animal).corto;
+  const sinBordes = (v: string) => v.replace(/^[\s\p{Cf}]+|[\s\p{Cf}]+$/gu, "");
+  const t = typeof x === "string" ? sinBordes([...sinBordes(x.replace(/\s+/g, " "))].slice(0, MAX_NOMBRE_REGALON).join("")) : "";
+  return /[\p{L}\p{N}\p{S}\p{P}]/u.test(t) ? t : infoAnimal(animal).corto;
 }
 
 const clave = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -159,14 +163,38 @@ export const nivelDe = (energia: number): NivelEnergia =>
 /** La baja de una medianoche (con decimales). */
 export const bajaNocturna = (e: number): number => Math.max(0, (e * (100 - ENERGIA.baja.porcentaje)) / 100 - ENERGIA.baja.fija);
 
+/** Margen por la diferencia entre los relojes de los equipos (lo marcado justo después de adoptarlo, según un reloj un poco atrasado, cuenta). */
+export const MARGEN_RELOJ_MS = 5 * 60_000;
+
+/**
+ * Desde cuándo cuenta la energía de un regalón: el día de Santiago y el instante (ms) en que se adoptó, con el margen
+ * de los relojes. Se compara el instante (no sólo el día): la energía de antes de adoptarlo el mismo día (de un
+ * regalón que se quitó mientras otro equipo marcaba una tarea) no cuenta, y uno adoptado de nuevo parte de cero. Si
+ * el equipo que lo adoptó tenía el reloj adelantado (`desde` en el futuro), cuenta desde el comienzo de hoy.
+ */
+export function inicioRegalon(desde: string, ahora: number = Date.now()): { dia: string; ms: number } {
+  const hoy = diaDeAhora(ahora);
+  const t = Date.parse(desde);
+  const dia = Number.isFinite(t) ? diaDe(desde) : null;
+  if (!dia || t > ahora + MARGEN_RELOJ_MS || dia > hoy) return { dia: hoy, ms: -Infinity };
+  return { dia, ms: t - MARGEN_RELOJ_MS };
+}
+
+/** ¿Ese movimiento es de después de adoptarlo? */
+const despuesDe = (ini: { dia: string; ms: number }, m: MovimientoEnergia): string | null => {
+  const d = diaDe(m.fecha);
+  return d && d >= ini.dia && Date.parse(m.fecha) >= ini.ms ? d : null;
+};
+
 /** Las tareas que le dieron energía a ese regalón, por día de Santiago (sin el resumen de las antiguas). */
-function tareasPorDia(regalon: Pick<Regalon, "miembroId" | "desde">, energia: readonly MovimientoEnergia[], hoy: string): Map<string, number> {
-  const adopcion = diaDe(regalon.desde) ?? hoy;
+function tareasPorDia(regalon: Pick<Regalon, "miembroId" | "desde">, energia: readonly MovimientoEnergia[], ahora: number): Map<string, number> {
+  const hoy = diaDeAhora(ahora);
+  const ini = inicioRegalon(regalon.desde, ahora);
   const porDia = new Map<string, number>();
   for (const m of energia) {
     if (m.miembroId !== regalon.miembroId || !m.ref) continue;
-    let d = diaDe(m.fecha);
-    if (!d || d < adopcion) continue; // de antes de adoptarlo (otro regalón que tuvo la misma persona)
+    let d = despuesDe(ini, m);
+    if (!d) continue; // de antes de adoptarlo (otro regalón que tuvo la misma persona)
     if (d > hoy) d = hoy; // el reloj de otro equipo adelantado: cuenta para hoy
     porDia.set(d, (porDia.get(d) ?? 0) + 1);
   }
@@ -184,11 +212,10 @@ export function energiaPorDia(
   dias?: number,
 ): { fecha: string; energia: number; tareas: number }[] {
   const hoy = diaDeAhora(ahora);
-  const porDia = tareasPorDia(regalon, energia, hoy);
-  const adopcion = diaDe(regalon.desde) ?? hoy;
+  const porDia = tareasPorDia(regalon, energia, ahora);
+  const adopcion = inicioRegalon(regalon.desde, ahora).dia; // nunca después de hoy (reloj adelantado: hoy)
   const ventana = sumarDias(hoy, -ENERGIA.ventanaDias);
   let d = adopcion > ventana ? adopcion : ventana;
-  if (d > hoy) d = hoy; // adoptado «mañana» según el reloj de otro equipo
   const r: { fecha: string; energia: number; tareas: number }[] = [];
   let e: number = ENERGIA.inicial;
   for (;;) {
@@ -239,13 +266,15 @@ export const DETALLES: readonly InfoDetalle[] = [
 ];
 
 /** Cuántas tareas le han dado energía desde que se adoptó (con las antiguas, que quedan en el resumen). */
-export function tareasHechas(regalon: Pick<Regalon, "miembroId" | "desde">, energia: readonly MovimientoEnergia[]): number {
-  const adopcion = diaDe(regalon.desde);
+export function tareasHechas(
+  regalon: Pick<Regalon, "miembroId" | "desde">,
+  energia: readonly MovimientoEnergia[],
+  ahora: number = Date.now(),
+): number {
+  const ini = inicioRegalon(regalon.desde, ahora);
   let n = 0;
   for (const m of energia) {
-    if (m.miembroId !== regalon.miembroId) continue;
-    const d = diaDe(m.fecha);
-    if (!d || (adopcion && d < adopcion)) continue;
+    if (m.miembroId !== regalon.miembroId || !despuesDe(ini, m)) continue;
     n += m.ref ? 1 : (m.n ?? 1);
   }
   return n;
@@ -355,7 +384,7 @@ export function energiaVigente(energia: readonly MovimientoEnergia[], tareas: re
     const unaVez = !t.repetir || t.repetir === "nunca";
     if (i < 0) return unaVez ? t.hecha : true;
     if (unaVez) return true;
-    const fecha = m.ref.slice(i + 1);
+    const fecha = m.ref.slice(i + 1, i + 11); // el día («id|día», o «id|día|2» si la tarea se hizo dos veces ese día)
     const hechas = t.hechas ?? [];
     if (hechas.includes(fecha)) return true;
     return hechas.length >= 60 && fecha < hechas[0]; // ya salió del historial: no se sabe
@@ -401,7 +430,7 @@ export function estadoRegalon(
   const nivel = nivelDe(e);
   const durmiendo = esHoraDeDormir(ajustes, ahora);
   const animo: Animo = durmiendo ? "durmiendo" : nivel;
-  const tareas = tareasHechas(regalon, energia);
+  const tareas = tareasHechas(regalon, energia, ahora);
   return {
     regalon,
     animal: infoAnimal(regalon.animal),
@@ -462,9 +491,85 @@ export function conEnergia(lista: readonly MovimientoEnergia[] | undefined, m: M
 export const sinEnergia = (lista: readonly MovimientoEnergia[] | undefined, ref: string, ids?: ReadonlySet<string>): MovimientoEnergia[] =>
   (lista ?? []).filter((m) => m.ref !== ref || (ids !== undefined && !ids.has(m.id)));
 
-/** Cambia la referencia (una tarea que pasa de una vez a repetirse, o al revés): ni se duplica ni se pierde. */
-export const moverEnergia = (lista: readonly MovimientoEnergia[] | undefined, de: string, a: string): MovimientoEnergia[] =>
-  (lista ?? []).map((m) => (m.ref === de ? { ...m, ref: a } : m));
+/**
+ * Cambia la referencia (una tarea que pasa de una vez a repetirse, o al revés): ni se duplica ni se pierde. Si ya hay
+ * energía con la referencia nueva de una tarea de una vez (`a` sin día: la de otro día, de cuando la tarea era de una
+ * vez), ésa pasa a la ref de su día: no quedan dos con la misma ref (normalizar dejaría una sola) y, con la tarea de
+ * una vez, una ref con día siempre vale.
+ */
+export function moverEnergia(lista: readonly MovimientoEnergia[] | undefined, de: string, a: string): MovimientoEnergia[] {
+  const l = lista ?? [];
+  const choca = !a.includes("|") && l.some((m) => m.ref === de);
+  return l.map((m) => {
+    if (m.ref === de) return { ...m, ref: a };
+    const d = choca && m.ref === a ? diaDe(m.fecha) : null;
+    return d ? { ...m, ref: `${a}|${d}` } : m;
+  });
+}
+
+/** ¿Ese movimiento es de esa tarea? (de una vez: ref = id; repetida: ref = id|día) */
+export const esDeTarea = (m: Pick<MovimientoEnergia, "ref">, tareaId: string): boolean =>
+  !!m.ref && (m.ref === tareaId || m.ref.startsWith(`${tareaId}|`));
+
+const esDeUnaVez = (t: Pick<Tarea, "repetir">) => !t.repetir || t.repetir === "nunca";
+
+/**
+ * Sin la energía de la tarea `t` que no vale, según cómo está `t` (energiaVigente): la de una marca que se deshizo
+ * (dos toques casi juntos, o un equipo con la versión anterior que la desmarcó). Si la tarea se borra o pasa de una
+ * vez a repetida, esa energía volvería a contar, porque ya no se puede saber que no valía: se quita antes. Si no hay
+ * nada que quitar devuelve la misma lista (sin regalones no se guarda nada nuevo).
+ */
+export function sinEnergiaQueNoVale(lista: readonly MovimientoEnergia[] | undefined, t: Tarea): MovimientoEnergia[] {
+  const l = (lista ?? []) as MovimientoEnergia[];
+  const deEsta = l.filter((m) => esDeTarea(m, t.id));
+  if (!deEsta.length) return l;
+  const vale = new Set(energiaVigente(deEsta, [t]).map((m) => m.id));
+  return deEsta.every((m) => vale.has(m.id)) ? l : l.filter((m) => !esDeTarea(m, t.id) || vale.has(m.id));
+}
+
+/** ¿Hay energía de la tarea `t` que no vale? (EditorTarea → Borrar sólo guarda la energía si la hay) */
+export const hayEnergiaQueNoVale = (lista: readonly MovimientoEnergia[] | undefined, t: Tarea): boolean =>
+  !!lista?.length && sinEnergiaQueNoVale(lista, t) !== lista;
+
+/**
+ * La energía de una tarea que pasa de una vez a repetida o al revés (EditorTarea → Guardar; `mover` lo calcula
+ * planEditar): 1) se quita la que no valía con la tarea de `antes` (si no, volvería a contar); 2) de repetida a una
+ * vez, la de cuando la tarea era de una vez (ref sin día, de otro día) pasa a la ref de su día, que con la tarea de una
+ * vez siempre vale (si no, dejaría de contar o chocaría con la de hoy); 3) la de hoy cambia de ref (`mover`). La
+ * energía ganada ni se duplica ni se pierde.
+ */
+export function energiaAlEditar(
+  lista: readonly MovimientoEnergia[] | undefined,
+  antes: Tarea,
+  mover: readonly [string, string] | null,
+): MovimientoEnergia[] {
+  const l = sinEnergiaQueNoVale(lista, antes);
+  if (!l.some((m) => esDeTarea(m, antes.id))) return l;
+  const aUnaVez = !esDeUnaVez(antes);
+  let movida: MovimientoEnergia | null = null;
+  const r = l.map((m) => {
+    if (mover && !movida && m.ref === mover[0]) return (movida = { ...m, ref: mover[1] });
+    const d = aUnaVez && m.ref === antes.id ? diaDe(m.fecha) : null;
+    return d ? { ...m, ref: `${antes.id}|${d}` } : m;
+  });
+  // Nunca dos con la misma ref (normalizar dejaría una sola): la de hoy se queda con la suya y otra que choque (una
+  // tarea hecha de una vez y también como repetida el mismo día) pasa a «id|día|2», que vale igual que la de su día.
+  const hoyRef = (movida as MovimientoEnergia | null)?.ref; // (asignada dentro del map: TS no lo ve)
+  const usadas = new Set<string>(hoyRef ? [hoyRef] : []);
+  return r.map((m) => {
+    if (m === movida || !m.ref || !esDeTarea(m, antes.id)) return m;
+    if (!usadas.has(m.ref)) {
+      usadas.add(m.ref);
+      return m;
+    }
+    const dia = m.ref.includes("|") ? m.ref.slice(antes.id.length + 1, antes.id.length + 11) : (diaDe(m.fecha) ?? "");
+    let k = 2;
+    let ref = `${antes.id}|${dia}|${k}`;
+    while (usadas.has(ref)) ref = `${antes.id}|${dia}|${++k}`;
+    usadas.add(ref);
+    return { ...m, ref };
+  });
+}
 
 /** Días que se guardan los movimientos de energía uno por uno; los de antes se juntan en uno por persona. */
 export const GUARDAR_DIAS = 90;
@@ -490,7 +595,7 @@ export function compactarEnergia(lista: readonly MovimientoEnergia[], ahora: num
   if (sueltas.length > MAX_ENERGIA) {
     const orden = [...sueltas].sort((a, b) => Date.parse(a.fecha) - Date.parse(b.fecha));
     const sobran = new Set(orden.slice(0, sueltas.length - MAX_ENERGIA));
-    viejas.push(...sobran);
+    for (const m of sobran) viejas.push(m); // uno por uno: con `push(...sobran)` un respaldo enorme se cae (pila)
     sueltas = sueltas.filter((m) => !sobran.has(m));
   }
   // Ya está compactada: sólo resúmenes (uno por persona, con su id), primero, y ninguna suelta antigua.

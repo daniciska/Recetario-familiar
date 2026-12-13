@@ -7,7 +7,7 @@ import type { Miembro, Momento, Premio, Tarea } from "@/lib/datos/tipos";
 import { nuevoId } from "@/lib/ejemplo";
 import { diaSemana, hoy as hoyFecha } from "@/lib/fechas";
 import { hechaEn, planEditar, planMarcar, saldos, tocaEn } from "@/lib/tareas";
-import { moverEnergia as moverEnergiaRef } from "@/lib/regalones";
+import { hayEnergiaQueNoVale, sinEnergiaQueNoVale } from "@/lib/regalones";
 import { avisarEnergia, useRegalones } from "@/lib/regalonesHooks";
 import { RegalonesDeHoy, TarjetaRegalon } from "./RegalonTareas";
 import { Avatar, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Segmentos, Vacio, cx } from "./ui";
@@ -44,7 +44,7 @@ const porOrden = (hoy: string) => (a: Tarea, b: Tarea) =>
 // ---------- Vista ----------
 
 export default function VistaTareas({ hoy }: { hoy: string }) {
-  const { estado, actualizar } = useDatos();
+  const { estado, actualizar, actual } = useDatos();
   const { proteger } = useCandado();
   const regalones = useRegalones();
   const [filtro, setFiltro] = useState<string | "todos">("todos");
@@ -83,13 +83,23 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
     }
     const guardada = actualizar("tareas", plan.tareas);
     if (plan.estrellas) actualizar("estrellas", plan.estrellas);
+    // Las estrellas se festejan al tiro, como siempre.
+    if (plan.festejoEstrellas) setFestejo(plan.festejoEstrellas);
     // La energía, recién cuando la tarea quedó guardada: así un equipo que ve esa energía ya ve la tarea hecha, y la
     // nube nunca queda con la tarea hecha sin su energía, en el orden que sea que lleguen los cambios (lib/regalones.ts
-    // → conEnergia). Si la tarea no se pudo guardar, se deshizo: la energía tampoco va.
-    const energia = plan.energia;
-    if (energia) void guardada.then((ok) => ok && actualizar("energia", energia));
-    if (plan.gana) avisarEnergia(plan.gana);
-    if (plan.festejo) setFestejo(plan.festejo);
+    // → conEnergia). Se decide con lo que se ve en ese momento (planMarcar → energiaAlGuardar): si otro toque la
+    // desmarcó en el intertanto no va. Si la tarea no se pudo guardar (sin red), se deshizo: ni la energía ni su
+    // festejo («⚡ +energía para …» y el salto del regalón).
+    if (plan.energiaAlGuardar)
+      void guardada.then((ok) => {
+        const energia = ok ? plan.energiaAlGuardar?.(actual()) : null;
+        if (!energia) return;
+        void actualizar("energia", energia);
+        if (plan.gana) {
+          avisarEnergia(plan.gana);
+          if (plan.festejo) setFestejo(plan.festejo);
+        }
+      });
   };
 
   const agregarRapido = (e: React.FormEvent) => {
@@ -381,7 +391,7 @@ function FilaTarea({
 // ---------- Editor de quehaceres ----------
 
 function EditorTarea({ tarea, hoy, paraInicial, alCerrar }: { tarea?: Tarea; hoy: string; paraInicial?: string; alCerrar: () => void }) {
-  const { estado, actualizar, nube } = useDatos();
+  const { estado, actualizar, nube, actual } = useDatos();
   const [f, setF] = useState<Tarea>(
     () => tarea ?? { id: nuevoId("tar"), titulo: "", miembroId: paraInicial, hecha: false, creada: new Date().toISOString(), repetir: "nunca" },
   );
@@ -394,16 +404,14 @@ function EditorTarea({ tarea, hoy, paraInicial, alCerrar }: { tarea?: Tarea; hoy
   const guardar = async () => {
     // Si pasa de "una vez" a repetirse (o al revés), lo hecho hoy sigue hecho y sus estrellas (y su energía, con
     // regalones) cambian de referencia; si no, aparecería pendiente y se podría cobrar dos veces (lib/tareas.ts).
-    const { limpio, moverEstrellas, moverEnergia } = planEditar(estado, tarea, f, hoy);
+    const { limpio, moverEstrellas, energia } = planEditar(estado, tarea, f, hoy);
     const ok = await actualizar("tareas", (l) => (l.some((t) => t.id === limpio.id) ? l.map((t) => (t.id === limpio.id ? limpio : t)) : [limpio, ...l]));
     if (ok && moverEstrellas) {
       const [de, a] = moverEstrellas;
       await actualizar("estrellas", (l) => l.map((m) => (m.ref === de ? { ...m, ref: a } : m)));
     }
-    if (ok && moverEnergia) {
-      const [de, a] = moverEnergia;
-      await actualizar("energia", (l) => moverEnergiaRef(l, de, a));
-    }
+    // Con regalones: la energía de hoy cambia de ref, la que no valía se quita y la de otros días sigue valiendo.
+    if (ok && energia) await actualizar("energia", energia);
     if (ok) alCerrar();
     else
       setError(
@@ -413,7 +421,12 @@ function EditorTarea({ tarea, hoy, paraInicial, alCerrar }: { tarea?: Tarea; hoy
       );
   };
   const borrar = () => {
-    actualizar("tareas", (l) => l.filter((t) => t.id !== f.id));
+    // Con regalones: la energía de esta tarea que no vale (de una marca que se deshizo) se quita, porque con la tarea
+    // borrada volvería a contar. La que se ganó se queda. Sin esa energía no se guarda nada más (como antes).
+    const antes = actual().tareas.find((t) => t.id === f.id) ?? tarea;
+    const guardada = actualizar("tareas", (l) => l.filter((t) => t.id !== f.id));
+    if (antes && hayEnergiaQueNoVale(actual().energia, antes))
+      void guardada.then((ok) => ok && actualizar("energia", (l) => sinEnergiaQueNoVale(l, antes)));
     alCerrar();
   };
 

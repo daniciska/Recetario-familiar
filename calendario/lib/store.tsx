@@ -166,9 +166,12 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
             if (Date.now() - avisoCerradoEn.current >= RECORDAR_AVISO) refrescarAviso();
             return true;
           }
-          // No cupo: se deshace para no mostrar algo que se perdería al recargar.
+          // No cupo: se deshace para no mostrar algo que se perdería al recargar. Una colección opcional que nunca se
+          // guardó (una familia de antes que adopta su primer regalón sin red) vuelve a quedar sin valor: si no, el
+          // regalón se vería sólo en este equipo y lo que se marcara le daría energía que no es de nadie.
           const guardadoAntes = persistido.current?.[clave];
-          if (guardadoAntes !== undefined && estadoRef.current) {
+          const opcional = (COLECCIONES_OPCIONALES as readonly string[]).includes(clave);
+          if (estadoRef.current && persistido.current && (guardadoAntes !== undefined || opcional)) {
             const deshecho = { ...estadoRef.current, [clave]: guardadoAntes };
             estadoRef.current = deshecho;
             setEstado(deshecho);
