@@ -140,7 +140,7 @@ export const ENERGIA = {
   inicial: 60,
   porTarea: 15,
   maxima: 100,
-  /** Lo que se pierde cada medianoche: el `porcentaje` de lo que tiene (redondeado) y `fija` más. */
+  /** Lo que se pierde cada medianoche: el `porcentaje` de lo que tiene y `fija` más (con decimales). */
   baja: { porcentaje: 10, fija: 8 },
   /** Días hacia atrás que se miran (antes de eso, lo que haya pasado ya no se nota). */
   ventanaDias: 60,
@@ -434,17 +434,24 @@ export function preguntarQuienHizo(t: Pick<Tarea, "miembroId" | "estrellas">, es
 // ---------- Cambios en las colecciones (puros: van dentro de `actualizar`) ----------
 
 /**
- * Suma la energía de una tarea hecha. Si esa persona ya tiene un movimiento con esa `ref` no agrega otro: dos
- * equipos que marcan la misma tarea a la vez (el segundo rehace su cambio sobre lo del primero) dan una sola vez.
+ * Anota la energía de una tarea recién marcada. Queda **una** por tarea (y día): lo que hubiera con la misma `ref`, de
+ * quien sea, se reemplaza por este movimiento, que trae un id nuevo. Así, dos equipos que marcan la misma tarea a la
+ * vez (el segundo rehace su cambio sobre lo del primero) dan una sola vez, y un equipo que la desmarca a la vez sin
+ * haber visto esta marca no la borra (`sinEnergia` sólo quita los ids que ese equipo veía): una tarea que queda hecha
+ * nunca queda sin su energía, en el orden que sea que la nube reciba las tareas y la energía.
  */
 export function conEnergia(lista: readonly MovimientoEnergia[] | undefined, m: MovimientoEnergia): MovimientoEnergia[] {
   const l = lista ?? [];
-  if (m.ref && l.some((x) => x.ref === m.ref && x.miembroId === m.miembroId)) return [...l];
-  return [...l, m];
+  return [...l.filter((x) => x.id !== m.id && !(m.ref && x.ref === m.ref)), m];
 }
 
-/** Quita la energía de una tarea al desmarcarla (de quien sea que la hizo). */
-export const sinEnergia = (lista: readonly MovimientoEnergia[] | undefined, ref: string): MovimientoEnergia[] => (lista ?? []).filter((m) => m.ref !== ref);
+/**
+ * Quita la energía de una tarea al desmarcarla (de quien sea que la hizo). Con `ids`, sólo esos movimientos: los que
+ * veía el equipo que la desmarcó. Uno anotado a la vez en otro equipo se queda; si la tarea terminó desmarcada no
+ * cuenta igual (`energiaVigente`) y si terminó hecha, es su energía.
+ */
+export const sinEnergia = (lista: readonly MovimientoEnergia[] | undefined, ref: string, ids?: ReadonlySet<string>): MovimientoEnergia[] =>
+  (lista ?? []).filter((m) => m.ref !== ref || (ids !== undefined && !ids.has(m.id)));
 
 /** Cambia la referencia (una tarea que pasa de una vez a repetirse, o al revés): ni se duplica ni se pierde. */
 export const moverEnergia = (lista: readonly MovimientoEnergia[] | undefined, de: string, a: string): MovimientoEnergia[] =>

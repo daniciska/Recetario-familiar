@@ -24,6 +24,7 @@ Gemini «ok»). Los equipos que tenían la app abierta toman la versión nueva a
 | Recetas | **Separadas** del "Recetario familiar" de la mamá (`/recetas`). El calendario tiene su propio recetario. |
 | Menú (10 nov 2026) | **Cada comida por ítems**: desayuno 4 espacios libres, colación 3 (p. ej. 2 frutas y 1 carbohidrato), almuerzo proteína / carbohidrato / verduras / postre, cena proteína / carbohidrato / verduras, once 1. («En colación siempre ponemos 3 items, por ej 2 frutas y 1 carbo… En almuerzo, 1 proteína, 1 carbo, verduras, y postre. En cena, 1 proteína, carbo, verduras. En desayuno … unos 4 items.») Hecho en código (`ESPACIOS_COMIDA` en `lib/comidas.ts`). **Once**: no dijeron nada, quedó con 1 espacio libre como antes (preguntar). Porciones por comida, no por ítem. Los equipos con la versión anterior ven sólo el primer espacio; para que no borren los demás al guardar, el servidor los repone (`conservarItemsPlan` en `api-datos.mts`, con `esquema: 2` en `repositorioNube.ts`): se publica junto con el menú por ítems, nunca después, y se quita en enero de 2027. |
 | IA | **Gemini, plan gratis** (Google AI Studio). Ojo: en el plan gratis Google puede usar lo que se le manda para mejorar sus productos y revisores humanos pueden leerlo; si después se quiere más privacidad, se cambia a pago por uso sin tocar el código (README → Dictar receta (Gemini) → Privacidad). |
+| 🐾 Regalones (12 dic 2026) | **Una mascota virtual por niño**, opcional y **apagada por omisión** (apagada, no se ve en ninguna parte y Tareas queda igual que hoy). Juego **original**: nunca el nombre ni el aparato, los personajes, dibujos, sonidos o la estética de juegos conocidos. **Animales chilenos** con dibujos SVG propios (pudú, chinchilla, pingüino de Humboldt, zorro chilote, monito del monte); adoptar = elegir animal y nombre (con sugerencia). **Energía** por cualquier tarea que hace su dueño (también «Quien pueda» cuando la hizo él); desmarcar la quita; días sin tareas la bajan. Estados: lleno, bien, poca, sin energía (descansa hasta que vuelvan las tareas): **le falta energía, nunca está triste** (no llora, no se enferma, no se muere, no se va). De noche duerme (distinto de «sin energía»). Aparte de las estrellas y los premios. Crece con las tareas (cría → joven → adulto, con bufanda, gorro de lana chilote…), sin compras. Hacerle cariño no pide PIN; adoptar o cambiar, sí. Respetar `prefers-reduced-motion`. |
 
 ## Lo que tiene que preparar la familia (sin pegar contraseñas en el chat)
 
@@ -472,6 +473,57 @@ caso quedó en las pruebas (ver README → Varias recetas):
   `varias.e2e.mjs`, `importar.e2e.mjs`, las sondas de las verificadoras, un recorrido de Varias en el teléfono
   (390×844 desde el ícono, 360×800 y 320×568 de noche) y la pared (1280×800 y 800×1280): Calendario, Tareas, Familia,
   Compras y Menú idénticos píxel a píxel a la versión publicada.
+
+### Hecho (sin publicar) · Regalones (12 dic 2026)
+Parte 1 de 2: **datos y lógica**, probados y documentados (README → 🐾 Regalones). Todavía no se ve nada: sin
+regalones (y hoy no hay pantalla para adoptar uno) la app es igual a la publicada.
+- Modelo: dos colecciones opcionales, como `alimentos` y `glosario`: `regalones` (uno por persona: animal, nombre,
+  desde) y `energia` (un movimiento por tarea hecha, con la misma `ref` que las estrellas; lo de hace más de 90 días
+  o pasado el tope de 3000 se junta en un resumen por persona). La energía se calcula con esa lista y la hora
+  (`lib/regalones.ts`), igual en todos los equipos. Una lista de movimientos se junta bien cuando dos equipos guardan
+  a la vez (409 → se vuelve a aplicar encima); va aparte de `tareas` y `estrellas` para que la versión publicada no la
+  toque (no la conoce, nunca la guarda y su «reemplazar todo» la deja). Sin subir el esquema.
+- Dos equipos que tocan la misma tarea a la vez (uno marca, otro desmarca): marcar deja una energía por tarea con id
+  nuevo (reemplaza la que hubiera), desmarcar quita sólo las que ese equipo veía y la energía se guarda después de la
+  tarea. Con eso, en cualquier orden en que la nube reciba los cambios, tarea hecha ⇒ su energía; desmarcada ⇒ no
+  vale (`energiaVigente`). Lo encontró la prueba de 60 toques al azar de `datos.test.ts` (con la regla anterior, una
+  tarea podía quedar hecha sin su energía); `logica.test.ts` lo prueba en 7712 órdenes.
+- `lib/regalones.ts` (lógica pura: animales, nombres, energía por día de Santiago, niveles, sueño de noche,
+  crecimiento, textos, cambios a las colecciones y compactar), `lib/regalonesHooks.ts` (hooks para las pantallas) y
+  `lib/tareas.ts` (las reglas de marcar y editar que estaban dentro de `VistaTareas`, ahora con la energía).
+- En Tareas: con algún regalón, «Quien pueda» pregunta quién la hizo también sin estrellas (sin «⭐ 0»); el aviso
+  suma «⚡ +energía para …»; desmarcar la quita; cambiar una tarea de una vez a repetida (o al revés) mueve su
+  energía. Sin regalones, marcar y editar dan exactamente lo mismo que antes (700 casos al azar contra la versión
+  publicada). Borrar a una persona en Familia borra su regalón y su energía.
+- `normalizar`, respaldo (uno de antes no los borra; uno nuevo los trae), *Empezar mi familia* y *Volver a los datos
+  de ejemplo* (los dejan vacíos; el ejemplo no trae regalones).
+- Probado: `pruebas/regalones/logica.test.ts` (136: energía, baja, tope, deshacer, una vez ↔ repetida, medianoche de
+  Santiago y cambios de hora de 2026, «Quien pueda» con y sin regalones, toques cruzados), `pruebas/regalones/datos.test.ts` (52:
+  normalizar, respaldo, familia nueva, `api-datos.mts` de verdad con dos equipos guardando a la vez y el cliente
+  viejo), `pruebas/regalones/navegador.e2e.mjs` (58, manual: pared y celular marcando a la vez las tareas de dos
+  niños con la nube local, energía igual en los dos y en la nube; familia sin regalones como antes; la versión
+  publicada de verdad marca, desmarca y carga un respaldo y los regalones y su energía siguen). `correr.sh`
+  entero. Calendario, Tareas, Familia, Compras, Menú y Recetas de la pared (1280×800 y 800×1280, de día y de noche,
+  «Usar sólo en este equipo») idénticos píxel a píxel a la versión publicada (28 de 28; ojo: la publicada misma
+  varía en 1 de luz unos 20 píxeles de la esquina del botón de pantalla completa en Tareas a 800×1280, de una
+  captura a otra).
+- **Falta (parte 2: dibujos y pantallas):**
+  - Dibujos SVG originales de los 5 animales: cría, joven y adulto; bufanda, gorro de lana chilote y flor de copihue;
+    con toda la energía, con energía, poca (lento, bosteza), le falta (descansa) y durmiendo. Animaciones suaves
+    y quietas con `prefers-reduced-motion`.
+  - Tareas: cada persona con regalón lo ve con su barra de energía (en la columna de la pared y en el celular),
+    el «+energía» animado (`useEnergiaGanada`) y hacerle cariño (`textoCarino`, no guarda nada).
+  - Familia: activar por persona, adoptar (animal y nombre sugerido), cambiar nombre o animal, quitar con
+    confirmación; adoptar y cambiar con PIN (`proteger`).
+  - En el celular, el aviso «+2 ⭐ para Tomás · ⚡ +energía para Darwin» ocupa dos líneas a 390 px: decidir si se
+    acorta o si la energía se muestra sobre el regalón.
+  - Al publicar: el límite de la transición (lo que marca un equipo con la versión anterior no da energía hasta que
+    recargue).
+- **Pendiente de antes (no es de los regalones):** dos toques muy seguidos en el mismo equipo, si uno de sus guardados
+  choca (409), pueden sumar dos veces las estrellas de una tarea: el store vuelve a aplicar el cambio sobre lo
+  último, que ya trae el otro toque con la estrella anterior, y agregar el movimiento no revisa su `ref` (la
+  energía sí: `conEnergia`). Arreglo posible: no agregar un movimiento de estrellas si ya hay uno con la misma `ref`
+  y persona.
 
 ### Pendiente · Cambiar sólo un día de un evento que se repite (pedido de la familia, 10 nov 2026)
 Ejemplo: las niñas van al colegio de 8:30 a 15:00 todos los días, pero hoy salen más temprano; o hay un feriado

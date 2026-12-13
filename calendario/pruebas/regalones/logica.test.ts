@@ -271,9 +271,14 @@ await caso("cambios", () => {
   const m1 = mov("sofi", "2026-12-12T10:00:00-03:00", "tarA");
   const l1 = conEnergia(undefined, m1);
   igual("conEnergia sobre nada", l1, [m1]);
-  igual("la misma tarea de la misma persona no se suma dos veces (dos equipos a la vez)", conEnergia(l1, { ...m1, id: "otro" }).length, 1);
-  igual("la misma tarea de otra persona sí («Quien pueda» marcada en dos equipos)", conEnergia(l1, { ...m1, id: "otro", miembroId: "tomi" }).length, 2);
+  igual("la misma tarea marcada otra vez (dos equipos a la vez): queda una, la nueva", conEnergia(l1, { ...m1, id: "otro" }).map((m) => m.id), ["otro"]);
+  igual("«Quien pueda» marcada en dos equipos para dos personas: queda una (la última que llega)", conEnergia(l1, { ...m1, id: "otro", miembroId: "tomi" }).map((m) => m.miembroId), ["tomi"]);
+  igual("rehacer el mismo cambio (409) da lo mismo", conEnergia(conEnergia(l1, { ...m1, id: "otro" }), { ...m1, id: "otro" }).map((m) => m.id), ["otro"]);
+  igual("otras tareas no se tocan", conEnergia([mov("sofi", "2026-12-12T09:00:00-03:00", "tarB"), m1], { ...m1, id: "otro" }).map((m) => m.ref), ["tarB", "tarA"]);
   igual("sinEnergia quita las de esa ref", sinEnergia([m1, mov("sofi", "2026-12-12T11:00:00-03:00", "tarB")], "tarA").map((m) => m.ref), ["tarB"]);
+  const m2 = { ...m1, id: "nueva" };
+  igual("sinEnergia con ids: sólo las que veía ese equipo (una anotada a la vez en otro equipo se queda)", sinEnergia([m2], "tarA", new Set([m1.id])).map((m) => m.id), ["nueva"]);
+  igual("…y quita las que veía", sinEnergia([m1, m2], "tarA", new Set([m1.id])).map((m) => m.id), ["nueva"]);
   igual("sinEnergia sobre nada", sinEnergia(undefined, "x"), []);
   igual("moverEnergia", moverEnergia([m1], "tarA", "tarA|2026-12-12")[0].ref, "tarA|2026-12-12");
   igual("sinEnergiaDe una persona", sinEnergiaDe([m1, mov("tomi", "2026-12-12T11:00:00-03:00")], "sofi").map((m) => m.miembroId), ["tomi"]);
@@ -312,9 +317,9 @@ await caso("compactar", () => {
 
 seccion("9. Marcar y desmarcar (planMarcar)");
 /** Aplica un plan sobre un estado (lo que harían los `actualizar` de VistaTareas). */
+let nIds = 0; // ids únicos en toda la prueba (como nuevoId de verdad)
 function aplicar(e: EstadoApp, t: Tarea, hoy: string, quienId?: string, ahoraIso = "2026-12-12T15:00:00.000Z") {
-  let n = 0;
-  const p = planMarcar(e, t, hoy, { quienId, ahoraIso, nuevoId: (x) => `${x}_${++n}` });
+  const p = planMarcar(e, t, hoy, { quienId, ahoraIso, nuevoId: (x) => `${x}_${++nIds}` });
   if (p.preguntar) return { e, p };
   const sig: EstadoApp = { ...e, tareas: p.tareas(e.tareas) };
   if (p.estrellas) sig.estrellas = p.estrellas(e.estrellas);
@@ -417,6 +422,70 @@ await caso("sin regalones: exactamente como antes", () => {
     else distintos.push({ t, quienId, nuevo: a, viejo: b });
   }
   ok(`400 casos sin regalones: lo mismo que la versión publicada (${iguales}/400)`, iguales === 400, distintos.slice(0, 2));
+});
+
+seccion("9b. La misma tarea tocada en varios equipos a la vez (la nube recibe tareas y energía en cualquier orden)");
+/**
+ * Modelo de la nube: cada equipo calcula su plan con lo que ve (puede estar atrasado) y sus cambios llegan a la nube
+ * colección por colección, en cualquier orden (en `tareas` uno y en `energia` otro): es lo que pasa con dos equipos y
+ * el 409 de lib/store.tsx, que rehace cada cambio encima de lo último. Se prueban todos los órdenes.
+ */
+function permutaciones<T>(l: T[]): T[][] {
+  if (l.length <= 1) return [l];
+  return l.flatMap((x, i) => permutaciones([...l.slice(0, i), ...l.slice(i + 1)]).map((r) => [x, ...r]));
+}
+await caso("toques cruzados", () => {
+  let semilla = 7;
+  const azar = () => ((semilla = (semilla * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const elegir = <T,>(l: readonly T[]): T => l[Math.floor(azar() * l.length)];
+  let casos = 0;
+  let malos: unknown[] = [];
+  let sinElArreglo = 0; // con «quitar todo lo de esa ref» al desmarcar (como antes de este arreglo), cuántos fallarían
+  for (let k = 0; k < 400; k++) {
+    const repetida = azar() < 0.5;
+    const quienPueda = azar() < 0.4;
+    const t0: Tarea = { id: "tx", titulo: "Ordenar", miembroId: quienPueda ? undefined : "sofi", hecha: false, creada: "2026-12-01T10:00:00Z", ...(repetida ? { repetir: "diaria", hechas: [] } : {}) };
+    const ref = refDe(t0, HOY);
+    const conEstado = (hecha: boolean): Tarea => (repetida ? { ...t0, hechas: hecha ? [HOY] : [] } : { ...t0, hecha });
+    // Lo que hay en la nube al comenzar, y lo que ve cada equipo (lo mismo, o algo de antes).
+    const inicioHecha = azar() < 0.5;
+    const e1: MovimientoEnergia = { id: "ene_ini", miembroId: quienPueda ? elegir(["sofi", "tomi"]) : "sofi", fecha: "2026-12-12T09:00:00-03:00", ref };
+    const nube0 = base({ tareas: [conEstado(inicioHecha)], regalones: [PUDU, ZORRO], energia: inicioHecha ? [e1] : [] });
+    const n = 2 + Math.floor(azar() * 2);
+    const planes = Array.from({ length: n }, () => {
+      const atrasado = azar() < 0.5;
+      const ve = atrasado ? base({ tareas: [conEstado(!inicioHecha)], regalones: [PUDU, ZORRO], energia: !inicioHecha ? [e1] : [] }) : nube0;
+      const t = ve.tareas[0];
+      const p = planMarcar(ve, t, HOY, { quienId: quienPueda && !hechaEn(t, HOY) ? elegir(["sofi", "tomi", "mama"]) : undefined, ahoraIso: "2026-12-12T15:00:00.000Z", nuevoId: (x) => `${x}_${++nIds}` });
+      return p.preguntar ? null : p;
+    }).filter((p): p is NonNullable<typeof p> => !!p);
+    for (const ordenT of permutaciones(planes.map((_, i) => i)))
+      for (const ordenE of permutaciones(planes.map((_, i) => i))) {
+        casos++;
+        let tareas = nube0.tareas;
+        let energia = nube0.energia ?? [];
+        let energiaAntes = nube0.energia ?? [];
+        for (const i of ordenT) tareas = planes[i].tareas(tareas);
+        for (const i of ordenE) {
+          const p = planes[i];
+          if (p.energia) energia = p.energia(energia);
+          // Como antes: desmarcar quitaba todo lo de esa ref y marcar no agregaba si ya había de esa persona.
+          const marca = p.energia?.([]).find((m) => m.ref === ref);
+          if (marca) energiaAntes = energiaAntes.some((m) => m.ref === ref && m.miembroId === marca.miembroId) ? energiaAntes : [...energiaAntes, marca];
+          else if (p.energia) energiaAntes = energiaAntes.filter((m) => m.ref !== ref);
+        }
+        const hecha = hechaEn(tareas[0], HOY);
+        const vale = energiaVigente(energia, tareas).filter((m) => m.ref === ref);
+        // Si quedó hecha por alguien con regalón, tiene exactamente una energía; si no, ninguna que valga.
+        const quien = vale[0]?.miembroId;
+        const bien = hecha ? vale.length <= 1 && (vale.length === 1 ? quien === "sofi" || quien === "tomi" : !planes.some((p) => p.energia?.([]).length)) : vale.length === 0;
+        if (!bien && malos.length < 3) malos.push({ k, repetida, quienPueda, inicioHecha, ordenT, ordenE, hecha, vale, energia });
+        const valeAntes = energiaVigente(energiaAntes, tareas).filter((m) => m.ref === ref);
+        if (hecha && valeAntes.length === 0 && planes.some((p) => p.energia?.([]).length)) sinElArreglo++;
+      }
+  }
+  ok(`en ${casos} órdenes de ${400} casos al azar (2 y 3 equipos): tarea hecha ⇒ una sola energía; desmarcada ⇒ ninguna que valga`, malos.length === 0, malos);
+  ok(`…(con lo de antes, ${sinElArreglo} de esos órdenes dejaban una tarea hecha sin su energía)`, sinElArreglo > 0);
 });
 
 seccion("10. Editar: de una vez ↔ repetida (planEditar)");

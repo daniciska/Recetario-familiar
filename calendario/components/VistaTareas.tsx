@@ -79,9 +79,13 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
       setQuien(t); // "Quien pueda": hay que elegir quién la hizo
       return;
     }
-    actualizar("tareas", plan.tareas);
+    const guardada = actualizar("tareas", plan.tareas);
     if (plan.estrellas) actualizar("estrellas", plan.estrellas);
-    if (plan.energia) actualizar("energia", plan.energia);
+    // La energía, recién cuando la tarea quedó guardada: así un equipo que ve esa energía ya ve la tarea hecha, y la
+    // nube nunca queda con la tarea hecha sin su energía, en el orden que sea que lleguen los cambios (lib/regalones.ts
+    // → conEnergia). Si la tarea no se pudo guardar, se deshizo: la energía tampoco va.
+    const energia = plan.energia;
+    if (energia) void guardada.then((ok) => ok && actualizar("energia", energia));
     if (plan.gana) avisarEnergia(plan.gana);
     if (plan.festejo) setFestejo(plan.festejo);
   };

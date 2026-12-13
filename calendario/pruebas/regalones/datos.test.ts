@@ -171,7 +171,7 @@ class Equipo {
         await this.repo.guardar(clave as never, valor as never);
         return true;
       } catch (e) {
-        if (e instanceof ConflictoVersion && intento < 8) {
+        if (e instanceof ConflictoVersion && intento < 30) { // (la app reintenta 4 veces; aquí hay 10 toques a la vez)
           this.estado = { ...this.estado, [clave]: normalizarGuardado({ [clave]: e.datos } as Partial<EstadoApp>, ajustes)[clave] };
           continue;
         }
@@ -183,7 +183,11 @@ class Equipo {
   async marcar(t: Tarea, hoy: string, quienId?: string) {
     const p = planMarcar(this.estado, this.estado.tareas.find((x) => x.id === t.id)!, hoy, { quienId, ahoraIso: new Date().toISOString(), nuevoId: (x) => `${x}_${Math.random().toString(36).slice(2, 9)}` });
     if (p.preguntar) return "preguntar";
-    await Promise.all([this.actualizar("tareas", p.tareas), p.estrellas && this.actualizar("estrellas", p.estrellas), p.energia && this.actualizar("energia", p.energia)]);
+    // Como VistaTareas: tareas y estrellas a la vez; la energía, cuando la tarea quedó guardada.
+    const guardada = this.actualizar("tareas", p.tareas);
+    const estrellas = p.estrellas && this.actualizar("estrellas", p.estrellas);
+    if ((await guardada) && p.energia) await this.actualizar("energia", p.energia);
+    await estrellas;
     return p.festejo ?? "";
   }
 }

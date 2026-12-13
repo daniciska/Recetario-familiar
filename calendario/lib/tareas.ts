@@ -4,7 +4,7 @@
 
 import type { EstadoApp, MovimientoEnergia, MovimientoEstrellas, Tarea } from "./datos/tipos";
 import { ahoraEnSantiago, diaSemana } from "./fechas";
-import { conEnergia, hayRegalones, preguntarQuienHizo, regalonDe, sinEnergia, textoFestejo } from "./regalones";
+import { conEnergia, preguntarQuienHizo, regalonDe, sinEnergia, textoFestejo } from "./regalones";
 
 /** ¿Le toca hoy? Las de una sola vez siempre se muestran (hasta que se limpian). */
 export function tocaEn(t: Tarea, fecha: string): boolean {
@@ -81,9 +81,10 @@ export function planMarcar(
         ...devolver.map(([miembroId, n]) => ({ id: op.nuevoId("est"), miembroId, cantidad: -n, motivo: `↩️ Desmarcó: ${t.titulo}`, fecha: op.ahoraIso, ref })),
       ];
     };
-    // La energía se quita (de quien la haya ganado). Sólo si hay regalones o quedó energía de esta tarea.
-    const quitar = hayRegalones(estado) || !!estado.energia?.some((m) => m.ref === ref);
-    return { preguntar: false, tareas, estrellas, ...(quitar ? { energia: (l: MovimientoEnergia[] | undefined) => sinEnergia(l, ref) } : {}) };
+    // La energía se quita (de quien la haya ganado): sólo los movimientos de esta tarea que se ven aquí, para no
+    // borrar uno que otro equipo anotó a la vez al marcarla (ver conEnergia). Si no hay ninguno, no se toca.
+    const ids = new Set((estado.energia ?? []).filter((m) => m.ref === ref).map((m) => m.id));
+    return { preguntar: false, tareas, estrellas, ...(ids.size ? { energia: (l: MovimientoEnergia[] | undefined) => sinEnergia(l, ref, ids) } : {}) };
   }
   const plan: Extract<PlanMarcar, { preguntar: false }> = { preguntar: false, tareas };
   const textos: string[] = [];
