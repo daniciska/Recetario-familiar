@@ -731,7 +731,9 @@ await caso("11. iPhone sin red: el editor avisa y no se cierra", async () => {
   await p.waitForTimeout(500);
   await ed.getByRole("button", { name: "Guardar", exact: true }).click();
   const N = await nubeHasta((N) => N.alimentos.find((a) => a.id === KIWI.id)?.porPersona === 2);
-  ok("11c con red: guarda (2 kiwis por persona) y se cierra", N.alimentos.find((a) => a.id === KIWI.id)?.porPersona === 2 && !(await ver(ed, 2000)));
+  // Se espera a que se cierre: la nube tiene el cambio antes de que la respuesta (con demora al azar) llegue al editor.
+  const cerrado = await ed.waitFor({ state: "hidden", timeout: 8000 }).then(() => true, () => false);
+  ok("11c con red: guarda (2 kiwis por persona) y se cierra", N.alimentos.find((a) => a.id === KIWI.id)?.porPersona === 2 && cerrado, { nube: N.alimentos.find((a) => a.id === KIWI.id)?.porPersona, cerrado });
   cel.errores.splice(0, cel.errores.length, ...cel.errores.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|net::/i.test(e)));
 });
 
