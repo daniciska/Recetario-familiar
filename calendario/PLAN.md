@@ -527,16 +527,17 @@ Parte 2 (13 dic 2026): **dibujos y pantallas**.
   (animal por su dibujo, dato del animal, nombre sugerido y «🎲 Otra idea»), cambiar nombre o animal, quitar con
   confirmación que avisa que se pierde la energía y lo crecido. PIN en la pared como el resto de Familia.
 - Arreglos vistos en las capturas: ojos con sueño con el párpado curvo (el recto se veía aburrido o enojado), el
-  «+⚡» ya no tapa el nombre, ánimo corto en las tarjetas chicas (cabe en una línea), «sonríe en sueños» (sin
+  «+⚡» ya no tapa el nombre, ánimo corto en las tarjetas chicas (cabe en una línea; sólo en un celular de 320 px «Con energía» pasa a dos
+  líneas, sin cortarse), en un celular angosto la fila de Familia muestra «Bellotita · ✏️ Cambiar» sin el animal, «sonríe en sueños» (sin
   género), pingüino con su banda blanca que nace en el pico, copihue con forma de campana, cuernitos del pudú
   detrás del gorro.
 - Probado: `pruebas/regalones/dibujo.test.ts` (31: los 675 dibujos posibles, nunca tristes, noche ≠ le falta, sin
   `id`, todas las animaciones dentro de `prefers-reduced-motion`); `navegador.e2e.mjs` de la parte 1 otra vez (64 OK,
-  con la versión publicada de verdad); un recorrido en Chromium con la nube local (106 OK: activar, adoptar con
+  con la versión publicada de verdad); un recorrido en Chromium con la nube local (112 OK: activar, adoptar con
   «Otra idea», PIN de la pared y que vuelve a pedirlo pasados 5 minutos, marcar y desmarcar con la energía 60 → 75 →
   90 → 75, cariño sin PIN y sin guardar, «¿Quién la hizo?», noche, cambiar, quitar, dos equipos marcando a la vez
   con la misma energía que la nube, cinco regalones en todos los estados, «reducir movimiento»; iPhone 390×844 desde
-  el ícono, Android 360×800, 320×568 de noche, pared 1280×800 y 800×1280; sin desborde, toques ≥ 44 px, letra
+  el ícono, Android 360×800, 320×568 de día y de noche, pared 1280×800 y 800×1280; sin desborde, toques ≥ 44 px, letra
   ≥ 13 px y sin errores en la consola). Todo apagado: Calendario, Tareas, Compras, Menú y Recetas de la pared
   (1280×800 y 800×1280, de día y de noche, «Usar sólo en este equipo») idénticos píxel a píxel a la publicada
   (20 de 20); Familia cambia sólo desde la sección nueva hacia abajo.

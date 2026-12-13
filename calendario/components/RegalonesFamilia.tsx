@@ -73,7 +73,15 @@ function FilaRegalon({ miembro, regalon, alAbrir, alAlternar }: { miembro: Miemb
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xl font-extrabold leading-tight cel:text-[1.0625rem]">{miembro.nombre}</span>
           <span className="block truncate text-base font-bold text-tinta-suave cel:text-sm">
-            {regalon ? `${regalon.nombre} · ${infoAnimal(regalon.animal).corto} · ✏️ Cambiar` : "Sin regalón"}
+            {regalon ? (
+              <>
+                {regalon.nombre}
+                {/* En un celular angosto (320 px) el animal ya se ve en el dibujo: queda «Bellotita · ✏️ Cambiar». */}
+                <span className="max-[22rem]:hidden"> · {infoAnimal(regalon.animal).corto}</span> · ✏️ Cambiar
+              </>
+            ) : (
+              "Sin regalón"
+            )}
           </span>
         </span>
       </button>
