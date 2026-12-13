@@ -216,14 +216,15 @@ export interface Alimento {
 }
 
 /**
- * Una palabra o medida de la familia («un chorrito» = 2 cdas., «color» = ají de color frito en aceite).
- * Etapa siguiente, «Palabras de la familia»: en el esquema de datos 3 sólo está prevista (se conserva).
+ * 📖 Una palabra o medida de la familia («un chorrito» = 2 cdas., «color» = ají de color frito en aceite). Colección
+ * `glosario` (prevista desde el esquema de datos 3; sin guardar no existe y es una lista vacía). La lógica está en
+ * lib/glosario.ts: subrayarla al leer una receta, la medida de la casa en la lista de compras y el contexto para Gemini.
  */
 export interface PalabraFamilia {
   id: Id;
-  palabra: string;
-  significado?: string;
-  /** Medida de la casa: cuánto es («2» «cda»). */
+  palabra: string; // 1–60 letras, sin caracteres invisibles; no se repite (sin tildes ni mayúsculas)
+  significado?: string; // ≤ 300, una línea
+  /** Medida de la casa: cuánto es («2» «cda»). Van las dos o ninguna; la unidad nunca es «al gusto». */
   cantidad?: number;
   unidad?: Unidad;
   /** false: no se subraya al leer una receta (palabras ambiguas). Sin valor: sí. */

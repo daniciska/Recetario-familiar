@@ -10,7 +10,8 @@
 import { CATEGORIAS, UNIDADES, type CategoriaIA, type UnidadIA } from "./esquema";
 import { SINONIMOS_UNIDAD } from "./equivalencias";
 import { cantidadConUnidad, leerCantidad } from "../../lib/cantidades";
-import type { Ingrediente, Receta } from "../../lib/datos/tipos";
+import { conMedidaDeLaCasa, medidaEn, palabrasSugeridas, type PalabraSugerida } from "../../lib/glosario";
+import type { Ingrediente, PalabraFamilia, Receta } from "../../lib/datos/tipos";
 
 export interface IngredienteBorrador {
   id: string;
@@ -40,6 +41,12 @@ export interface BorradorReceta {
   dudas: string[];
   transcripcion: string;
   avisos: string[];
+  /**
+   * 📖 «Palabras para explicar» que propuso Gemini (lib/glosario.ts, `palabrasSugeridas`): que aparecen en lo dicho o
+   * escrito y que la familia todavía no tiene. Se muestran como sugerencia y nunca se guardan solas. Sin valor en las
+   * respuestas de antes (receta-audio/3, receta-importada/2).
+   */
+  palabras?: PalabraSugerida[];
 }
 
 export interface OpcionesNormalizar {
@@ -47,6 +54,12 @@ export interface OpcionesNormalizar {
   nuevoId?: (prefijo: string) => string;
   /** De dónde salió la receta (por omisión "audio"): cambia el texto de algunos avisos. */
   fuente?: "audio" | "foto" | "texto";
+  /**
+   * 📖 Las palabras de la familia (lib/glosario.ts): sus medidas de la casa reemplazan a la tabla general (una unidad
+   * «chorrito» fuera de la lista, o una cantidad estimada dicha con esa medida, vale lo que dice la familia, con «≈»),
+   * y las «palabras para explicar» que ya tiene la familia no se proponen.
+   */
+  glosario?: readonly PalabraFamilia[];
 }
 
 /** Lo que cambia en los avisos cuando la receta es importada (escrita) y no dictada. */
@@ -210,9 +223,13 @@ function ingrediente(x: unknown, op: Required<OpcionesNormalizar>, transcripcion
   const comoLoDijo = opcional(x.como_lo_dijo, 120);
   const avisos: string[] = [];
 
-  const un = unidad(x.unidad);
+  // Una unidad fuera de la lista que es una medida de la casa («chorrito», «pocillo»): la de la familia.
+  const deLaCasa = typeof x.unidad === "string" && !UNIDADES_OK.has(x.unidad) && op.glosario.length ? medidaEn(x.unidad, op.glosario) : null;
+  const un = deLaCasa ? { u: deLaCasa.unidad, factor: deLaCasa.cantidad, estimado: true, conocida: true } : unidad(x.unidad);
   if (!un.conocida) avisos.push(`Unidad desconocida ("${linea(x.unidad, 20)}")`);
   let num = numero(x.cantidad);
+  // «chorrito» sin número: es uno (la medida de la casa entera).
+  if (deLaCasa && num.n == null) num = { n: 1 };
   let desdeDicho = false;
   // Sin número, pero lo dijo («media taza», «un tercio», «1 ½», «1 kilo y medio»): no se pierde. Sólo si lo dicho
   // empieza con la cantidad, no es una medida vaga («un puñado», «una pizca», «un chorro», «un vaso»: ésas tienen
@@ -261,6 +278,13 @@ function ingrediente(x: unknown, op: Required<OpcionesNormalizar>, transcripcion
     categoriaApp !== "Otros" ? categoriaApp : CATEGORIAS_OK.has(x.categoria as string) ? (x.categoria as CategoriaIA) : "Otros";
 
   if (transcripcion && !apareceEn(nombre, transcripcion)) avisos.push(TEXTOS_FUENTE[op.fuente].noAparece);
+
+  // Estimada y dicha con una medida de la casa («un chorrito»), aunque Gemini haya usado la tabla general: la de la familia.
+  if (estimado && cantidad != null && op.glosario.length) {
+    const m = conMedidaDeLaCasa({ cantidad, unidad: u, estimado: true as const, comoLoDijo }, op.glosario);
+    cantidad = m.cantidad;
+    u = m.unidad as UnidadIA;
+  }
 
   return {
     id: op.nuevoId("ing"),
@@ -341,13 +365,14 @@ function emoji(x: unknown, nombre: string): string {
  */
 export function ingredienteIA(
   x: unknown,
-  opciones: Pick<OpcionesNormalizar, "adivinarCategoria" | "nuevoId"> = {},
+  opciones: Pick<OpcionesNormalizar, "adivinarCategoria" | "nuevoId" | "glosario"> = {},
   texto = "",
 ): (IngredienteBorrador & { apareceEnTexto: boolean }) | null {
   const op: Required<OpcionesNormalizar> = {
     adivinarCategoria: opciones.adivinarCategoria ?? (() => "Otros"),
     nuevoId: opciones.nuevoId ?? idPorDefecto,
     fuente: "texto",
+    glosario: opciones.glosario ?? [],
   };
   const i = ingrediente(x, op, "");
   if (!i) return null;
@@ -366,6 +391,7 @@ export function normalizar(x: unknown, opciones: OpcionesNormalizar = {}): Borra
     adivinarCategoria: opciones.adivinarCategoria ?? (() => "Otros"),
     nuevoId: opciones.nuevoId ?? idPorDefecto,
     fuente: opciones.fuente ?? "audio",
+    glosario: opciones.glosario ?? [],
   };
   const d: Obj = esObj(x) ? x : {};
   const avisos: string[] = [];
@@ -451,6 +477,7 @@ export function normalizar(x: unknown, opciones: OpcionesNormalizar = {}): Borra
     dudas: dudas.slice(0, LIMITES.dudas),
     transcripcion,
     avisos,
+    palabras: palabrasSugeridas(d.palabras_para_explicar, { texto: transcripcion, glosario: op.glosario }),
   };
 }
 
@@ -538,5 +565,6 @@ export function borradorRescate(transcripcion: string, importada = false): Borra
     dudas: [],
     transcripcion: transcripcion.normalize("NFC").replace(CONTROL, "").trim().slice(0, LIMITES.transcripcion),
     avisos: [importada ? AVISO_RESCATE_IMPORTADA : AVISO_RESCATE],
+    palabras: [],
   };
 }

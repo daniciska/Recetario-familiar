@@ -4,6 +4,7 @@
 import { CATEGORIAS, CATEGORIAS_INGREDIENTE, NO_SE_COMPRA, UNIDADES, adivinarCategoria, esAguaDeLaCasa } from "../compras";
 import { claveTexto } from "../comidas";
 import { MAX_IGNORADOS, alimentosBase, limpiarNombre } from "../alimentos";
+import { normalizarPalabras } from "../glosario";
 import { MAXIMO } from "../cantidades";
 import { colorPastel } from "../colores";
 import { canonico } from "../eventos";
@@ -355,7 +356,7 @@ function movimiento(x: unknown): MovimientoEstrellas | null {
 
 // ---------- Colecciones previstas (esquema de datos 3): alimentos y glosario ----------
 //
-// Los alimentos de la casa ya tienen su lógica (lib/alimentos.ts); las palabras de la familia, todavía no. Aquí se
+// Los alimentos de la casa (lib/alimentos.ts) y las palabras de la familia (lib/glosario.ts). Aquí se
 // revisan los campos que ya se conocen y se CONSERVAN los demás (texto, número, sí/no o algo chico), para que un
 // equipo con esta versión no borre lo que agregue la siguiente al cargar un respaldo o subir lo de este equipo. Sin
 // valor (nunca se guardaron) quedan sin valor en un respaldo: no se tocan al reemplazar todo. Lo guardado sin
@@ -427,23 +428,13 @@ function alimento(x: unknown): Alimento | null {
 
 const CAMPOS_PALABRA = ["id", "palabra", "significado", "cantidad", "unidad", "subrayar"] as const;
 
-function palabraFamilia(x: unknown): PalabraFamilia | null {
-  if (!esObj(x)) return null;
-  const palabra = corto(x.palabra, 80);
-  if (!palabra) return null;
-  const significado = corto(x.significado, 500);
-  const cantidad = num(x.cantidad);
-  const unidad = unidadOk(x.unidad);
-  return {
-    ...(extras(x, CAMPOS_PALABRA) as Partial<PalabraFamilia>),
-    id: id(x.id, "pal"),
-    palabra,
-    ...(significado ? { significado } : {}),
-    ...(cantidad != null && cantidad > 0 && cantidad <= 100000 ? { cantidad } : {}),
-    ...(unidad ? { unidad } : {}),
-    ...(x.subrayar === false ? { subrayar: false as const } : {}),
-  };
-}
+/**
+ * 📖 Palabras de la familia (lib/glosario.ts): palabra limpia (sin invisibles, ≤ 60) y obligatoria; significado de una
+ * línea (≤ 300); la medida de la casa sólo entera (cantidad de más de 0 a 1.000 y una unidad que no sea «al gusto»);
+ * `subrayar: false` se conserva. Repetidas (sin tildes ni mayúsculas) o con el id repetido: gana la primera. Hasta 300.
+ * Los campos que esta versión no conoce se conservan (como en los alimentos).
+ */
+export const normalizarGlosario = (x: unknown): PalabraFamilia[] => normalizarPalabras(x, (o) => extras(o, CAMPOS_PALABRA));
 
 // ---------- 🐾 Regalones (opcionales, apagados por omisión) ----------
 //
@@ -517,7 +508,7 @@ function colPrevistas(
 ): Pick<EstadoApp, "alimentos" | "glosario" | "regalones" | "energia"> {
   return {
     ...(crudo.alimentos !== undefined ? { alimentos: previstas(crudo.alimentos, alimento) } : {}),
-    ...(crudo.glosario !== undefined ? { glosario: previstas(crudo.glosario, palabraFamilia) } : {}),
+    ...(crudo.glosario !== undefined ? { glosario: normalizarGlosario(crudo.glosario) } : {}),
     ...(crudo.regalones !== undefined ? { regalones: regalones(crudo.regalones, miembros) } : {}),
     ...(crudo.energia !== undefined ? { energia: energia(crudo.energia, miembros, ahora) } : {}),
   };

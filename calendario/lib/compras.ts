@@ -5,6 +5,7 @@ import type {
   ComidaPlanificada,
   Id,
   ItemCompra,
+  PalabraFamilia,
   PlanComidas,
   Receta,
   TipoComida,
@@ -13,6 +14,7 @@ import type {
 import { diasDeSemana } from "./fechas";
 import { TIPOS_COMIDA, claveComida, claveTexto, esTextoSinCompra, itemsLlenos } from "./comidas";
 import { METRICAS, formatoNumero, textoCantidad } from "./cantidades";
+import { conMedidaDeLaCasa, esMedida } from "./glosario";
 
 export { claveComida, textoCantidad };
 
@@ -478,6 +480,10 @@ function enEnvase(total: number, unidadBase: Unidad, a: Alimento): { cantidad: n
  * el envase del alimento; el detalle dice de qué comidas viene («Colación ×5 (2 c/u)»). Los alimentos «🚰 No se
  * compra» se saltan, y también los ingredientes de recetas con ese nombre (ver `noSeCompranDeSemana`). Lo escrito a
  * mano va aparte (`textosSinCantidad`). Sin alimentos en el menú ni marcados «No se compra», da lo mismo que antes.
+ *
+ * Con las palabras de la familia (`glosarioDe(estado)`, lib/glosario.ts): un ingrediente estimado («≈») que se dijo
+ * con una medida de la casa («un chorrito», y en esta casa un chorrito son 2 cdas.) suma lo que dice la familia, no
+ * lo de la tabla general, y sigue con «≈». Sin medidas de la casa, da lo mismo que antes.
  */
 export function generarLista(
   plan: PlanComidas,
@@ -485,8 +491,11 @@ export function generarLista(
   lunes: string,
   compras: ItemCompra[] = [],
   alimentos: readonly Alimento[] = [],
+  palabras: readonly PalabraFamilia[] = [],
 ): LineaGenerada[] {
   const porId = new Map(recetas.map((r) => [r.id, r]));
+  // 📖 Las medidas de la casa («un chorrito» = 2 cdas.): reemplazan a la tabla general en lo estimado (lib/glosario.ts).
+  const medidas = palabras.filter(esMedida);
   const porAlimento = new Map(alimentos.map((a) => [a.id, a]));
   const noComprar = nombresNoComprar(alimentos);
   const acumulado = new Map<string, LineaGenerada>();
@@ -541,8 +550,9 @@ export function generarLista(
         if (a && !a.noComprar) sumarAlimento(a, tipo, comida.porciones);
         continue;
       }
-      for (const ing of receta.ingredientes) {
-        if (!ing.nombre.trim()) continue;
+      for (const original of receta.ingredientes) {
+        if (!original.nombre.trim()) continue;
+        const ing = medidas.length ? conMedidaDeLaCasa(original, medidas) : original;
         // El agua de la llave y el hielo de la casa (y lo que la familia marcó así) no se compran.
         if (ing.categoria === NO_SE_COMPRA) continue;
         // Tampoco lo que la familia marcó «🚰 No se compra» en sus alimentos (el Agua), aunque lo pida una receta.
