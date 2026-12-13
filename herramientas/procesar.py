@@ -84,6 +84,9 @@ def transcribir(ruta):
     global _modelo
     from faster_whisper import WhisperModel
     if _modelo is None:
+        # En una prueba anterior, "medium" entendió mucho mejor que "small" las palabras de cocina
+        # chilena (≈0,7× tiempo real con 4 CPU). No se cambia sin el OK de la familia; para probarlo:
+        # WHISPER_MODELO=medium (y en la GitHub Action, cambiar también la clave del caché del modelo).
         nombre = os.environ.get("WHISPER_MODELO", "small")
         print(f"  · cargando modelo Whisper '{nombre}'…")
         _modelo = WhisperModel(nombre, device="cpu", compute_type="int8")

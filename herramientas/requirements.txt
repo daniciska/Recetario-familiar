@@ -1,3 +1,8 @@
 faster-whisper>=1.0
+# faster-whisper (hasta 1.2.1, la última) abre el audio con av.open(..., metadata_errors=...),
+# que PyAV 19 eliminó: sin este tope la transcripción se cae en Python 3.12+ (PyAV 19 pide 3.12+;
+# en 3.11 pip ya elegía PyAV 18). PyAV 18 trae ruedas abi3 que sirven de Python 3.11 en adelante.
+# Quitar el tope cuando salga un faster-whisper compatible con PyAV 19.
+av>=11,<19
 imageio-ffmpeg>=0.5
 anthropic>=0.70
