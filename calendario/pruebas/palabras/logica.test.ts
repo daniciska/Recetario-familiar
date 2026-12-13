@@ -35,6 +35,8 @@ import { GRUPOS_SEMILLA, SEMILLA_PALABRAS } from "@/lib/glosario-semilla";
 import { VOCABULARIO_COCINA } from "@/servidor/receta-ia/instruccion";
 import type { Ingrediente, PalabraFamilia } from "@/lib/datos/tipos";
 import { caso, fin, igual, igualJSON, ok, seccion } from "../comidas/comun";
+import { generarLista } from "@/lib/compras";
+import { normalizar as normalizarReceta } from "@/servidor/receta-ia/normalizar-receta";
 
 const P = (palabra: string, extra: Partial<PalabraFamilia> = {}, id = `pal_${clavePalabra(palabra).replace(/ /g, "_")}`): PalabraFamilia =>
   nuevaPalabra({ palabra, ...extra }, id)!;
@@ -122,7 +124,7 @@ await caso("subrayar", () => {
   igual("texto vacío", trozosConPalabras("", l), [{ texto: "" }]);
   const conTilde = "Pica la cebolla y sofríe";
   igual("letras descompuestas (NFD) también", subrayadas("ají de colór", [P("ají de colór")]).length, 1);
-  igual("signos de regex en la palabra", subrayadas("la (salsa) y 1+1", [P("1+1"), P("(salsa)")]), ["salsa→(salsa)", "1+1→1+1"]);
+  igual("signos de regex en la palabra (y el paréntesis de la palabra va subrayado con ella)", subrayadas("la (salsa) y 1+1", [P("1+1"), P("(salsa)")]), ["(salsa)→(salsa)", "1+1→1+1"]);
   ok("nada que subrayar", !tienePalabras(conTilde, l));
   igual("emoji en el texto no corre las posiciones", subrayadas("🌽 el pino 🥟 y pino", l), ["pino→pino", "pino→pino"]);
   const muchas = Array.from({ length: 300 }, (_, i) => P(`palabra${i}`));
@@ -210,6 +212,64 @@ await caso("semilla", () => {
   const de = palabraDeSemilla(SEMILLA_PALABRAS[0], "pal_x");
   igualJSON("agregar una: copia con id nuevo", de, { id: "pal_x", palabra: "un chorrito", significado: SEMILLA_PALABRAS[0].significado, cantidad: 1, unidad: "cda" });
   ok("la lista no se puede cambiar", Object.isFrozen(SEMILLA_PALABRAS) && Object.isFrozen(SEMILLA_PALABRAS[0]));
+});
+
+seccion("8. Arreglos de la verificación final");
+await caso("y medio", () => {
+  const pocillo = palabraDeSemilla(SEMILLA_PALABRAS.find((x) => x.palabra === "un pocillo")!, "pal_pocillo");
+  const l = [pocillo, P("un vaso", { cantidad: 1, unidad: "taza" }), P("un chorrito", { cantidad: 2, unidad: "cda" })];
+  const m = (t: string) => {
+    const r = medidaEn(t, l);
+    return r ? `${r.cantidad} ${r.unidad}` : null;
+  };
+  igualJSON(
+    "«y medio», «y un cuarto», «y tres cuartos» después de la medida se suman (como en las recetas)",
+    ["un pocillo y medio", "un vaso y medio de leche", "dos chorritos y medio", "un pocillo y un cuarto", "un pocillo y tres cuartos de arroz", "Un pocillo y media", "pocillo y medio"].map(m),
+    ["0.75 taza", "1.5 taza", "5 cda", "0.625 taza", "0.875 taza", "0.75 taza", "0.75 taza"],
+  );
+  igualJSON(
+    "lo que sigue y no es una cantidad no cambia nada; otra cantidad que no se entiende: null (queda lo de Gemini)",
+    ["un pocillo de arroz", "un pocillo bien lleno", "un pocillo y 2 cucharadas", "dos chorritos o tres", "un pocillo y un poco", "un vaso y algo", "un chorrito y una pizca", "un chorrito a fuego lento"].map(m),
+    ["0.5 taza", "0.5 taza", null, null, null, null, null, "2 cda"],
+  );
+  const ing: Ingrediente = { id: "i", nombre: "Arroz", cantidad: 0.75, unidad: "taza", categoria: "Despensa", comoLoDijo: "un pocillo y medio", estimado: true };
+  ok("conMedidaDeLaCasa: «un pocillo y medio» con la palabra de la lista para partir sigue en ¾ taza (el mismo objeto)", conMedidaDeLaCasa(ing, [pocillo]) === ing);
+  ok("…y «un pocillo y 2 cucharadas» queda como venía", conMedidaDeLaCasa({ ...ing, comoLoDijo: "un pocillo y 2 cucharadas", cantidad: 0.6 }, [pocillo]).cantidad === 0.6);
+  // En la lista de compras: con y sin la palabra, lo mismo (150 g).
+  const receta = { id: "rec_arroz", nombre: "Arroz", emoji: "🍚", porciones: 4, pasos: [], ingredientes: [ing] };
+  const plan = { "2026-12-14|almuerzo": { recetaId: "rec_arroz", porciones: 4 } };
+  const lista = (pal: PalabraFamilia[]) => generarLista(plan, [receta], "2026-12-14", [], [], pal).map((x) => `${x.nombre} ${x.cantidad} ${x.unidad}${x.estimado ? " ≈" : ""}`);
+  igualJSON("Generar lista con y sin «un pocillo»: Arroz 150 g ≈ las dos veces", [lista([]), lista([pocillo])], [["Arroz 150 g ≈"], ["Arroz 150 g ≈"]]);
+  // En el servidor (lo que devuelve Gemini al dictar o importar).
+  const resp = {
+    es_receta: true, motivo_no_receta: null, transcripcion: "Un pocillo y medio de arroz.", titulo: "Arroz", emoji: "🍚", porciones: 4, porciones_dichas: true,
+    tiempo_min: null, categoria: "acompañamiento", pasos: ["Lava el arroz."], secretos: [], nota: null, dudas: [], palabras_para_explicar: [],
+    ingredientes: [{ nombre: "arroz", cantidad: 0.75, unidad: "taza", estimado: true, como_lo_dijo: "un pocillo y medio", nota: null, categoria: "Despensa", emoji: "🍚" }],
+  };
+  igualJSON("el servidor guarda ¾ taza con y sin la palabra", [[], [pocillo]].map((g) => { const i = normalizarReceta(resp, { glosario: g }).ingredientes[0]; return [i.cantidad, i.unidad]; }), [[0.75, "taza"], [0.75, "taza"]]);
+  const vaso = normalizarReceta({ ...resp, ingredientes: [{ ...resp.ingredientes[0], nombre: "leche", cantidad: null, unidad: "vaso y medio", como_lo_dijo: "un vaso y medio" }] }, { glosario: l }).ingredientes[0];
+  igualJSON("…y una unidad de la casa con «y medio» («vaso y medio», sin número): 1 ½ vaso", [vaso.cantidad, vaso.unidad], [1.5, "taza"]);
+});
+
+await caso("signos y claves exactas", () => {
+  const l = [P("pa'l"), P("ají (de color)"), P("pan (amasado)")];
+  igual("«pa'l» se subraya escrito igual y con espacio", subrayadas("echarle pa'l sabor y pa l lado", l), ["pa'l→pa'l", "pa l→pa'l"]);
+  igual("«ají (de color)» y «pan (amasado)» se subrayan con su paréntesis", subrayadas("Ají (de color) y pan (amasado).", l), ["Ají (de color)→ají (de color)", "pan (amasado)→pan (amasado)"]);
+  ok("…y el texto queda entero", trozosConPalabras("Ají (de color) y pan (amasado).", l).map((t) => t.texto).join("") === "Ají (de color) y pan (amasado).");
+  // Las dos: «un chorrito» y «chorrito», en cualquier orden.
+  for (const orden of [
+    [P("un chorrito", { cantidad: 2, unidad: "cda", significado: "A" }), P("chorrito", { cantidad: 1, unidad: "cda", significado: "B" })],
+    [P("chorrito", { cantidad: 1, unidad: "cda", significado: "B" }), P("un chorrito", { cantidad: 2, unidad: "cda", significado: "A" })],
+  ]) {
+    const t = trozosConPalabras("un chorrito; un poco más: chorrito", orden).filter((x) => x.palabra);
+    igualJSON("«un chorrito» es la suya y «chorrito» suelto, la suya (A, B)", t.map((x) => x.palabra!.significado), ["A", "B"]);
+    igualJSON(
+      "medidas: «un chorrito» 2 cda, «chorrito» 1 cda, «dos chorritos» 2 × 1 cda (la palabra «chorrito»)",
+      ["un chorrito", "chorrito de aceite", "dos chorritos"].map((x) => medidaEn(x, orden)).map((r) => (r ? `${r.cantidad} ${r.unidad} ${r.palabra.significado}` : null)),
+      ["2 cda A", "1 cda B", "2 cda B"],
+    );
+  }
+  igual("con sólo «un chorrito», «dos chorritos» = 4 cda (como antes)", medidaEn("dos chorritos", [P("un chorrito", { cantidad: 2, unidad: "cda" })])?.cantidad, 4);
 });
 
 fin();

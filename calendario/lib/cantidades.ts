@@ -476,8 +476,9 @@ export function aliasUnidad(palabra: string): { unidad: Unidad; factor: number }
 const juntarSixPack = (t: string) => t.replace(/^six[\s-]+(packs?)(?![a-záéíóúñ])/i, "six$1");
 
 /** «y medio», «y media», «y cuarto», «y un cuarto», «y tres cuartos», «y un tercio» después de la unidad. */
-const Y_PARTE = /^y\s+(medio|media|un cuarto|cuarto|tres cuartos|un tercio|tercio)(?![a-záéíóúñ])\s*/i;
-const SUMA_PARTE: Record<string, number> = { medio: 0.5, media: 0.5, "un cuarto": 0.25, cuarto: 0.25, "tres cuartos": 0.75, "un tercio": 1 / 3, tercio: 1 / 3 };
+export const Y_PARTE = /^y\s+(medio|media|un cuarto|cuarto|tres cuartos|un tercio|tercio)(?![a-záéíóúñ])\s*/i;
+/** Cuánto suma cada «y …» de `Y_PARTE` (con la parte en minúsculas). */
+export const SUMA_PARTE: Readonly<Record<string, number>> = { medio: 0.5, media: 0.5, "un cuarto": 0.25, cuarto: 0.25, "tres cuartos": 0.75, "un tercio": 1 / 3, tercio: 1 / 3 };
 
 /**
  * La unidad con que empieza lo que sigue a un número, en una receta («kg de papas», «de taza de leche» en «3/4 de

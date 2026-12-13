@@ -36,6 +36,7 @@ import {
   TIPOS_COMIDA,
   atajosComida,
   claveComida,
+  claveTexto,
   crearFila,
   emojiComida,
   esComidaEntera,
@@ -598,6 +599,10 @@ const textoLibre = (x: ItemComida | null | undefined) => (x && !x.recetaId && !x
 
 /** Hasta cuántos espacios puede tener una comida (el mismo tope de normalizar: MAX_ITEMS_COMIDA). */
 const MAX_ESPACIOS = 12;
+/** Un segundo toque del mismo ítem antes de esto (ms) es un doble toque: no se pone otra vez. */
+const DOBLE_TOQUE_MS = 600;
+/** Qué ítem es, para reconocer un doble toque: la receta, el alimento o el texto (sin tildes ni mayúsculas). */
+const claveDeItem = (x: ItemComida): string => (x.recetaId ? `r:${x.recetaId}` : x.alimentoId ? `a:${x.alimentoId}` : `t:${claveTexto(x.texto ?? "")}`);
 /** «Más usados en la colación»: el nombre de la comida con su artículo. */
 const CON_ARTICULO: Record<TipoComida, string> = {
   desayuno: "el desayuno",
@@ -677,9 +682,20 @@ function AsignarComida({ fecha, tipo, hoy, alCerrar }: { fecha: string; tipo: Ti
     if (mostrarAbajo) elegirRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
+  // Doble toque rápido en un botón («🍎 Manzana»): el primer toque lo pone y pasa al espacio siguiente, y el botón
+  // queda en el mismo lugar, así que el segundo lo pondría también ahí (y la lista lo contaría doble). El mismo ítem
+  // otra vez antes de DOBLE_TOQUE_MS se ignora; para ponerlo en dos espacios basta tocarlo de nuevo un rato después.
+  const ultimoPuesto = useRef<{ clave: string; t: number } | null>(null);
   // Mirar qué hay (y ver una receta) es libre; cambiar el menú pide el PIN en la pared.
   const ponerEn = (i: number, item: ItemComida | null) =>
     proteger(() => {
+      if (item) {
+        const k = claveDeItem(item);
+        const ahora = Date.now();
+        const u = ultimoPuesto.current;
+        if (u && u.clave === k && ahora - u.t < DOBLE_TOQUE_MS) return;
+        ultimoPuesto.current = { clave: k, t: ahora };
+      }
       // Se aplica sobre lo último guardado: si otro equipo cambió otro espacio, no se pisa.
       void actualizar("plan", (plan) => ponerItem(plan, clave, tipo, i, item, porciones));
       if (!item) return seleccionar(i);

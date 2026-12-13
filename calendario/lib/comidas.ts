@@ -286,7 +286,10 @@ const comparable = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCas
  */
 export function claveTexto(t: string): string {
   return t
-    .replace(/[\p{Cf}\p{Cc}]/gu, "")
+    // Los de control (una tabulación pegada de una planilla) separan palabras, como en `limpiarNombre`; los de
+    // formato (invisibles) se borran.
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/\p{Cf}/gu, "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()

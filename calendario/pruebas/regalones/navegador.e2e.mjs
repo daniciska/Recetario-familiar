@@ -2,8 +2,10 @@
 //
 // Un servidor en este mismo proceso sirve la app compilada (out/) y /api/* con las funciones reales de
 // netlify/functions (Blobs en memoria, por los ganchos de pruebas/registrar.mjs, con demoras al azar para que
-// los guardados de dos equipos se crucen). Con --viejo, otro puerto sirve la versión publicada (su out/) con la
-// MISMA nube: es «el equipo que todavía no recarga».
+// los guardados de dos equipos se crucen). Con --viejo, otro puerto sirve una versión ANTERIOR A LOS REGALONES (su
+// out/) con la MISMA nube: es «el equipo que todavía no recarga». Desde el 13 dic 2026 la versión publicada ya
+// conoce los regalones, así que --viejo tiene que ser una compilación de antes (p. ej. la del 12 dic 2026); con la
+// publicada fallan, como corresponde, las 7 revisiones que suponen que el viejo no los conoce.
 //
 // Recorre: la pared marca las tareas de Sofía mientras el celular marca las de Tomás, al mismo tiempo; el festejo
 // «⚡ +energía para …»; «Quien pueda» sin estrellas pregunta quién la hizo (y sin regalones no pregunta, como
@@ -16,7 +18,7 @@
 //
 // Desde calendario/, con out/ recién compilado:
 //   npm run build && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs \
-//     pruebas/regalones/navegador.e2e.mjs [--puerto 8980] [--viejo <out de la versión publicada>] [--capturas <carpeta>]
+//     pruebas/regalones/navegador.e2e.mjs [--puerto 8980] [--viejo <out de una versión sin regalones>] [--capturas <carpeta>]
 // Usa --puerto y el siguiente (el viejo). Necesita Playwright. Imprime OK/MAL y sale con 1 si hubo algún MAL.
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";

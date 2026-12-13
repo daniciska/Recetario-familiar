@@ -13,7 +13,7 @@
 // - Sin guardar, la colección no existe: es una lista vacía (`glosarioDe`). El primer cambio guarda la lista entera.
 
 import type { Id, Ingrediente, PalabraFamilia, Unidad } from "./datos/tipos";
-import { cantidadAlComienzo, textoCantidad } from "./cantidades";
+import { SUMA_PARTE, Y_PARTE, cantidadAlComienzo, textoCantidad } from "./cantidades";
 import { SEMILLA_PALABRAS, type PalabraSemilla } from "./glosario-semilla";
 
 // ---------- Topes (los mismos de normalizar) ----------
@@ -199,24 +199,43 @@ export interface Buscador {
 const cache = new WeakMap<readonly PalabraFamilia[], Buscador | null>();
 
 /**
- * Las formas que se buscan de cada palabra (que se subraya): la palabra sin tildes ni mayúsculas, y si empieza con
- * un artículo («un chorrito»), también sin él («dos chorritos»). Cada forma acepta el plural (-s, -es) al final.
+ * Cada forma que se busca de las palabras, con la palabra que es: primero la palabra tal como la escribió la familia
+ * (sin tildes ni mayúsculas) y después, si empieza con un artículo («un chorrito»), también sin él («dos chorritos»),
+ * salvo que esa forma sea otra palabra de la familia (si definieron «un chorrito» y «chorrito», «chorrito» es la
+ * suya). Si dos se escriben igual, la primera.
+ */
+function formasDe(palabras: readonly PalabraFamilia[], minimoSin = 0): Map<string, PalabraFamilia> {
+  const formas = new Map<string, PalabraFamilia>();
+  for (const p of palabras) {
+    const k = clavePalabra(p.palabra);
+    if (k && !formas.has(k)) formas.set(k, p);
+  }
+  for (const p of palabras) {
+    const k = clavePalabra(p.palabra);
+    const sin = k.replace(ARTICULO, "");
+    if (sin !== k && sin.length >= minimoSin && !formas.has(sin)) formas.set(sin, p);
+  }
+  return formas;
+}
+
+/** Entre las palabras de una forma: cualquier cosa que no sea letra ni número («pa'l», «pa l», «ají (de color)»). */
+const SEPARADOR = "[^\\p{L}\\p{N}]+";
+
+/**
+ * Las formas que se buscan de cada palabra (que se subraya): ver `formasDe` (sin el artículo, de 4 letras o más).
+ * Cada forma acepta el plural (-s, -es) al final, y entre sus palabras cualquier separador: «pa'l» calza con «pa'l»
+ * y con «pa l», y «ají (de color)» con lo que se escribió así.
  */
 export function buscador(palabras: readonly PalabraFamilia[]): Buscador | null {
   if (cache.has(palabras)) return cache.get(palabras)!;
-  const porClave = new Map<string, PalabraFamilia>();
-  for (const p of palabras) {
-    if (p.subrayar === false) continue;
-    const k = clavePalabra(p.palabra);
-    if (!k) continue;
-    if (!porClave.has(k)) porClave.set(k, p);
-    const sin = k.replace(ARTICULO, "");
-    if (sin !== k && sin.length >= 4 && !porClave.has(sin)) porClave.set(sin, p);
-  }
+  const porClave = formasDe(
+    palabras.filter((p) => p.subrayar !== false),
+    4,
+  );
   let r: Buscador | null = null;
   if (porClave.size) {
     // La más larga primero: en un mismo lugar gana «ají de color» sobre «color».
-    const alternativas = [...porClave.keys()].sort((a, b) => b.length - a.length).map((k) => escapar(k).replace(/ /g, "\\s+"));
+    const alternativas = [...porClave.keys()].sort((a, b) => b.length - a.length).map((k) => k.split(" ").map(escapar).join(SEPARADOR));
     r = { re: new RegExp(`(^|[^\\p{L}\\p{N}])(${alternativas.join("|")})(?:s|es)?(?![\\p{L}\\p{N}])`, "gu"), porClave };
   }
   cache.set(palabras, r);
@@ -240,9 +259,9 @@ function sinTildesConMapa(t: string): { n: string; inicio: number[] } {
   return { n, inicio };
 }
 
-/** Qué palabra es lo encontrado («chorritos» → la de «un chorrito»). */
+/** Qué palabra es lo encontrado («chorritos» → la de «un chorrito», «pa'l» → la de «pa'l»). */
 function cualEs(b: Buscador, encontrado: string): PalabraFamilia | undefined {
-  const k = encontrado.replace(/\s+/g, " ");
+  const k = clavePalabra(encontrado);
   return b.porClave.get(k) ?? b.porClave.get(k.replace(/es$/, "")) ?? b.porClave.get(k.replace(/s$/, ""));
 }
 
@@ -263,8 +282,14 @@ export function trozosConPalabras(texto: string, palabras: readonly PalabraFamil
     const z = m.index + m[0].length;
     const p = cualEs(b, m[2]);
     if (!p) continue;
-    const ia = inicio[a];
-    const iz = fin(z);
+    let ia = inicio[a];
+    let iz = fin(z);
+    // «pan (amasado)», «(salsa)»: si la palabra empieza o termina con un signo que abre o cierra y el texto también
+    // lo tiene ahí, ese signo va subrayado con ella.
+    const abre = /^[(\[{«“‘"']/u.exec(p.palabra)?.[0];
+    if (abre && ia - 1 >= desde && texto[ia - 1] === abre) ia--;
+    const cierre = /[)\]}»”’"']$/u.exec(p.palabra)?.[0];
+    if (cierre && texto[iz] === cierre) iz++;
     if (ia > desde) r.push({ texto: texto.slice(desde, ia) });
     r.push({ texto: texto.slice(ia, iz), palabra: p });
     desde = iz;
@@ -278,12 +303,36 @@ export const tienePalabras = (texto: string, palabras: readonly PalabraFamilia[]
 
 // ---------- Medidas de la casa ----------
 
-const empiezaCon = (dicho: string, k: string) => new RegExp(`^${escapar(k).replace(/ /g, " ")}(?:s|es)?(?: |$)`).test(dicho);
+/** Lo que sigue a la forma `k` (con su plural) al comienzo de `dicho` («y medio de arroz»), o null si no empieza así. */
+function despuesDe(dicho: string, k: string): string | null {
+  const m = new RegExp(`^${escapar(k)}(?:s|es)?(?: |$)`).exec(dicho);
+  return m ? dicho.slice(m[0].length) : null;
+}
+
+/** «y algo», «y un poco», «o más»…: después de la medida, otra cantidad que no se puede sumar. */
+const OTRA_VAGA = /^(?:algo|pico|un poco|poco|poquito|un poquito|harto|otro|otra|otros|otras|mas)(?![a-z0-9ñ])/;
 
 /**
- * La medida de la casa con que se dijo una cantidad («un chorrito», «dos chorritos», «1 pocillo», «medio vaso»),
- * ya multiplicada, o null si no se dijo con una medida de la familia. La palabra puede venir con o sin artículo
- * («un chorrito» o «chorrito»); gana la más larga.
+ * Lo que suma lo que viene después de la medida: «y medio» ½, «y un cuarto» ¼, «y tres cuartos» ¾ (`Y_PARTE`,
+ * como en las recetas); nada más (o «de arroz», «bien lleno»), 0; otra cantidad que no se entiende («y 2 cdas.»,
+ * «o dos», «y un poco»), null: mejor no adivinar.
+ */
+function sumaDespues(resto: string): number | null {
+  const r = resto.trim();
+  if (!r) return 0;
+  const y = Y_PARTE.exec(r);
+  if (y) return SUMA_PARTE[y[1].toLowerCase()] ?? 0;
+  const otra = /^(?:y|o|u|e|a|mas|\+|-)\s+(.*)$/.exec(r);
+  if (otra && (/^[0-9]/.test(otra[1]) || cantidadAlComienzo(otra[1]) || OTRA_VAGA.test(otra[1]))) return null;
+  return 0;
+}
+
+/**
+ * La medida de la casa con que se dijo una cantidad («un chorrito», «dos chorritos», «1 pocillo», «medio vaso»,
+ * «un pocillo y medio», «dos chorritos y medio»), ya multiplicada, o null si no se dijo con una medida de la familia
+ * o si después viene otra cantidad que no se entiende («un pocillo y 2 cucharadas»: queda lo que había). La palabra
+ * puede venir con o sin artículo («un chorrito» o «chorrito»; ver `formasDe`: si la familia definió las dos, cada
+ * una es la suya); gana la forma más larga.
  */
 export function medidaEn(comoLoDijo: string | undefined, palabras: readonly PalabraFamilia[]): { cantidad: number; unidad: Unidad; palabra: PalabraFamilia } | null {
   if (!comoLoDijo) return null;
@@ -293,15 +342,22 @@ export function medidaEn(comoLoDijo: string | undefined, palabras: readonly Pala
   if (!dicho) return null;
   const c = cantidadAlComienzo(comoLoDijo);
   const restoC = c ? clavePalabra(c.resto) : "";
-  const orden = [...medidas].sort((a, b) => clavePalabra(b.palabra).length - clavePalabra(a.palabra).length);
-  for (const p of orden) {
-    const k = clavePalabra(p.palabra);
-    const sin = k.replace(ARTICULO, "");
+  const formas = [...formasDe(medidas)].sort((a, b) => b[0].length - a[0].length);
+  for (const [k, p] of formas) {
+    // «un pocillo (y medio)» o «pocillo», sin número antes; o «dos chorritos (y medio)», «1 ½ pocillo», «medio vaso».
     let n: number | null = null;
-    if (empiezaCon(dicho, k)) n = 1;
-    else if (c && restoC && empiezaCon(restoC, sin)) n = c.valor;
-    else if (empiezaCon(dicho, sin)) n = 1;
-    if (n != null && n > 0 && n <= 100) return { cantidad: Math.round(n * p.cantidad! * 1000) / 1000, unidad: p.unidad!, palabra: p };
+    let resto = despuesDe(dicho, k);
+    if (resto != null) n = 1;
+    else if (c && restoC) {
+      resto = despuesDe(restoC, k);
+      if (resto != null) n = c.valor;
+    }
+    if (n == null || resto == null) continue;
+    const mas = sumaDespues(resto);
+    if (mas == null) return null;
+    n += mas;
+    if (n > 0 && n <= 100) return { cantidad: Math.round(n * p.cantidad! * 1000) / 1000, unidad: p.unidad!, palabra: p };
+    return null;
   }
   return null;
 }

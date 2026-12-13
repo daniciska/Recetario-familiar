@@ -65,7 +65,7 @@ export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" 
 type Editando = Receta | "nueva" | { revision: DictadoPublico };
 
 /**
- * Las sub-pestañas de Recetas: las recetas, los 🥛 Alimentos de la casa y las 📖 Palabras de la familia. La elegida
+ * Las sub-pestañas de Recetas: las 🍲 recetas, los 🥛 Alimentos de la casa y las 📖 Palabras de la familia. La elegida
  * se recuerda mientras la app está abierta (al volver a la pestaña Recetas).
  */
 type SubRecetas = "recetas" | "alimentos" | "palabras";
@@ -180,7 +180,8 @@ export default function VistaRecetas() {
             valor={sub}
             alCambiar={setSub}
             opciones={[
-              { valor: "recetas", nombre: "Recetas", emoji: "📖", n: estado.recetas.length, controla: "panel-recetas" },
+              // 🍲 y no 📖: el libro es de «📖 Palabras», al lado (con el mismo dibujo costaba distinguirlas).
+              { valor: "recetas", nombre: "Recetas", emoji: "🍲", n: estado.recetas.length, controla: "panel-recetas" },
               { valor: "alimentos", nombre: TEXTOS_ALIMENTOS.pestana, emoji: "🥛", n: alimentosDe(estado).length, controla: "panel-alimentos" },
               { valor: "palabras", nombre: TEXTOS_PALABRAS.pestana, emoji: "📖", n: glosarioDe(estado).length, controla: "panel-palabras" },
             ]}

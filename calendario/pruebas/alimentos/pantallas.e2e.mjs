@@ -12,8 +12,8 @@
 //  4. Chico (de noche): borra «Galletas» («Está en 1 comida: quedará escrito como texto»).
 //  5. Pared: «Revisar» → «Usar «Yogur» en las 3 comidas», «Pera» → «Convertir en alimento» (y en sus 2 comidas),
 //     «No es un alimento» con «Deshacer».
-//  6. iPhone: la colación del jueves con yogur + plátano + «＋ Otro ítem» (kiwi) + manzana; porciones de la última
-//     colación; «Más usados en la colación».
+//  6. iPhone: la colación del jueves con yogur (doble toque: uno solo) + plátano + «＋ Otro ítem» (kiwi) + manzana;
+//     porciones de la última colación; «Más usados en la colación».
 //  7. Android: el desayuno del jueves con «leche» buscada y «pan amasado» agregado desde el buscador.
 //  8. Pared: el almuerzo del viernes (recetas primero), «agua» y «completos» como texto.
 //  9. Pared: Generar lista con los alimentos y las recetas sumados (como lib/compras.ts), el pie «No van a la lista:
@@ -511,8 +511,15 @@ await caso("6. iPhone: colación con yogur, plátano, kiwi y manzana", async () 
   ok("6c alimentos primero en la colación", orden[0] >= 0 && (orden[1] < 0 || orden[0] < orden[1]), orden);
   await foto(cel, "iphone-6-colacion");
   await medir(cel, "Colación");
-  await dlg.getByRole("button", { name: "Yogur", exact: true }).click();
+  // Doble toque rápido en «Yogur» (verificación final): el primero lo pone y pasa al ítem 2, y el botón queda en el
+  // mismo lugar; el segundo no lo pone también ahí (la lista lo contaría doble).
+  await dlg.getByRole("button", { name: "Yogur", exact: true }).dblclick();
   await p.waitForTimeout(400);
+  await nubeHasta((N) => itemsDe(N.plan[JUE_COL]).some((x) => x?.alimentoId === "ali_yogur"));
+  await esperar(1500); // por si el segundo toque guardó después
+  const N0 = await nube();
+  ok("6c2 doble toque en «Yogur»: queda en un solo espacio", itemsDe(N0.plan[JUE_COL]).filter((x) => x?.alimentoId === "ali_yogur").length === 1, itemsDe(N0.plan[JUE_COL]));
+  ok("6c3 …y el ítem 2 sigue elegido y vacío", (await dlg.getByRole("button", { name: /Plátano/ }).count()) > 0 && !itemsDe(N0.plan[JUE_COL])[1]?.alimentoId, itemsDe(N0.plan[JUE_COL]));
   await dlg.getByRole("button", { name: "Plátano", exact: true }).click();
   await p.waitForTimeout(400);
   await dlg.getByRole("button", { name: "＋ Otro ítem" }).click();

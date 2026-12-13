@@ -368,9 +368,9 @@ await caso("de nuevo, y en el Menú", async () => {
   await p.locator('[aria-label^="Almuerzo:"]:visible').first().click();
   const m = dialogo(p);
   await m.waitFor();
-  await m.getByPlaceholder("🔎 Buscar receta…").fill("queque");
+  await m.getByPlaceholder(/Buscar receta/).fill("queque");
   ok("en el Menú se encuentra «Queque de plátano» buscando «queque»", await ver(m.getByRole("button", { name: /Queque de plátano/ })));
-  await m.getByPlaceholder("🔎 Buscar receta…").fill("porotos gra");
+  await m.getByPlaceholder(/Buscar receta/).fill("porotos gra");
   const baldosa = m.getByRole("button", { name: /Porotos granados/ });
   ok("en el Menú se encuentra buscando «porotos gra»", await ver(baldosa));
   await captura(p, "pared-9-menu-buscar");

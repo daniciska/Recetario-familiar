@@ -255,6 +255,35 @@ await caso("textos para mostrar", () => {
   ]);
 });
 
+seccion("10. Arreglos de la verificación final (H, T1, T2, F)");
+await caso("verificación final", () => {
+  // H: las comidas de puro texto tenían porciones que nunca se vieron (las de toda la familia).
+  const plan: PlanComidas = {
+    "2026-12-07|colacion": { ...it("ali_platano"), porciones: 2 },
+    "2026-12-08|colacion": { texto: "Yogur", porciones: 4 },
+    "2026-12-09|colacion": { texto: "Yogur", porciones: 4 },
+    "2026-12-10|colacion": { ...it("ali_manzana"), porciones: 3, mas: [{ texto: "Yogur" }] },
+    "2026-12-11|desayuno": { texto: "Yogur", porciones: 4 },
+  };
+  const r = convertirTexto(plan, "Yogur", A("ali_yogur"), { desde: "2026-12-01", alimentos: base });
+  igualJSON(
+    "H «Usar «Yogur» en 4 comidas»: las de puro texto pasan a las últimas porciones de su tipo (2 antes del martes, 3 antes del jueves); la que ya mostraba porciones (3) queda; sin otra de su tipo, las que tenía",
+    [r.n, r.plan["2026-12-08|colacion"].porciones, r.plan["2026-12-09|colacion"].porciones, r.plan["2026-12-10|colacion"].porciones, r.plan["2026-12-11|desayuno"].porciones],
+    [4, 2, 2, 3, 4],
+  );
+  const r2 = convertirTexto({ ...plan, "2026-12-08|colacion": { ...it("ali_agua"), porciones: 4, mas: [{ texto: "Yogur" }] } }, "Yogur", A("ali_yogur"), { desde: "2026-12-01", alimentos: base });
+  igual("…una comida con Agua (no se compra) y «Yogur» escrito no mostraba porciones: también pasa a las últimas usadas", r2.plan["2026-12-08|colacion"].porciones, 2);
+  // T1: una tabulación pegada de una planilla.
+  const tab: PlanComidas = { "2026-12-08|desayuno": { texto: "Pan\tamasado", porciones: 4 }, "2026-12-09|desayuno": { texto: "Pan amasado", porciones: 4 } };
+  const t = textosLibres(tab, base, { desde: "2026-12-01" });
+  igualJSON("T1 «Pan⇥amasado» y «Pan amasado» son el mismo texto (la tabulación separa palabras)", t.map((x) => [x.texto, x.clave, x.n]), [["Pan amasado", "pan amasado", 2]]);
+  igual("…y «Usar en 2 comidas» convierte las 2", convertirTexto(tab, t[0].texto, nuevoAlimento(t[0].texto, "ali_pa")!, { desde: "2026-12-01", alimentos: base }).n, 2);
+  // T2: sólo un emoji (o signos): no se ofrece (no puede ser el nombre de un alimento).
+  igual("T2 «🍎», «—» y «...» no se ofrecen en el aviso", textosLibres({ "2026-12-08|colacion": { texto: "🍎", porciones: 2, mas: [{ texto: "—" }, { texto: "..." }, { texto: "🍎 Manzana verde" }] } }, base, { desde: "2026-12-01" }).map((x) => x.texto), ["🍎 Manzana verde"]);
+  // F: el café de la lista sugerida.
+  igualJSON("F el café es «al gusto» (dura semanas; en la lista parte desmarcado)", [A("ali_cafe").porPersona, A("ali_cafe").unidad, resumenAlimento(A("ali_cafe"))], [null, "al gusto", "al gusto por persona"]);
+});
+
 fin();
 
 // (para el lector de tipos: Alimento se usa arriba)

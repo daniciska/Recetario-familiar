@@ -927,7 +927,7 @@ try {
     const celda = p.locator('button[aria-label^="Cena:"]').first();
     await celda.click();
     const d = dialogo(p);
-    await d.getByPlaceholder("🔎 Buscar receta…").fill("Pebre");
+    await d.getByPlaceholder(/Buscar receta/).fill("Pebre");
     await d.locator("button", { hasText: "Pebre" }).first().click();
     if (await ver(dialogo(p).getByRole("button", { name: "Listo" }), 1500)) await dialogo(p).getByRole("button", { name: "Listo" }).click();
     const etiqueta = await p.locator('button[aria-label^="Cena:"]').first().getAttribute("aria-label");

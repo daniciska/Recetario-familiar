@@ -23,7 +23,8 @@ import { sumarDias } from "./fechas";
  * Los alimentos con que parte toda familia (decisión del 13 dic 2026: la lista sugerida, editable y borrable). Los
  * ids son fijos («ali_platano»): así los equipos que todavía no guardaron alimentos y los que sí hablan de lo mismo.
  * Leche en tazas que se compra en litros, pan por unidad, jamón y queso en gramos, galletas en paquetes de 6 (la
- * familia ajusta los paquetes). Sólo el agua no se compra.
+ * familia ajusta los paquetes), café «al gusto» (dura varias semanas: en la lista parte desmarcado). Sólo el agua no
+ * se compra.
  */
 export const ALIMENTOS_BASE: readonly Readonly<Alimento>[] = Object.freeze(
   (
@@ -43,7 +44,8 @@ export const ALIMENTOS_BASE: readonly Readonly<Alimento>[] = Object.freeze(
       { id: "ali_barra_cereal", nombre: "Barra de cereal", emoji: "🌾", categoria: "Despensa", porPersona: 1, unidad: "unidad" },
       { id: "ali_jugo_caja", nombre: "Jugo en caja", emoji: "🧃", categoria: "Bebidas", porPersona: 1, unidad: "unidad" },
       { id: "ali_te", nombre: "Té", emoji: "🍵", categoria: "Bebidas", porPersona: 1, unidad: "unidad" },
-      { id: "ali_cafe", nombre: "Café", emoji: "☕", categoria: "Bebidas", porPersona: 1, unidad: "cdta" },
+      // El café dura varias semanas y no se compra por cucharadita: «al gusto» (parte desmarcado en la lista).
+      { id: "ali_cafe", nombre: "Café", emoji: "☕", categoria: "Bebidas", porPersona: null, unidad: "al gusto" },
       { id: "ali_agua", nombre: "Agua", emoji: "💧", categoria: "Bebidas", porPersona: 1, unidad: "taza", noComprar: true },
     ] as Alimento[]
   ).map((a) => Object.freeze({ ...a, ...(a.compra ? { compra: Object.freeze({ ...a.compra }) } : {}) })),
@@ -458,7 +460,8 @@ function textoSuelto(x: ItemComida, vivos: Map<string, Alimento>): string | null
  * Lo escrito a mano en el menú desde `desde` (en adelante) que podría ser un alimento: los textos distintos
  * (comparados sin tildes, mayúsculas ni espacios), con cuántas veces aparecen, sin los de comida entera ni comer en
  * otra parte («Sobras», «Comemos fuera», «Donde la abuela»: `esTextoSinCompra`), sin los marcados «No es un alimento»
- * (`ignorados`) y contando también los de un alimento que se borró (quedaron como texto). De más a menos veces.
+ * (`ignorados`), sin los que no tienen ninguna letra ni número («🍎») y contando también los de un alimento que se
+ * borró (quedaron como texto). De más a menos veces.
  */
 export function textosLibres(
   plan: PlanComidas,
@@ -475,9 +478,11 @@ export function textosLibres(
       if (!t || esTextoSinCompra(t)) continue;
       const clave = claveTexto(t);
       if (ignorados.has(clave)) continue;
+      // Como se muestra (y como parte el editor al convertirlo): sin invisibles ni espacios de sobra. Sin ninguna
+      // letra ni número («🍎», «—») no puede ser el nombre de un alimento: no se ofrece.
+      const forma = limpiarNombre(t);
+      if (!forma) continue;
       const g = grupos.get(clave) ?? { formas: new Map<string, number>(), n: 0, comidas: [] as string[] };
-      // Como se muestra (y como parte el editor al convertirlo): sin invisibles ni espacios de sobra.
-      const forma = limpiarNombre(t) || t.trim().replace(/\s+/g, " ");
       g.formas.set(forma, (g.formas.get(forma) ?? 0) + 1);
       g.n++;
       if (!g.comidas.includes(k)) g.comidas.push(k);
@@ -498,8 +503,11 @@ export function textosLibres(
 /**
  * «Usar «Yogur» en las 3 comidas donde está escrito»: cada espacio desde `desde` cuyo texto es ése (sin tildes,
  * mayúsculas ni espacios de sobra), sin receta y sin un alimento del catálogo, pasa a `{ alimentoId, texto: nombre }`.
- * Un solo cambio del plan (para `actualizar("plan", …)`: si otro equipo guardó antes, se vuelve a aplicar sobre lo
- * último). Tocarlo dos veces no cambia nada la segunda. `n`: cuántos espacios cambió.
+ * Una comida que era sólo texto tenía porciones que nunca se vieron (las de toda la familia, al escribirla): pasa a
+ * las últimas que se usaron en ese tipo de comida (`ultimasPorciones`, sin contar las que se convierten), como una
+ * comida nueva; si no hay ninguna, quedan las que tenía. Un solo cambio del plan (para `actualizar("plan", …)`: si
+ * otro equipo guardó antes, se vuelve a aplicar sobre lo último). Tocarlo dos veces no cambia nada la segunda. `n`:
+ * cuántos espacios cambió.
  */
 export function convertirTexto(
   plan: PlanComidas,
@@ -524,7 +532,24 @@ export function convertirTexto(
     fecha = k.split("|")[0];
     return f(x);
   });
+  if (r === plan) return { plan: r, n };
+  // Las comidas que cambiaron y no mostraban porciones (sin receta ni un alimento que se compra).
+  const catalogo = mapaAlimentos(op.alimentos);
+  const ocultas = Object.keys(r).filter((k) => r[k] !== plan[k] && !muestraPorciones(plan[k], catalogo));
+  if (!ocultas.length) return { plan: r, n };
+  const sinEllas: PlanComidas = { ...plan };
+  for (const k of ocultas) delete sinEllas[k];
+  for (const k of ocultas) {
+    const [f, tipo] = k.split("|");
+    const p = ultimasPorciones(sinEllas, tipo as TipoComida, f);
+    if (p != null && p !== r[k].porciones) r[k] = { ...r[k], porciones: p };
+  }
   return { plan: r, n };
+}
+
+/** ¿La comida mostraba sus porciones (👥)? Si tiene una receta o un alimento del catálogo que se compra. */
+function muestraPorciones(c: PlanComidas[string], vivos: ReadonlyMap<string, Alimento>): boolean {
+  return itemsLlenos(c).some((x) => !!x.recetaId || (!!x.alimentoId && !!vivos.get(x.alimentoId) && !vivos.get(x.alimentoId)!.noComprar));
 }
 
 // ---------- «No es un alimento» ----------

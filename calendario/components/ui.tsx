@@ -281,7 +281,7 @@ export function Segmentos<T extends string>({
 }
 
 /**
- * Sub-pestañas de una vista (Recetas: «📖 Recetas · 6», «🥛 Alimentos · 17», y después «📖 Palabras»). En el celular
+ * Sub-pestañas de una vista (Recetas: «🍲 Recetas · 6», «🥛 Alimentos · 17» y «📖 Palabras · 0»). En el celular
  * van a todo el ancho, del mismo ancho cada una; si no cabe el nombre con la cuenta (320 px con tres), la cuenta pasa
  * abajo y el emoji se esconde (consulta de contenedor), sin cortar el nombre.
  */
