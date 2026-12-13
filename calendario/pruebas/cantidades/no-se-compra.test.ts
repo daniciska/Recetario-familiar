@@ -28,7 +28,8 @@ import { RepositorioLocal, PREFIJO } from "../../lib/datos/repositorioLocal.ts";
 import { CLAVES } from "../../lib/datos/claves.ts";
 import { COLECCIONES_OPCIONALES } from "../../lib/datos/tipos.ts";
 import { estadoEjemplo } from "../../lib/ejemplo.ts";
-import type { Ajustes, Ingrediente, PlanComidas, Receta } from "../../lib/datos/tipos.ts";
+import type { Ajustes, EstadoApp, Ingrediente, PlanComidas, Receta } from "../../lib/datos/tipos.ts";
+import { ALIMENTOS_BASE } from "../../lib/alimentos.ts";
 import { caso, info, ok, seccion, terminar } from "../recetas/arnes.ts";
 
 type O = Record<string, any>;
@@ -155,7 +156,12 @@ igual("3.8 armarComida con un alimento", armarComida([{ alimentoId: "ali_te", te
 ok("3.9 un alimento no es «comida entera»", !esComidaEntera({ alimentoId: "ali_te", texto: "Té", porciones: 2 }, "once"));
 
 const sinColecciones = normalizarGuardado({ recetas: [] }, ajustes);
-ok("3.10 sin alimentos ni glosario guardados: las claves no existen (no se crean vacías)", !("alimentos" in sinColecciones) && !("glosario" in sinColecciones), Object.keys(sinColecciones));
+// Alimentos de la casa (13 dic 2026): sin guardar, el catálogo es la lista sugerida (los mismos ids en todos los equipos).
+ok(
+  "3.10 sin alimentos ni glosario guardados: los alimentos son la lista sugerida y el glosario no se crea",
+  mismo(sinColecciones.alimentos, ALIMENTOS_BASE) && !("glosario" in sinColecciones),
+  Object.keys(sinColecciones),
+);
 const conColecciones = normalizarGuardado(
   {
     alimentos: [
@@ -177,7 +183,11 @@ const conColecciones = normalizarGuardado(
 );
 igual("3.11 alimentos: válidos, sin ids repetidos, sin vacíos, y lo que no conoce (chico) se guarda", conColecciones.alimentos?.map((a) => a.id), ["ali_arroz", "ali_agua", "ali_neg"]);
 ok("3.12 …un campo futuro chico se conserva", (conColecciones.alimentos?.[0] as O)?.futuro?.x === 1, conColecciones.alimentos?.[0]);
-ok("3.13 …«No se compra» no es categoría de compra del alimento (queda Otros, con noComprar)", conColecciones.alimentos?.[1]?.categoria === "Otros" && conColecciones.alimentos?.[1]?.noComprar === true, conColecciones.alimentos?.[1]);
+ok(
+  "3.13 …«No se compra» no es categoría de compra del alimento (la adivina por el nombre, con noComprar)",
+  conColecciones.alimentos?.[1]?.categoria === "Bebidas" && conColecciones.alimentos?.[1]?.noComprar === true,
+  conColecciones.alimentos?.[1],
+);
 const pan = conColecciones.alimentos?.[2] as O;
 ok("3.14 …cantidad negativa → sin cantidad; unidad inventada → «unidad»; «trae» negativo fuera; campo enorme fuera", pan.porPersona === null && pan.unidad === "unidad" && pan.compra?.trae === undefined && !("enorme" in pan), pan);
 igual("3.15 glosario: válidos; cantidad 0 fuera; subrayar:false se guarda", conColecciones.glosario, [
@@ -188,7 +198,8 @@ const muchos = normalizarGuardado({ alimentos: Array.from({ length: 700 }, (_, i
 ok("3.16 como mucho 500 alimentos", muchos.alimentos?.length === 500);
 ok("3.17 alimentos que no es una lista → lista vacía (pero la clave existe)", JSON.stringify(normalizarGuardado({ alimentos: "dañado" }, ajustes).alimentos) === "[]");
 
-const ej = estadoEjemplo();
+// Un respaldo de antes: el ejemplo sin los alimentos de la casa (el de ahora los trae).
+const { alimentos: _sinAlimentos, ...ej } = estadoEjemplo();
 const respViejo = normalizarRespaldo(json({ ...ej, recetas: [json(VIEJA)] }), ajustes);
 // El agua de la llave y el hielo de un respaldo de antes pasan a «No se compra» (como los guardaría la versión de
 // ahora); el agua mineral sigue en Bebidas y la harina en Despensa.
@@ -425,14 +436,19 @@ await caso("6", async () => {
   const base = { ...estadoEjemplo(), alimentos: [{ id: "ali_1", nombre: "Arroz", emoji: "🍚", categoria: "Despensa" as const, porPersona: 80, unidad: "g" as const }], glosario: [] };
   await local.reemplazarTodo(base);
   ok("6.1 se guardan alimentos y glosario en el equipo", memoria.has(PREFIJO + "alimentos") && memoria.has(PREFIJO + "glosario"));
-  const respaldoViejo = estadoEjemplo(); // sin alimentos ni glosario
-  await local.reemplazarTodo(respaldoViejo);
+  const { alimentos: _a, ...respaldoViejo } = estadoEjemplo(); // sin alimentos ni glosario
+  await local.reemplazarTodo(respaldoViejo as EstadoApp);
   const cargado = await local.cargar();
   ok("6.2 reemplazar todo con un respaldo de antes no borra los alimentos del equipo", cargado?.alimentos?.[0]?.nombre === "Arroz" && Array.isArray(cargado?.glosario), cargado && Object.keys(cargado));
   memoria.clear();
-  await local.reemplazarTodo(estadoEjemplo());
+  const { alimentos: _b, ...sinAlimentos } = estadoEjemplo();
+  await local.reemplazarTodo(sinAlimentos as EstadoApp);
   const sin = await local.cargar();
   ok("6.3 un equipo que nunca tuvo alimentos no inventa la colección", !memoria.has(PREFIJO + "alimentos") && sin !== null && !("alimentos" in sin), sin && Object.keys(sin));
+  ok("6.3b …y al leerlo ve la lista sugerida (sin guardarla)", mismo(normalizarGuardado(sin!, ajustes).alimentos, ALIMENTOS_BASE) && !memoria.has(PREFIJO + "alimentos"));
+  memoria.clear();
+  await local.reemplazarTodo(estadoEjemplo());
+  ok("6.3c el ejemplo de ahora trae su copia de la lista sugerida", mismo((await local.cargar())?.alimentos, ALIMENTOS_BASE));
 });
 
 // ---------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 import { normalizarGuardado, normalizarRespaldo } from "@/lib/datos/normalizar";
 import { estadoEjemplo } from "@/lib/ejemplo";
 import { itemsDe } from "@/lib/comidas";
-import { revincularAlimentos } from "@/lib/respaldo";
+import { textosLibres } from "@/lib/alimentos";
 import type { Alimento, PlanComidas } from "@/lib/datos/tipos";
 import { planViejo } from "./viejo";
 import { caso, fin, igual, igualJSON, json, ok, seccion } from "./comun";
@@ -113,35 +113,32 @@ await caso("porciones del plan y ids únicos", () => {
   igual("un «-2» que ya existe no se repite", tres, ["p", "p-3", "p-2"]);
 });
 
-// Ronda 3: un respaldo de antes de los alimentos de la casa (esquema 2) guardó el menú sin `alimentoId` (un
-// equipo viejo lo descarta y deja sólo el nombre en `texto`). Al cargarlo, «Yogur» vuelve a su alimento por el
-// nombre, como el agua vuelve a «No se compra».
+// Alimentos de la casa (13 dic 2026): lo escrito a mano NO se convierte solo, tampoco al cargar un respaldo de antes
+// (antes, «Yogur» volvía a su alimento por el nombre: revincularAlimentos, que ya no existe). Queda como texto y
+// Alimentos lo ofrece («Convertir en alimento» / «Usar el alimento»): textosLibres.
 seccion("Respaldo viejo: los alimentos del menú");
-await caso("revincularAlimentos", () => {
+await caso("respaldo sin alimentos", () => {
   const alimentos: Alimento[] = [
     { id: "ali-yogur", nombre: "Yogur", emoji: "🥛", categoria: "Lácteos y huevos", porPersona: 1, unidad: "unidad" },
-    { id: "ali-pan", nombre: "Pan amasado", emoji: "🍞", categoria: "Panadería", porPersona: 2, unidad: "unidad" },
     { id: "ali-te-1", nombre: "Té", emoji: "🍵", categoria: "Despensa", porPersona: 1, unidad: "unidad" },
     { id: "ali-te-2", nombre: "te", emoji: "🍵", categoria: "Despensa", porPersona: 1, unidad: "unidad" },
   ];
   const viejo: PlanComidas = {
-    "2026-12-12|once": { texto: "Yogur", porciones: 4, mas: [{ texto: "  pan  AMASADO " }, null, { texto: "Pan" }, { recetaId: "r1", texto: "Yogur" }] },
+    "2026-12-12|once": { texto: "Yogur", porciones: 4, mas: [{ texto: "  yogur " }, null, { recetaId: "r1", texto: "Yogur" }] },
     "2026-12-12|desayuno": { texto: "Té", porciones: 2 },
-    "2026-12-12|almuerzo": { recetaId: "r1", porciones: 4 },
-    "2026-12-12|cena": { texto: "Yogur", alimentoId: "otro", porciones: 4 },
   };
-  const antes = JSON.stringify(viejo);
-  const r = revincularAlimentos(viejo, alimentos);
-  igualJSON("el primer espacio vuelve a su alimento", r["2026-12-12|once"].alimentoId, "ali-yogur");
-  igualJSON("en «mas», sin tildes ni mayúsculas ni espacios de más", r["2026-12-12|once"].mas?.[0], { texto: "  pan  AMASADO ", alimentoId: "ali-pan" });
-  igualJSON("un espacio vacío sigue vacío", r["2026-12-12|once"].mas?.[1], null);
-  igualJSON("otro nombre («Pan» no es «Pan amasado») queda como texto", r["2026-12-12|once"].mas?.[2], { texto: "Pan" });
-  igualJSON("con receta no se toca", r["2026-12-12|once"].mas?.[3], { recetaId: "r1", texto: "Yogur" });
-  ok("dos alimentos con el mismo nombre: no se adivina", !r["2026-12-12|desayuno"].alimentoId, r["2026-12-12|desayuno"]);
-  igualJSON("una receta queda igual", r["2026-12-12|almuerzo"], viejo["2026-12-12|almuerzo"]);
-  igualJSON("un alimento que ya tenía se conserva", r["2026-12-12|cena"].alimentoId, "otro");
-  igual("no cambia lo que recibe", JSON.stringify(viejo), antes);
-  igualJSON("sin alimentos, igual", revincularAlimentos(viejo, []), viejo);
+  const { alimentos: _a, ...sinAlimentos } = estadoEjemplo();
+  const r = normalizarRespaldo(json({ ...sinAlimentos, plan: viejo }), base);
+  ok("se carga", "estado" in r);
+  if (!("estado" in r)) return;
+  ok("sin la clave de alimentos: al cargarlo se conservan los de ahora", !("alimentos" in r.estado));
+  igualJSON("el menú queda como texto (no se adivina el alimento)", r.estado.plan["2026-12-12|once"], viejo["2026-12-12|once"]);
+  const libres = textosLibres(r.estado.plan, alimentos, { desde: "2026-12-01" });
+  igualJSON(
+    "Alimentos los ofrece: «Yogur» (2 veces, con el alimento que ya existe) y «Té» (dos alimentos con ese nombre: no se adivina)",
+    libres.map((t) => [t.texto, t.n, t.alimentoId ?? null]),
+    [["Yogur", 2, "ali-yogur"], ["Té", 1, null]],
+  );
 });
 
 fin();

@@ -109,7 +109,8 @@ await caso("familia", () => {
   ok("son opcionales (si no vienen, se conservan) y claves de datos", ["regalones", "energia"].every((c) => (COLECCIONES_OPCIONALES as readonly string[]).includes(c) && (CLAVES as readonly string[]).includes(c)));
   const f = familiaNueva("Familia Pérez", ["Ana", "Juan"], ajustes);
   ok("familia nueva: regalones y energía vacíos (no hereda los de este equipo)", f.regalones?.length === 0 && f.energia?.length === 0);
-  ok("familia nueva: todas las opcionales vacías", COLECCIONES_OPCIONALES.every((c) => Array.isArray(f[c]) && f[c]!.length === 0));
+  // Alimentos de la casa (13 dic 2026): menos los alimentos, que parten con la lista sugerida (opcionalesNuevas).
+  ok("familia nueva: todas las opcionales con valor; vacías menos los alimentos", COLECCIONES_OPCIONALES.every((c) => Array.isArray(f[c]) && (c === "alimentos" ? f[c]!.length > 0 : f[c]!.length === 0)));
   igual("opcionalesVacias trae todas las opcionales (lo usa «Volver a los datos de ejemplo»)", Object.keys(opcionalesVacias()).sort(), [...COLECCIONES_OPCIONALES].sort());
   ok("los datos de ejemplo NO traen regalones (apagado)", !("regalones" in ej) && !("energia" in ej) && regalonesActivos(ej).length === 0);
   const volver = { ...ej, ...opcionalesVacias() };

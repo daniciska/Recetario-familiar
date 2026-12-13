@@ -476,7 +476,8 @@ export function textosLibres(
       const clave = claveTexto(t);
       if (ignorados.has(clave)) continue;
       const g = grupos.get(clave) ?? { formas: new Map<string, number>(), n: 0, comidas: [] as string[] };
-      const forma = t.trim().replace(/\s+/g, " ");
+      // Como se muestra (y como parte el editor al convertirlo): sin invisibles ni espacios de sobra.
+      const forma = limpiarNombre(t) || t.trim().replace(/\s+/g, " ");
       g.formas.set(forma, (g.formas.get(forma) ?? 0) + 1);
       g.n++;
       if (!g.comidas.includes(k)) g.comidas.push(k);

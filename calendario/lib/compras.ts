@@ -719,7 +719,8 @@ export function textosSinCantidad(
   for (const [tipo, comida] of entradasDeSemana(plan, lunes)) {
     for (const item of itemsLlenos(comida)) {
       if (item.recetaId || (item.alimentoId && porAlimento.has(item.alimentoId))) continue;
-      const t = (item.texto ?? "").replace(/\s+/g, " ").trim();
+      // Sin invisibles (de formato o de control; la unión de emojis se respeta) ni espacios de sobra.
+      const t = (item.texto ?? "").replace(/(?!\u200d)\p{Cf}|\p{Cc}/gu, "").replace(/\s+/g, " ").trim();
       if (!t || esTextoSinCompra(t)) continue;
       const k = claveTexto(t);
       const nombre = claveIngrediente(k);
