@@ -1,7 +1,9 @@
 // Revisa y repara datos que vienen de afuera (localStorage o un respaldo), para que un archivo
 // mal formado o de otra versión nunca deje la app caída.
 
-import { CATEGORIAS, CATEGORIAS_INGREDIENTE, UNIDADES, esAguaDeLaCasa } from "../compras";
+import { CATEGORIAS, CATEGORIAS_INGREDIENTE, NO_SE_COMPRA, UNIDADES, adivinarCategoria, esAguaDeLaCasa } from "../compras";
+import { claveTexto } from "../comidas";
+import { MAX_IGNORADOS, alimentosBase, limpiarNombre } from "../alimentos";
 import { MAXIMO } from "../cantidades";
 import { colorPastel } from "../colores";
 import { canonico } from "../eventos";
@@ -107,7 +109,27 @@ function ajustes(x: unknown, base: Ajustes): Ajustes {
     nocheDesde: hora(x.nocheDesde) ?? base.nocheDesde,
     nocheHasta: hora(x.nocheHasta) ?? base.nocheHasta,
     pin: typeof x.pin === "string" && /^fnv1a:[0-9a-f]{8}$/.test(x.pin) ? x.pin : undefined,
+    ...textosIgnorados(x.textosIgnorados),
   };
+}
+
+/**
+ * «No es un alimento» (lib/alimentos.ts): textos limpios (≤ 60 letras), sin repetir (sin tildes ni mayúsculas), los
+ * últimos 200. Sin la clave si no hay ninguno.
+ */
+function textosIgnorados(x: unknown): Pick<Ajustes, "textosIgnorados"> {
+  if (!Array.isArray(x)) return {};
+  const vistos = new Set<string>();
+  const r: string[] = [];
+  for (const y of x.slice(-5 * MAX_IGNORADOS)) {
+    if (typeof y !== "string") continue;
+    const t = [...y.replace(/\s+/g, " ").trim()].slice(0, 60).join("").trim();
+    const k = claveTexto(t);
+    if (!k || vistos.has(k)) continue;
+    vistos.add(k);
+    r.push(t);
+  }
+  return r.length ? { textosIgnorados: r.slice(-MAX_IGNORADOS) } : {};
 }
 
 function miembro(x: unknown): Miembro | null {
@@ -333,10 +355,11 @@ function movimiento(x: unknown): MovimientoEstrellas | null {
 
 // ---------- Colecciones previstas (esquema de datos 3): alimentos y glosario ----------
 //
-// Todavía no tienen pantallas: la etapa siguiente las usa. Aquí se revisan los campos que ya se conocen y se
-// CONSERVAN los demás (texto, número, sí/no o algo chico), para que un equipo con esta versión no borre lo que
-// agregue la siguiente al cargar un respaldo o subir lo de este equipo. Sin valor (nunca se guardaron) quedan
-// sin valor: no se tocan al reemplazar todo.
+// Los alimentos de la casa ya tienen su lógica (lib/alimentos.ts); las palabras de la familia, todavía no. Aquí se
+// revisan los campos que ya se conocen y se CONSERVAN los demás (texto, número, sí/no o algo chico), para que un
+// equipo con esta versión no borre lo que agregue la siguiente al cargar un respaldo o subir lo de este equipo. Sin
+// valor (nunca se guardaron) quedan sin valor en un respaldo: no se tocan al reemplazar todo. Lo guardado sin
+// alimentos los toma de la lista sugerida (ver normalizarGuardado).
 
 const MAX_PREVISTAS = 500;
 const CLAVE_EXTRA = /^[a-zA-Z][a-zA-Z0-9_]{0,40}$/;
@@ -365,24 +388,40 @@ function previstas<T extends { id: string }>(x: unknown, f: (y: unknown) => T | 
 
 const CAMPOS_ALIMENTO = ["id", "nombre", "emoji", "categoria", "porPersona", "unidad", "compra", "noComprar"] as const;
 
+/** Hasta `max` unidades de código sin cortar un emoji por la mitad. */
+function sinCortar(t: string, max: number): string {
+  let r = "";
+  for (const c of t) {
+    if (r.length + c.length > max) break;
+    r += c;
+  }
+  return r;
+}
+
+/**
+ * Un alimento de la casa (lib/alimentos.ts), reparado: nombre limpio (sin invisibles, ≤ 60) y obligatorio; categoría
+ * de Compras válida o adivinada por el nombre («No se compra» no es categoría de un alimento: pasa a `noComprar`);
+ * cantidad por persona más que 0 y hasta 1.000 (si no, «al gusto»); `trae` de 1 a 1.000.
+ */
 function alimento(x: unknown): Alimento | null {
   if (!esObj(x)) return null;
-  const nombre = corto(x.nombre, 60);
+  const nombre = limpiarNombre(x.nombre);
   if (!nombre) return null;
   const unidad = unidadOk(x.unidad) ?? "unidad";
   const pp = num(x.porPersona);
   const compraUnidad = esObj(x.compra) ? unidadOk(x.compra.unidad) : undefined;
   const trae = esObj(x.compra) ? num(x.compra.trae) : null;
+  const noSeCompra = x.categoria === NO_SE_COMPRA;
   return {
     ...(extras(x, CAMPOS_ALIMENTO) as Partial<Alimento>),
     id: id(x.id, "ali"),
     nombre,
-    emoji: txt(x.emoji, "🍽️").slice(0, 16) || "🍽️",
-    categoria: CATEGORIAS_OK.has(x.categoria as string) ? (x.categoria as CategoriaCompra) : "Otros",
-    porPersona: unidad === "al gusto" || pp == null || pp < 0 || pp > 1000 ? null : pp,
+    emoji: sinCortar(txt(x.emoji).trim(), 16) || "🍽️",
+    categoria: CATEGORIAS_OK.has(x.categoria as string) ? (x.categoria as CategoriaCompra) : adivinarCategoria(nombre),
+    porPersona: unidad === "al gusto" || pp == null || pp <= 0 || pp > 1000 ? null : pp,
     unidad,
-    ...(compraUnidad ? { compra: { unidad: compraUnidad, ...(trae && trae > 0 && trae <= 1000 ? { trae } : {}) } } : {}),
-    ...(x.noComprar === true ? { noComprar: true as const } : {}),
+    ...(compraUnidad && compraUnidad !== "al gusto" ? { compra: { unidad: compraUnidad, ...(trae && trae > 0 && trae <= 1000 ? { trae } : {}) } } : {}),
+    ...(x.noComprar === true || noSeCompra ? { noComprar: true as const } : {}),
   };
 }
 
@@ -487,7 +526,9 @@ function colPrevistas(
 /**
  * Lo que está guardado en este equipo, reparado elemento por elemento. Una colección que falte o
  * esté dañada queda vacía (nunca se mezcla con los datos de ejemplo); los ajustes toman los valores
- * por defecto que falten.
+ * por defecto que falten. La excepción son los alimentos de la casa: si nunca se guardaron (falta la clave), son
+ * la lista sugerida (ALIMENTOS_BASE, con sus ids fijos), así todos los equipos de la familia ven el mismo catálogo
+ * antes del primer cambio; si se guardó una lista vacía, queda vacía.
  */
 export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknown>>, ajustesBase: Ajustes, ahora: number = Date.now()): EstadoApp {
   const miembros = lista(crudo.miembros, miembro);
@@ -503,6 +544,7 @@ export function normalizarGuardado(crudo: Partial<Record<keyof EstadoApp, unknow
     premios: idsUnicos(lista(crudo.premios, premio)),
     estrellas: lista(crudo.estrellas, movimiento),
     ...colPrevistas(crudo, Array.isArray(crudo.miembros) ? new Set(miembros.map((m) => m.id)) : null, ahora),
+    ...(crudo.alimentos == null ? { alimentos: alimentosBase() } : {}),
   };
 }
 

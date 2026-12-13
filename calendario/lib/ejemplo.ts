@@ -3,6 +3,7 @@ import { adivinarCategoria } from "./compras";
 import { armarComida, claveComida } from "./comidas";
 import { hoy, lunesDe, sumarDias } from "./fechas";
 import { COLORES_MIEMBRO } from "./colores";
+import { ALIMENTOS_BASE, alimentosBase, itemDeAlimento } from "./alimentos";
 
 let n = 0;
 export function nuevoId(prefijo = "id"): string {
@@ -216,26 +217,29 @@ export function estadoEjemplo(): EstadoApp {
 
   const plan: EstadoApp["plan"] = {};
   const ahoraIso = new Date().toISOString();
-  // Cada ítem es un id de receta ("rec_…"), un texto o null (espacio vacío), en el orden de
-  // ESPACIOS_COMIDA (almuerzo: proteína, carbohidrato, verduras, postre).
+  // Cada ítem es un id de receta ("rec_…"), un alimento de la lista sugerida ("ali_…"), un texto o null (espacio
+  // vacío), en el orden de ESPACIOS_COMIDA (almuerzo: proteína, carbohidrato, verduras, postre). Los alimentos van en
+  // desayunos y colaciones (suman a la lista de compras); «Pan con palta», «Fruta picada» o «Sándwich de quesillo»
+  // quedan escritos a mano, como los escribiría la familia.
+  const alimento = (id: string) => itemDeAlimento(ALIMENTOS_BASE.find((a) => a.id === id)!);
   const poner = (dia: number, tipo: TipoComida, items: (string | null)[], porciones = 4) => {
     const c = armarComida(
-      items.map((x) => (x === null ? null : x.startsWith("rec_") ? { recetaId: x } : { texto: x })),
+      items.map((x) => (x === null ? null : x.startsWith("rec_") ? { recetaId: x } : x.startsWith("ali_") ? alimento(x) : { texto: x })),
       porciones,
     );
     if (c) plan[claveComida(d(dia), tipo)] = c;
   };
-  poner(0, "desayuno", ["Pan con palta", "Plátano", "Leche", "Té"]);
-  poner(0, "colacion", ["Manzana", "Mandarina", "Galletas"], 2);
+  poner(0, "desayuno", ["Pan con palta", "ali_platano", "ali_leche", "ali_te"]);
+  poner(0, "colacion", ["ali_manzana", "ali_mandarina", "ali_galletas"], 2);
   // El charquicán ya trae la carne, la papa y las verduras.
   poner(0, "almuerzo", ["rec_charquican", null, "Ensalada de tomate", "Fruta"]);
   poner(1, "almuerzo", ["rec_cazuela"]);
   poner(1, "cena", ["Huevos revueltos", "Pan", "Ensalada"]);
-  poner(2, "colacion", ["Plátano", "Uvas", "Sándwich de quesillo"], 2);
+  poner(2, "colacion", ["ali_platano", "ali_uvas", "Sándwich de quesillo"], 2);
   poner(2, "cena", ["rec_porotos_riendas", null, "Ensalada chilena"]);
   poner(3, "almuerzo", ["Sobras de porotos"]);
   poner(4, "once", ["rec_sopaipillas"]);
-  poner(5, "desayuno", ["rec_tostadas_palta", "Fruta picada", "Yogur", "Café"]);
+  poner(5, "desayuno", ["rec_tostadas_palta", "Fruta picada", "ali_yogur", "ali_cafe"]);
   poner(5, "almuerzo", ["rec_pastel_choclo", null, "Ensalada chilena", "Jalea"], 6);
   poner(6, "almuerzo", ["Donde la abuela 👵"]);
   poner(6, "once", ["rec_tostadas_palta"]);
@@ -304,5 +308,7 @@ export function estadoEjemplo(): EstadoApp {
       { id: nuevoId("est"), miembroId: m.sofi, cantidad: 12, motivo: "Semana pasada", fecha: ahoraIso },
       { id: nuevoId("est"), miembroId: m.tomi, cantidad: 7, motivo: "Semana pasada", fecha: ahoraIso },
     ],
+    // La lista sugerida (una copia: la familia la cambia). Las palabras y los regalones parten sin valor.
+    alimentos: alimentosBase(),
   };
 }

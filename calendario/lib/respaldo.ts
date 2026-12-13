@@ -1,6 +1,6 @@
-import { sinTildes } from "./compras";
+import { alimentosBase } from "./alimentos";
 import { CLAVES } from "./datos/claves";
-import type { Alimento, ClaveColeccion, EstadoApp, ItemComida, PlanComidas } from "./datos/tipos";
+import { COLECCIONES_OPCIONALES, type ClaveColeccion, type EstadoApp } from "./datos/tipos";
 import { hoy } from "./fechas";
 
 /** Cómo se nombra cada colección en los avisos («No se pudo guardar el menú»). */
@@ -35,31 +35,15 @@ export function cambiadasDesde(cargado: EstadoApp, ahora: EstadoApp): ClaveColec
 }
 
 /**
- * Un respaldo de antes de los alimentos de la casa (esquema 2) guardó el menú sin `alimentoId`: un equipo con esa
- * versión lo descarta y deja sólo el nombre en `texto`. Al cargarlo, cada espacio sin receta ni alimento cuyo texto
- * es el nombre de un alimento de ahora (sin tildes, mayúsculas ni espacios de más) vuelve a ese alimento, como el
- * agua de la llave vuelve a «No se compra». Si dos alimentos se llaman igual no se adivina. No cambia lo que recibe.
+ * Lo que «↩ Deshacer» devuelve después de reemplazar todo con `nuevo` (un respaldo, el ejemplo): lo de ahora. Al
+ * reemplazar todo, una colección que no viene se conserva; si lo nuevo la trae y aquí nunca se guardó, deshacer la
+ * deja como estaba: sin palabras ni regalones, y los alimentos con la lista sugerida (lo que se veía).
  */
-export function revincularAlimentos(plan: PlanComidas, alimentos: readonly Alimento[]): PlanComidas {
-  const clave = (t: string) => sinTildes(t).replace(/\s+/g, " ").trim();
-  const porNombre = new Map<string, string | null>();
-  for (const a of alimentos) {
-    const k = clave(a.nombre);
-    if (k) porNombre.set(k, porNombre.has(k) ? null : a.id);
-  }
-  if (!porNombre.size) return plan;
-  const unir = <T extends ItemComida>(x: T): T => {
-    if (x.recetaId || x.alimentoId || !x.texto) return x;
-    const id = porNombre.get(clave(x.texto));
-    return id ? { ...x, alimentoId: id } : x;
-  };
-  const r: PlanComidas = {};
-  for (const [k, c] of Object.entries(plan)) {
-    const mas = c.mas?.map((x) => (x ? unir(x) : x));
-    const nueva = unir(c);
-    r[k] = mas && mas.some((x, i) => x !== c.mas![i]) ? { ...nueva, mas } : nueva;
-  }
-  return r;
+export function antesDeReemplazar(estado: EstadoApp, nuevo: EstadoApp): EstadoApp {
+  const antes: EstadoApp = { ...estado };
+  for (const c of COLECCIONES_OPCIONALES)
+    if (antes[c] === undefined && nuevo[c] !== undefined) (antes as unknown as Record<string, unknown>)[c] = c === "alimentos" ? alimentosBase() : [];
+  return antes;
 }
 
 /**

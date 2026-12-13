@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { TecladoPin, codigoDestrabe, huellaPin, useCandado, usePedirPinEnEquipo } from "@/lib/candado";
 import type { EstadoApp, Miembro, Tema } from "@/lib/datos/tipos";
-import { COLECCIONES_OPCIONALES, opcionalesVacias } from "@/lib/datos/tipos";
 import { normalizarRespaldo } from "@/lib/datos/normalizar";
 import { nombreFamiliaVisible } from "@/lib/datos/nube";
 import { COLORES_MIEMBRO, EMOJIS_MIEMBRO, estadoEjemplo, nuevoId } from "@/lib/ejemplo";
-import { DESHACER_RESPALDO_MS, cambiadasDesde, descargarRespaldo, deshacerSalvo, listaNombres, revincularAlimentos, vencerDeshacer } from "@/lib/respaldo";
+import { DESHACER_RESPALDO_MS, antesDeReemplazar, cambiadasDesde, descargarRespaldo, deshacerSalvo, listaNombres, vencerDeshacer } from "@/lib/respaldo";
+import { opcionalesNuevas } from "@/lib/familiaNueva";
 import { TEXTO_GRANDE } from "@/lib/store";
 import { sinEnergiaDe, sinRegalon } from "@/lib/regalones";
 import type { ClaveColeccion } from "@/lib/datos/tipos";
@@ -82,9 +82,8 @@ export default function VistaAjustes() {
   /** Reemplaza todo y deja «Deshacer» a mano. */
   const reemplazar = async (nuevo: EstadoApp, listo: string, fallo: string) => {
     // Al reemplazar todo, una colección que no viene se conserva (alimentos y palabras de la familia,
-    // esquema 3): si lo nuevo la trae y aquí no había, «Deshacer» la deja vacía, como estaba.
-    const antes: EstadoApp = { ...estado };
-    for (const c of COLECCIONES_OPCIONALES) if (antes[c] === undefined && nuevo[c] !== undefined) antes[c] = [];
+    // esquema 3): si lo nuevo la trae y aquí no había, «Deshacer» la deja como estaba (ver antesDeReemplazar).
+    const antes = antesDeReemplazar(estado, nuevo);
     const ok = await reemplazarTodo(nuevo);
     setAnterior(ok ? antes : null);
     setCargado(ok ? actual() : null);
@@ -123,11 +122,10 @@ export default function VistaAjustes() {
   };
 
   const cargarRespaldo = (respaldo: EstadoApp) => {
-    // Un respaldo de antes de los alimentos de la casa (no los trae) dejó el menú sin `alimentoId`: «Yogur» vuelve
-    // a su alimento por el nombre, con los alimentos que la familia tiene ahora (se conservan al cargarlo).
-    const nuevo = respaldo.alimentos === undefined ? { ...respaldo, plan: revincularAlimentos(respaldo.plan, actual().alimentos ?? []) } : respaldo;
+    // Un respaldo de antes de los alimentos de la casa no los trae: se conservan los de ahora. Lo escrito a mano en
+    // su menú («Yogur») queda como texto: no se convierte solo (Recetas → Alimentos ofrece convertirlo).
     return reemplazar(
-      nuevo,
+      respaldo,
       nube ? "✓ Respaldo cargado en todos los equipos." : "✓ Respaldo cargado.",
       nube
         ? "No se pudo cargar: no hay conexión con la nube. Tus datos siguen como estaban."
@@ -299,10 +297,10 @@ export default function VistaAjustes() {
                     onClick={async () => {
                       const ejemplo = estadoEjemplo();
                       setConfirmarReset(false);
-                      // «Borrar todo» también vacía los alimentos, las palabras de la familia y los regalones (si no
-                      // vienen, se conservan). El ejemplo no trae regalones: quedan apagados.
+                      // «Borrar todo» también vacía las palabras de la familia y los regalones, y los alimentos vuelven
+                      // a la lista sugerida (si no vienen, se conservan). El ejemplo no trae regalones: quedan apagados.
                       await reemplazar(
-                        { ...ejemplo, ...opcionalesVacias(), ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } },
+                        { ...ejemplo, ...opcionalesNuevas(), ajustes: { ...ejemplo.ajustes, pin: estado.ajustes.pin } },
                         "✓ Datos de ejemplo restaurados.",
                         "No se pudo guardar en este equipo.",
                       );

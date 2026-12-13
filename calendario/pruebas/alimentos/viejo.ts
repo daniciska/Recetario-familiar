@@ -1,0 +1,586 @@
+// Copia de lib/compras.ts tal como estaba antes de los alimentos (13 dic 2026, publicado con los Regalones).
+// Sólo para la prueba al azar de pruebas/alimentos/lista.test.ts: sin alimentos, generarLista tiene que dar lo mismo.
+// No se usa en la app.
+
+import type {
+  CategoriaCompra,
+  CategoriaIngrediente,
+  ComidaPlanificada,
+  ItemCompra,
+  PlanComidas,
+  Receta,
+  Unidad,
+} from "../../lib/datos/tipos";
+import { diasDeSemana } from "../../lib/fechas";
+import { claveComida, itemsLlenos } from "../../lib/comidas";
+import { textoCantidad } from "../../lib/cantidades";
+
+export { claveComida, textoCantidad };
+
+export const CATEGORIAS: { nombre: CategoriaCompra; emoji: string }[] = [
+  { nombre: "Verduras y frutas", emoji: "🥬" },
+  { nombre: "Carnes y pescados", emoji: "🥩" },
+  { nombre: "Lácteos y huevos", emoji: "🧀" },
+  { nombre: "Panadería", emoji: "🥖" },
+  { nombre: "Despensa", emoji: "🥫" },
+  { nombre: "Condimentos y especias", emoji: "🧂" },
+  { nombre: "Congelados", emoji: "🧊" },
+  { nombre: "Bebidas", emoji: "🧃" },
+  { nombre: "Aseo y hogar", emoji: "🧽" },
+  { nombre: "Otros", emoji: "🛒" },
+];
+
+/** Lo que «Generar lista» se salta: el agua de la llave y el hielo de la casa. Sólo para ingredientes. */
+export const NO_SE_COMPRA = "No se compra" as const;
+
+/** Las categorías del selector de un ingrediente: las de Compras y, al final, «No se compra». */
+export const CATEGORIAS_INGREDIENTE: { nombre: CategoriaIngrediente; emoji: string }[] = [
+  ...CATEGORIAS,
+  { nombre: NO_SE_COMPRA, emoji: "🚰" },
+];
+
+export const UNIDADES: { valor: Unidad; nombre: string }[] = [
+  { valor: "g", nombre: "g" },
+  { valor: "kg", nombre: "kg" },
+  { valor: "ml", nombre: "ml" },
+  { valor: "l", nombre: "litros" },
+  { valor: "unidad", nombre: "unidades" },
+  { valor: "taza", nombre: "tazas" },
+  { valor: "cda", nombre: "cucharadas" },
+  { valor: "cdta", nombre: "cucharaditas" },
+  { valor: "diente", nombre: "dientes" },
+  { valor: "atado", nombre: "atados" },
+  { valor: "lata", nombre: "latas" },
+  { valor: "paquete", nombre: "paquetes" },
+  { valor: "pizca", nombre: "pizca" },
+  { valor: "al gusto", nombre: "al gusto" },
+];
+
+/**
+ * Palabras clave → categoría, con nombres chilenos.
+ * Cada palabra calza también en plural ("papa" → "papas", "limón" → "limones").
+ * Con "*" al final calza como raíz ("congelad*" → congelado, congeladas…).
+ */
+const DICCIONARIO: [CategoriaCompra, string[]][] = [
+  ["Congelados", ["congelad*", "helado", "arvejas congeladas", "humita", "hielo"]],
+  [
+    "Lácteos y huevos",
+    [
+      "leche", "queso", "quesillo", "mantequilla", "crema", "yogur", "yogurt", "yoghurt", "manjar", "huevo",
+      "margarina", "mozzarella", "ricotta", "leche condensada", "leche evaporada",
+    ],
+  ],
+  [
+    "Carnes y pescados",
+    [
+      "carne", "pollo", "posta", "osobuco", "plateada", "lomo", "pulpa", "cerdo", "chuleta",
+      "longaniza", "chorizo", "tocino", "jamón", "salchicha", "vienesa", "pescado", "merluza",
+      "reineta", "salmón", "jurel", "atún", "camarón", "pino", "molida", "costilla", "costillar",
+      "trutro", "pechuga", "vacuno", "congrio", "corvina", "chorito", "macha", "almeja", "ostión",
+      "jaiba", "loco", "pulpo", "calamar", "marisco", "pavo", "asiento", "tapapecho",
+      "sobrecostilla", "huachalomo", "malaya", "pernil", "prieta", "panceta", "salame",
+      "hamburguesa", "filete", "abastero", "punta de ganso", "lomo vetado", "sardina", "entraña",
+      "palanca", "punta de picana",
+    ],
+  ],
+  [
+    "Verduras y frutas",
+    [
+      "cebolla", "ajo", "tomate", "lechuga", "papa", "zapallo", "zapallito", "choclo",
+      "zanahoria", "pimentón", "ají", "cilantro", "perejil", "albahaca", "apio", "porotos verdes",
+      "poroto verde", "acelga", "espinaca", "betarraga", "palta", "limón", "plátano", "manzana",
+      "naranja", "frutilla", "pepino", "repollo", "brócoli", "coliflor", "champiñón", "camote",
+      "porotos granados", "arveja", "pera", "durazno", "uva", "kiwi", "mandarina", "cebollín",
+      "puerro", "berenjena", "haba", "rábano", "melón", "sandía", "piña", "cereza", "ciruela",
+      "damasco", "zucchini", "espárrago", "jengibre", "romero", "menta", "chirimoya", "lúcuma",
+      "membrillo", "alcachofa", "frambuesa", "arándano", "mora", "papaya", "ciboulette",
+      "tomillo", "hongo", "rabanito", "pimiento",
+    ],
+  ],
+  ["Panadería", ["pan", "marraqueta", "hallulla", "pan de molde", "pan amasado", "tortilla", "masa", "dobladita"]],
+  [
+    "Condimentos y especias",
+    [
+      "sal", "pimienta", "comino", "orégano", "merkén", "paprika", "ají de color", "laurel",
+      "canela", "nuez moscada", "caldo", "vinagre", "mostaza", "mayonesa", "ketchup", "salsa",
+      "chancho en piedra", "pebre", "vainilla", "esencia de vainilla", "azúcar flor", "aliño",
+      "curry", "ajo en polvo", "ajo granulado", "clavo de olor",
+    ],
+  ],
+  ["Bebidas", ["jugo", "bebida", "agua", "agua mineral", "vino", "cerveza", "té", "café", "néctar", "pisco", "nescafé", "milo"]],
+  [
+    "Aseo y hogar",
+    [
+      "detergente", "lavaloza", "papel higiénico", "toalla", "toalla de papel", "cloro", "esponja",
+      "bolsa", "bolsa de basura", "jabón", "suavizante", "servilleta", "lavalozas", "papel aluminio",
+      "papel de aluminio", "pañal", "shampoo", "champú",
+    ],
+  ],
+  [
+    "Despensa",
+    [
+      "arroz", "fideo", "tallarín", "spaghetti", "espagueti", "harina", "azúcar", "aceite", "poroto",
+      "lenteja", "garbanzo", "avena", "chuño", "maicena", "polvos de hornear", "polvo de hornear",
+      "levadura", "chancaca", "mermelada", "galleta", "cereal", "aceituna", "pasas", "nuez", "nueces",
+      "almendra", "salsa de tomate", "pasta de tomate", "conserva", "mote", "sémola", "quinoa",
+      "miel", "chocolate", "maíz", "maní", "mantequilla de maní", "pan rallado", "coco rallado", "coco",
+      "cacao", "granola", "endulzante", "huesillo", "cochayuyo", "pepinillo", "uva pasa", "uvas pasas",
+      "palmito", "paté", "cóctel de frutas", "coctel de frutas",
+    ],
+  ],
+];
+
+/** Minúsculas, sin tildes y sin espacios de sobra. */
+export function sinTildes(t: string) {
+  return t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const escapar = (q: string) => q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const PATRONES: { cat: CategoriaCompra; largo: number; exp: RegExp; congelado: boolean }[] = DICCIONARIO.flatMap(
+  ([cat, palabras]) =>
+    palabras.map((p) => {
+      const raiz = p.endsWith("*");
+      const q = sinTildes(raiz ? p.slice(0, -1) : p);
+      const fin = raiz ? "" : "(?:s|es)?(?=[^a-z]|$)";
+      // En las frases, la primera palabra también puede ir en plural: "clavos de olor", "ajíes de color".
+      const cuerpo = q.split(" ").map(escapar).join(" ").replace(/^(\S+) /, "$1(?:s|es)? ");
+      return { cat, largo: q.length, exp: new RegExp(`(^|[^a-z])${cuerpo}${fin}`), congelado: q === "congelad" };
+    }),
+);
+
+/** Envases al comienzo del nombre: "bolsa de pan" es pan, "lata de atún" es atún, "pack cerveza" es cerveza. */
+const ENVASE = /^(bolsas?|bolsitas?|paquetes?|cajas?|cajitas?|(?:six[ -]?)?packs?|mallas?|tarros?|frascos?|sobres?|latas?|botellas?|potes?|bandejas?) (?:de )?(.+)$/;
+/** "Duraznos en conserva / en almíbar" son de la despensa. "En lata" o "en tarro" no cambian nada, igual que "lata de…". */
+const EN_CONSERVA = / en (conserva|almibar)( |$)/;
+
+/**
+ * Adivina la categoría por el nombre. En español el producto va primero ("yogur de frutilla",
+ * "caldo de pollo"), así que gana la palabra que aparece antes; si empatan, la más larga
+ * ("porotos verdes" le gana a "poroto"). "Congelado" en cualquier parte manda a Congelados y
+ * "en conserva" a Despensa. Un envase al comienzo ("bolsa de…") no cuenta como producto.
+ */
+export function adivinarCategoria(nombre: string): CategoriaCompra {
+  const limpio = sinTildes(nombre);
+  if (EN_CONSERVA.test(limpio) && !/congelad/.test(limpio) && categoriaPorPalabras(limpio) !== "Bebidas") return "Despensa";
+  const envase = limpio.match(ENVASE);
+  if (envase) {
+    const cat = categoriaPorPalabras(envase[2]);
+    if (cat !== "Otros") return cat;
+  }
+  return categoriaPorPalabras(limpio);
+}
+
+/**
+ * Agua de la llave (sola, tibia, caliente, fría, hervida, hirviendo, de cocción…) y hielo de la casa: no se
+ * compran. El agua mineral, con gas, de bidón o de coco, el agua tónica, de azahar o de rosas, sí (no calzan).
+ */
+const AGUA_DE_LA_CASA =
+  /^(?:(?:un |una |el |la )?(?:chorrito |poco |poquito |vaso |taza |jarro |olla )?(?:de )?)?(?:agua(?:s)?(?: (?:tibia|caliente|muy caliente|bien caliente|fria|bien fria|helada|natural|templada|hervida|hirviendo|hirviente|potable|de la llave|de llave|del grifo|de grifo|del hervidor|de la tetera|recien hervida|hervida fria|hervida tibia|con sal|salada|(?:de|para) (?:la )?coccion(?: .*)?|(?:de|del) (?:remojo|cocimiento)(?: .*)?|de la olla|del mismo cocimiento|la necesaria|necesaria|suficiente|que sea necesaria|para (?:cubrir|hervir|cocer|remojar|la masa|disolver)(?: .*)?))*|hielo(?: (?:picado|molido|en cubos|en cubitos|de la casa|frappe))?|cubos de hielo|cubitos de hielo)$/;
+
+/** ¿Es agua de la llave o hielo de la casa? («Agua tibia», «Agua hervida fría», «Cubos de hielo».) */
+export function esAguaDeLaCasa(nombre: string): boolean {
+  return AGUA_DE_LA_CASA.test(sinTildes(nombre).replace(/[.,;:]+$/, ""));
+}
+
+/**
+ * La categoría de un ingrediente de receta: «No se compra» para el agua de la llave y el hielo de la casa; lo
+ * demás como en Compras. (En Compras se usa `adivinarCategoria`: si alguien escribe «agua» en la lista, es que
+ * la va a comprar.)
+ */
+export function adivinarCategoriaIngrediente(nombre: string): CategoriaIngrediente {
+  return esAguaDeLaCasa(nombre) ? NO_SE_COMPRA : adivinarCategoria(nombre);
+}
+
+function categoriaPorPalabras(limpio: string): CategoriaCompra {
+  const n = ` ${limpio} `;
+  let mejor: { cat: CategoriaCompra; largo: number; pos: number } | null = null;
+  for (const p of PATRONES) {
+    const m = p.exp.exec(n);
+    if (!m) continue;
+    if (p.congelado) return "Congelados";
+    const pos = m.index + m[1].length;
+    if (!mejor || pos < mejor.pos || (pos === mejor.pos && p.largo > mejor.largo)) mejor = { cat: p.cat, largo: p.largo, pos };
+  }
+  return mejor?.cat ?? "Otros";
+}
+
+/** Clave para sumar ingredientes: sin tildes, espacios simples y en singular ("Huevos" = "huevo"). */
+export function claveIngrediente(nombre: string): string {
+  return sinTildes(nombre).split(" ").map(singular).join(" ");
+}
+
+function singular(w: string): string {
+  if (w.length <= 3) return w; // sal, ajo, pan, té
+  let s = w.endsWith("s") ? w.slice(0, -1) : w; // tomates → tomate
+  if (s.length > 3 && /[lnrdjy]e$/.test(s)) s = s.slice(0, -1); // limone → limon, pane → pan
+  if (/ie$/.test(s)) s = s.slice(0, -1); // ajíes → aji
+  return s.replace(/z$/, "ce"); // nuez = nueces, arroz = arroces
+}
+
+// ---------- Unidades ----------
+
+/**
+ * Equivalencias de tazas y cucharadas para poder sumarlas con g o ml.
+ * Se busca por el comienzo del nombre (el producto va primero).
+ */
+const EQUIVALENCIAS: [string, "ml" | "g", number][] = (
+  [
+  // líquidos: 1 taza = 250 ml
+  ["leche", "ml", 250],
+  ["agua", "ml", 250],
+  ["aceite", "ml", 250],
+  ["caldo", "ml", 250],
+  ["crema", "ml", 250],
+  ["jugo", "ml", 250],
+  ["vino", "ml", 250],
+  ["vinagre", "ml", 250],
+  ["salsa de soya", "ml", 250],
+  // sólidos: gramos por taza
+  ["arroz", "g", 200],
+  ["harina", "g", 140],
+  ["azucar flor", "g", 120],
+  ["azucar granulada", "g", 200],
+  ["azucar", "g", 200],
+  ["avena", "g", 90],
+  ["maicena", "g", 130],
+  ["pan rallado", "g", 110],
+  ["queso rallado", "g", 100],
+  ["coco rallado", "g", 80],
+  ["choclo", "g", 160],
+  ["arveja", "g", 150],
+  ["poroto", "g", 180],
+  ["lenteja", "g", 190],
+  ["garbanzo", "g", 180],
+  ["quinoa", "g", 170],
+  ["mote", "g", 180],
+  ["nueces", "g", 120],
+  ["pasas", "g", 150],
+  ["leche en polvo", "g", 130],
+  ] as [string, "ml" | "g", number][]
+)
+  .map(([p, u, n]) => [claveIngrediente(p), u, n] as [string, "ml" | "g", number])
+  .sort((a, b) => b[0].length - a[0].length); // la coincidencia más larga primero
+
+/** Polvos, cubos, condensada, moscada…: no tienen la densidad del ingrediente base. */
+const SIN_EQUIVALENCIA = /(^| )(polvo|cubo|condensad|moscad|granulad)/;
+
+const MEDIDA_EN_CDTA: Partial<Record<Unidad, number>> = { taza: 48, cda: 3, cdta: 1 };
+
+type Base = { unidad: Unidad; factor: number };
+
+/** Unidad base para sumar: g y kg en g; ml y l en ml; tazas y cucharadas en g/ml si se sabe, o en cdta. */
+function base(u: Unidad, clave = ""): Base {
+  if (u === "kg") return { unidad: "g", factor: 1000 };
+  if (u === "l") return { unidad: "ml", factor: 1000 };
+  const enCdta = MEDIDA_EN_CDTA[u];
+  if (enCdta) {
+    const eq = EQUIVALENCIAS.find(([p]) => clave === p || clave.startsWith(p + " "));
+    // Una coincidencia genérica ("leche") no vale para "leche en polvo" o "nuez moscada"; los
+    // "polvos de hornear" de la harina no cambian su densidad.
+    let resto = eq ? clave.slice(eq[0].length) : "";
+    // "Harina con/sin polvos (de/para hornear)": los polvos no cambian la densidad de la harina.
+    if (eq?.[0] === "harina") resto = resto.replace(/ (con|sin) polvo( (de|para) hornear)?(?= |$)/, "");
+    const valida = eq && (eq[0] === clave || !SIN_EQUIVALENCIA.test(resto));
+    if (eq && valida) return { unidad: eq[1], factor: (eq[2] / 48) * enCdta };
+    return { unidad: "cdta", factor: enCdta };
+  }
+  return { unidad: u, factor: 1 };
+}
+
+/** ¿`n` es un múltiplo de ¼ o de ⅓ (una medida de taza que se puede medir)? */
+const esMedidaDeTaza = (n: number) => [4, 3].some((d) => Math.abs(n * d - Math.round(n * d)) < 1e-6);
+
+/**
+ * Pasa de la unidad base a la más cómoda de leer. Las cucharaditas pasan a tazas desde 1 taza, y también desde
+ * ¼ de taza si dan una medida de taza («¾ taza» y no «12 cdas.»); si no, a cucharadas desde 3.
+ */
+export function legible(cantidad: number | null, unidad: Unidad): { cantidad: number | null; unidad: Unidad } {
+  if (cantidad == null) return { cantidad, unidad };
+  if (unidad === "g" && cantidad >= 1000) return { cantidad: cantidad / 1000, unidad: "kg" };
+  if (unidad === "ml" && cantidad >= 1000) return { cantidad: cantidad / 1000, unidad: "l" };
+  if (unidad === "cdta" && (cantidad >= 48 || (cantidad >= 12 && esMedidaDeTaza(cantidad / 48)))) return { cantidad: cantidad / 48, unidad: "taza" };
+  if (unidad === "cdta" && cantidad >= 3) return { cantidad: cantidad / 3, unidad: "cda" };
+  return { cantidad, unidad };
+}
+
+/**
+ * Cantidad para mostrar a partir de la unidad base, redondeada. Gramos y ml se redondean antes de
+ * pasar a kg/l (así 990 g da "1 kg" y no "1.000 g"); cucharaditas, después de pasar a cda o taza
+ * (así sale "1 ¾ cdas." y no "1,58 cdas.").
+ */
+function paraMostrar(cantidad: number | null, unidad: Unidad): { cantidad: number | null; unidad: Unidad } {
+  if (cantidad == null) return { cantidad, unidad };
+  if (unidad === "cdta") {
+    const r = legible(cantidad, unidad);
+    // Muchas cucharadas que no son enteras («13 ⅓ cdas.»): mejor en tazas, hacia arriba («1 taza»).
+    const cdas = cantidad / 3;
+    if (r.unidad === "cda" && cantidad >= 12 && Math.abs(cdas - Math.round(cdas)) > 1e-6)
+      return { cantidad: redondear(cantidad / 48, "taza"), unidad: "taza" };
+    return { cantidad: redondear(r.cantidad!, r.unidad), unidad: r.unidad };
+  }
+  return legible(redondear(cantidad, unidad), unidad);
+}
+
+/** La medida de cocina (cuartos o tercios) más chica que no es menos que `c`. */
+function haciaArribaCocina(c: number): number {
+  const e = Math.floor(c + 1e-9);
+  for (const f of [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1]) if (e + f >= c - 1e-9) return e + f;
+  return e + 1;
+}
+
+/** Redondeo amable para la lista de compras (siempre hacia arriba: mejor que sobre). */
+function redondear(c: number, u: Unidad): number {
+  if (c <= 0) return 0;
+  if (u === "g" || u === "ml") {
+    const paso = c < 100 ? 10 : c < 1000 ? 50 : 100;
+    return Math.ceil(c / paso - 1e-9) * paso;
+  }
+  if (["unidad", "diente", "atado", "lata", "paquete"].includes(u)) return Math.ceil(c - 1e-9);
+  if (u === "kg" || u === "l") return Math.ceil(c * 4 - 1e-9) / 4; // de a cuarto («1,25 kg»)
+  return haciaArribaCocina(c); // tazas, cucharadas, pizcas: cuartos o tercios («⅓ taza», «1 ¾ cdas.»)
+}
+
+// ---------- Escalar recetas ----------
+
+export function escalar(cantidad: number | null, receta: Receta, porciones: number): number | null {
+  if (cantidad == null) return null;
+  return (cantidad * porciones) / (receta.porciones || 1);
+}
+
+// ---------- Generar lista desde el menú ----------
+
+/** Lo que se le agrega al nombre de una receta que traía el ingrediente sin cantidad, en una línea que sí la tiene. */
+export const SIN_CANTIDAD_RECETA = "(sin cantidad)";
+/** Lo mismo, si esa receta lo pedía «al gusto». */
+export const SIN_CANTIDAD_AL_GUSTO = "(al gusto)";
+
+export interface LineaGenerada {
+  clave: string;
+  nombre: string;
+  cantidad: number | null;
+  unidad: Unidad;
+  categoria: CategoriaCompra;
+  recetas: string[];
+  /** Ya está todo comprado (marcado en el carro): parte desmarcada. */
+  yaComprado?: boolean;
+  /** Cuánto se descontó por estar ya comprado, para mostrarlo. */
+  descontado?: string;
+  /** Ya está pendiente en la lista (lo mandó antes el menú de esta semana y aún no se compra). */
+  enLista?: boolean;
+  /** Alguna cantidad sumada venía estimada (receta dictada: «≈ 500 g» a partir de «un buen trozo»). */
+  estimado?: true;
+  /**
+   * Agua de la llave que una receta de antes tiene en Bebidas (o en Otros): va a la lista sólo si se marca (parte
+   * desmarcada). Lo que está en «No se compra» ni aparece.
+   */
+  deLaLlave?: true;
+}
+
+export function comidasDeSemana(plan: PlanComidas, lunes: string): ComidaPlanificada[] {
+  const dias = new Set(diasDeSemana(lunes));
+  return Object.entries(plan)
+    .filter(([k]) => dias.has(k.split("|")[0]))
+    .map(([, v]) => v);
+}
+
+/** Clave de suma de un ingrediente o de un ítem de la lista: nombre en singular + unidad base. */
+function claveSuma(nombre: string, unidad: Unidad): { clave: string; b: Base } {
+  const n = claveIngrediente(nombre);
+  const b = base(unidad, n);
+  return { clave: `${n}|${b.unidad}`, b };
+}
+
+/**
+ * Junta los ingredientes del menú de la semana (las recetas de todos los espacios de cada comida),
+ * escalados por las porciones de la comida y sumados.
+ * Si se pasa la lista de compras, descuenta lo que ya está comprado de esa semana.
+ */
+export function generarLista(
+  plan: PlanComidas,
+  recetas: Receta[],
+  lunes: string,
+  compras: ItemCompra[] = [],
+): LineaGenerada[] {
+  const porId = new Map(recetas.map((r) => [r.id, r]));
+  const acumulado = new Map<string, LineaGenerada>();
+  // Por línea: las recetas que dijeron cuánto y las que lo traían sin cantidad (para no perder eso al juntarlas).
+  const conCuanto = new Map<LineaGenerada, Set<string>>();
+  const sinCuanto = new Map<LineaGenerada, Map<string, string>>();
+  const anotar = (l: LineaGenerada, receta: string, cant: number | null, unidad: Unidad | null) => {
+    if (cant != null) {
+      if (!conCuanto.has(l)) conCuanto.set(l, new Set());
+      conCuanto.get(l)!.add(receta);
+      return;
+    }
+    if (!sinCuanto.has(l)) sinCuanto.set(l, new Map());
+    const m = sinCuanto.get(l)!;
+    if (unidad) m.set(receta, unidad === "al gusto" ? SIN_CANTIDAD_AL_GUSTO : SIN_CANTIDAD_RECETA);
+  };
+
+  for (const comida of comidasDeSemana(plan, lunes)) {
+    for (const item of itemsLlenos(comida)) {
+      const receta = item.recetaId ? porId.get(item.recetaId) : undefined;
+      if (!receta) continue;
+      for (const ing of receta.ingredientes) {
+        if (!ing.nombre.trim()) continue;
+        // El agua de la llave y el hielo de la casa (y lo que la familia marcó así) no se compran.
+        if (ing.categoria === NO_SE_COMPRA) continue;
+        const categoria: CategoriaCompra = ing.categoria;
+        const deLaLlave = (categoria === "Bebidas" || categoria === "Otros") && esAguaDeLaCasa(ing.nombre) && !/hielo/i.test(ing.nombre);
+        const { clave, b } = claveSuma(ing.nombre, ing.unidad);
+        const cant = escalar(ing.cantidad, receta, comida.porciones);
+        const previo = acumulado.get(clave);
+        const estimado = ing.estimado === true && cant != null;
+        if (previo) {
+          if (cant != null) previo.cantidad = (previo.cantidad ?? 0) + cant * b.factor;
+          if (!previo.recetas.includes(receta.nombre)) previo.recetas.push(receta.nombre);
+          if (estimado) previo.estimado = true;
+          // Si alguna receta la pide de otra forma («Agua mineral» no suma aquí: otra clave), deja de ser de la llave.
+          if (!deLaLlave) delete previo.deLaLlave;
+          anotar(previo, receta.nombre, cant, ing.unidad);
+        } else {
+          const nueva: LineaGenerada = {
+            clave,
+            nombre: ing.nombre.trim().replace(/\s+/g, " "),
+            cantidad: cant == null ? null : cant * b.factor,
+            unidad: b.unidad,
+            categoria,
+            recetas: [receta.nombre],
+            ...(estimado ? { estimado: true as const } : {}),
+            ...(deLaLlave ? { deLaLlave: true as const } : {}),
+          };
+          acumulado.set(clave, nueva);
+          anotar(nueva, receta.nombre, cant, ing.unidad);
+        }
+      }
+    }
+  }
+
+  // El mismo ingrediente sin cantidad en una receta («Cazuela: pollo, papas») y con cantidad en otra (1 kg de
+  // papas): una sola línea, la que dice cuánto, con las dos recetas (no «Papas» y «Papas 1 kg» por separado).
+  const conCantidad = new Map<string, LineaGenerada>();
+  for (const l of acumulado.values()) {
+    const k = claveIngrediente(l.nombre);
+    if (l.cantidad != null && !conCantidad.has(k)) conCantidad.set(k, l);
+  }
+  for (const [clave, l] of [...acumulado]) {
+    if (l.cantidad != null) continue;
+    const destino = conCantidad.get(claveIngrediente(l.nombre));
+    if (!destino || !!destino.deLaLlave !== !!l.deLaLlave) continue;
+    const marcas = sinCuanto.get(l);
+    for (const r of l.recetas) {
+      if (!destino.recetas.includes(r)) destino.recetas.push(r);
+      anotar(destino, r, null, l.unidad === "al gusto" ? "al gusto" : marcas?.get(r) === SIN_CANTIDAD_AL_GUSTO ? "al gusto" : "unidad");
+    }
+    acumulado.delete(clave);
+  }
+  // La cantidad de una línea juntada es sólo la de las recetas que la decían: las que no, quedan marcadas
+  // («Choclo 2 · Cazuela de vacuno · Cazuela de pollo (sin cantidad)»), para no creer que 2 alcanza para las dos.
+  for (const l of acumulado.values()) {
+    if (l.cantidad == null) continue;
+    const con = conCuanto.get(l) ?? new Set<string>();
+    const sin = sinCuanto.get(l);
+    if (sin?.size) l.recetas = l.recetas.map((r) => (sin.has(r) && !con.has(r) ? `${r} ${sin.get(r)}` : r));
+  }
+
+  // Lo que ya se compró de esta semana (en unidad base).
+  const comprado = new Map<string, number | null>();
+  for (const c of compras) {
+    if (c.origen !== "menu" || c.semana !== lunes || !c.comprado) continue;
+    const { clave, b } = claveSuma(c.nombre, c.unidad);
+    const previo = comprado.get(clave);
+    const cant = c.cantidad == null ? null : c.cantidad * b.factor;
+    comprado.set(clave, cant == null ? (previo ?? null) : (previo ?? 0) + cant);
+  }
+  // Lo que el menú de esta semana ya mandó y sigue sin comprar.
+  const pendiente = new Set(
+    compras
+      .filter((c) => c.origen === "menu" && c.semana === lunes && !c.comprado)
+      .map((c) => claveSuma(c.nombre, c.unidad).clave),
+  );
+
+  return [...acumulado.values()]
+    .map((l) => {
+      let cantidad = l.cantidad;
+      let yaComprado = false;
+      let descontado: string | undefined;
+      if (comprado.has(l.clave)) {
+        const ya = comprado.get(l.clave);
+        if (cantidad == null || ya == null) yaComprado = true;
+        else {
+          const r = paraMostrar(ya, l.unidad);
+          descontado = textoCantidad(r.cantidad, r.unidad);
+          cantidad = cantidad - ya;
+          if (cantidad <= 1e-9) {
+            cantidad = 0;
+            yaComprado = true;
+          }
+        }
+      }
+      const r = paraMostrar(cantidad, l.unidad);
+      return { ...l, cantidad: r.cantidad, unidad: r.unidad, yaComprado, descontado, enLista: pendiente.has(l.clave) };
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * Al abrir, parte marcado lo que no está en el carro, aunque la receta no diga cuánto («Cazuela: pollo, papas»:
+ * las papas se compran igual). Lo "al gusto" normalmente ya está en casa y parte desmarcado, salvo que ya se haya
+ * mandado y siga pendiente en la lista (se acabó la sal). El agua de la llave que una receta de antes tiene en
+ * Bebidas parte desmarcada (se marca si se compra).
+ */
+export const parteMarcada = (l: LineaGenerada) => !l.yaComprado && !l.deLaLlave && (l.cantidad != null || l.unidad !== "al gusto" || !!l.enLista);
+
+/**
+ * Al borrar una receta: lo que el menú mandó a Compras sólo por ella (su `detalle` es su nombre), de la semana
+ * `desde` en adelante y todavía sin comprar, ya no se va a cocinar y sale de la lista. Lo que venía también de
+ * otra receta queda (no se sabe cuánto era de cuál), lo ya comprado también, y si queda otra receta con el mismo
+ * nombre no se quita nada (no se sabe de cuál era). Devuelve la misma lista si no hay nada que quitar.
+ */
+export function quitarComprasDeReceta(compras: ItemCompra[], nombre: string, desde: string, quedan: Pick<Receta, "nombre">[]): ItemCompra[] {
+  const n = nombre.trim();
+  if (!n || quedan.some((r) => r.nombre.trim() === n)) return compras;
+  const sale = (c: ItemCompra) => c.origen === "menu" && !c.comprado && !!c.semana && c.semana >= desde && (c.detalle ?? "").trim() === n;
+  return compras.some(sale) ? compras.filter((c) => !sale(c)) : compras;
+}
+
+/** Los ingredientes «No se compra» de las recetas del menú de la semana (para decir que no van a la lista). */
+export function noSeCompranDeSemana(plan: PlanComidas, recetas: Receta[], lunes: string): string[] {
+  const porId = new Map(recetas.map((r) => [r.id, r]));
+  const nombres = new Map<string, string>();
+  for (const comida of comidasDeSemana(plan, lunes))
+    for (const item of itemsLlenos(comida)) {
+      const receta = item.recetaId ? porId.get(item.recetaId) : undefined;
+      for (const ing of receta?.ingredientes ?? []) {
+        const n = ing.nombre.trim().replace(/\s+/g, " ");
+        if (ing.categoria === NO_SE_COMPRA && n && !nombres.has(claveIngrediente(n))) nombres.set(claveIngrediente(n), n);
+      }
+    }
+  return [...nombres.values()].sort((a, b) => a.localeCompare(b, "es"));
+}
+
+export function agruparPorCategoria<T extends { categoria: CategoriaCompra }>(items: T[]) {
+  return CATEGORIAS.map((c) => ({ ...c, items: items.filter((i) => i.categoria === c.nombre) })).filter(
+    (g) => g.items.length > 0,
+  );
+}
+
+export function lineaAItem(l: LineaGenerada, lunes: string, id: string): ItemCompra {
+  return {
+    id,
+    nombre: l.nombre,
+    cantidad: l.cantidad,
+    unidad: l.unidad,
+    categoria: l.categoria,
+    comprado: false,
+    origen: "menu",
+    semana: lunes,
+    detalle: l.recetas.join(", "),
+  };
+}

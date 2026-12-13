@@ -7,6 +7,7 @@ import { iconoClima, type Clima } from "@/lib/hooks";
 import { claveComida, sinTildes } from "@/lib/compras";
 import { cuentasRegresivas, textoFaltan, type CuentaRegresiva } from "@/lib/eventos";
 import { SIN_COLACION, TIPOS_COMIDA, emojiComida, nombresComida } from "@/lib/comidas";
+import { alimentosDe, mapaAlimentos } from "@/lib/alimentos";
 import type { TipoComida } from "@/lib/datos/tipos";
 import { BotonIcono } from "./ui";
 
@@ -30,13 +31,14 @@ export default function BarraSuperior({
   // no, sería el titular o le quitaría el lugar a la once.
   const cuentas = useMemo(() => cuentasRegresivas(estado.eventos, ahora.fecha), [estado.eventos, ahora.fecha]);
   const recetas = new Map(estado.recetas.map((r) => [r.id, r]));
+  const alimentos = mapaAlimentos(alimentosDe(estado));
   const hoyComidas = PRIORIDAD.map((id) => {
     const t = TIPOS_COMIDA.find((x) => x.id === id)!;
     const c = estado.plan[claveComida(ahora.fecha, id)];
     // Todos los ítems de la comida, en orden ("Charquicán · Ensalada · Fruta"); vacía o "Sin colación" no cuenta.
-    const nombres = c ? nombresComida(c, recetas) : [];
+    const nombres = c ? nombresComida(c, recetas, alimentos) : [];
     if (nombres.every((n) => sinTildes(n) === sinTildes(SIN_COLACION))) return null;
-    return { tipo: t, nombre: nombres.join(" · "), emoji: emojiComida(c, recetas) ?? "🍴" };
+    return { tipo: t, nombre: nombres.join(" · "), emoji: emojiComida(c, recetas, alimentos) ?? "🍴" };
   }).filter((x): x is NonNullable<typeof x> => !!x && !!x.nombre);
   const destacadas = hoyComidas.slice(0, 2);
 

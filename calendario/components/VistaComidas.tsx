@@ -3,19 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
-import type { ComidaPlanificada, ItemComida, PlanComidas, Receta, TipoComida } from "@/lib/datos/tipos";
+import type { Alimento, ComidaPlanificada, ItemComida, PlanComidas, Receta, TipoComida } from "@/lib/datos/tipos";
 import { DIAS_CORTOS, DIAS_LARGOS, diasDeSemana, lunesDe, partes, rangoSemana, semanaCorta, semanaDeUnMes, semanaMinima, sumarDias } from "@/lib/fechas";
 import {
   agruparPorCategoria,
-  comidasDeSemana,
   generarLista,
+  hayParaLista,
   lineaAItem,
   noSeCompranDeSemana,
   parteMarcada,
   sinTildes,
   textoCantidad,
+  textosSinCantidad,
   type LineaGenerada,
 } from "@/lib/compras";
+import { alimentosDe, itemDesdeTexto, mapaAlimentos, porcionesIniciales } from "@/lib/alimentos";
 import {
   ESPACIOS_COMIDA,
   TIPOS_COMIDA,
@@ -24,7 +26,6 @@ import {
   crearFila,
   emojiComida,
   esComidaEntera,
-  itemsLlenos,
   itemsVisibles,
   nombreItem,
   ponerComida,
@@ -83,9 +84,10 @@ export default function VistaComidas({ hoy, alIrACompras }: { hoy: string; alIrA
   };
   const dias = diasDeSemana(lunes);
   const recetas = useMemo(() => new Map(estado.recetas.map((r) => [r.id, r])), [estado.recetas]);
+  const alimentos = useMemo(() => mapaAlimentos(alimentosDe({ alimentos: estado.alimentos })), [estado.alimentos]);
   useIrAHoyEnMovil(lunes);
-  // Comidas con alguna receta en cualquiera de sus espacios (de ahí sale la lista de compras).
-  const nComidas = comidasDeSemana(estado.plan, lunes).filter((c) => itemsLlenos(c).some((x) => x.recetaId)).length;
+  // ¿Hay algo para la lista? Una receta, un alimento que se compra o algo escrito que no sea «Comemos fuera».
+  const conLista = hayParaLista(estado.plan, lunes, alimentosDe(estado));
 
   const textoCopiadas = (n: number) =>
     n ? `Se ${n === 1 ? "copió 1 comida" : `copiaron ${n} comidas`} de la semana pasada.` : "No había nada nuevo que copiar.";
@@ -231,7 +233,7 @@ export default function VistaComidas({ hoy, alIrACompras }: { hoy: string; alIrA
             aria-label="Generar lista de compras"
             title="Generar lista de compras"
             onClick={() => proteger(() => setGenerando(lunes))}
-            disabled={nComidas === 0}
+            disabled={!conLista}
           >
             <span className="cel:text-lg cel:leading-none">🛒</span> <span className="md:max-xl:hidden cel:hidden">Generar lista de compras</span>
             <span className="hidden md:max-xl:inline">Lista de compras</span>
@@ -269,7 +271,7 @@ export default function VistaComidas({ hoy, alIrACompras }: { hoy: string; alIrA
           </div>
         ))}
         {TIPOS_COMIDA.map((t) => (
-          <FilaComida key={t.id} tipo={t} dias={dias} hoy={hoy} recetas={recetas} alElegir={(fecha) => setCelda({ fecha, tipo: t.id })} />
+          <FilaComida key={t.id} tipo={t} dias={dias} hoy={hoy} recetas={recetas} alimentos={alimentos} alElegir={(fecha) => setCelda({ fecha, tipo: t.id })} />
         ))}
       </div>
 
@@ -292,6 +294,7 @@ export default function VistaComidas({ hoy, alIrACompras }: { hoy: string; alIrA
                   tipo={t}
                   comida={estado.plan[claveComida(f, t.id)]}
                   recetas={recetas}
+                  alimentos={alimentos}
                   onClick={() => setCelda({ fecha: f, tipo: t.id })}
                 />
               ))}
@@ -342,12 +345,14 @@ function FilaComida({
   dias,
   hoy,
   recetas,
+  alimentos,
   alElegir,
 }: {
   tipo: (typeof TIPOS_COMIDA)[number];
   dias: string[];
   hoy: string;
   recetas: Map<string, Receta>;
+  alimentos: Map<string, Alimento>;
   alElegir: (fecha: string) => void;
 }) {
   const { estado } = useDatos();
@@ -363,6 +368,7 @@ function FilaComida({
           tipo={tipo}
           comida={estado.plan[claveComida(f, tipo.id)]}
           recetas={recetas}
+          alimentos={alimentos}
           esHoy={f === hoy}
           enGrilla
           onClick={() => alElegir(f)}
@@ -395,6 +401,7 @@ function Celda({
   tipo,
   comida,
   recetas,
+  alimentos,
   esHoy,
   enGrilla,
   onClick,
@@ -402,20 +409,23 @@ function Celda({
   tipo: (typeof TIPOS_COMIDA)[number];
   comida?: ComidaPlanificada;
   recetas: Map<string, Receta>;
+  alimentos: Map<string, Alimento>;
   esHoy: boolean;
   /** En la grilla del tablet la celda se ajusta a su fila (pantallas bajas como el Fire HD 8). */
   enGrilla?: boolean;
   onClick: () => void;
 }) {
   // Una receta que se borró de la biblioteca cuenta como espacio vacío.
-  const items = itemsVisibles(comida, tipo.id, recetas);
+  const items = itemsVisibles(comida, tipo.id, recetas, alimentos);
   const llenos = items.filter((x): x is ItemComida => !!x);
   // «Comemos fuera», «Sin colación»…: es la comida entera, no le quedan espacios por llenar.
-  const vacios = esComidaEntera(comida, tipo.id, recetas) ? 0 : items.length - llenos.length;
+  const vacios = esComidaEntera(comida, tipo.id, recetas, alimentos) ? 0 : items.length - llenos.length;
   const varios = llenos.length > 1;
-  const conReceta = llenos.some((x) => x.recetaId);
+  // Las porciones (👥) se ven si multiplican algo en la lista: una receta o un alimento que se compra.
+  const conReceta = llenos.some((x) => x.recetaId || alimentoQueSeCompra(x, alimentos));
   const receta = !varios && llenos[0]?.recetaId ? recetas.get(llenos[0].recetaId) : undefined;
-  const nombres = llenos.map((x) => nombreItem(x, recetas));
+  const alimento = !varios && !receta ? alimentoDe(llenos[0], alimentos) : undefined;
+  const nombres = llenos.map((x) => nombreItem(x, recetas, alimentos));
   return (
     <button
       type="button"
@@ -447,7 +457,7 @@ function Celda({
               )}
             />
           ) : (
-            <span className={cx("text-2xl", enGrilla && ICONO_BAJO)}>🍴</span>
+            <span className={cx("text-2xl", enGrilla && ICONO_BAJO)}>{alimento?.emoji || "🍴"}</span>
           )}
           <span
             className={cx(
@@ -460,7 +470,7 @@ function Celda({
           >
             {nombres[0]}
           </span>
-          {receta && (
+          {(receta || (alimento && !alimento.noComprar)) && (
             <span
               className={cx(
                 "num absolute right-1.5 top-1 text-xs font-bold text-tinta-suave",
@@ -476,6 +486,7 @@ function Celda({
         <span className={cx("flex w-full min-w-0 flex-col items-center gap-px", enGrilla && LISTA_SEGUIDA)}>
           {llenos.map((x, i) => {
             const r = x.recetaId ? recetas.get(x.recetaId) : undefined;
+            const a = r ? undefined : alimentoDe(x, alimentos);
             return (
               <span
                 key={i}
@@ -485,9 +496,9 @@ function Celda({
                   r ? "font-extrabold" : "text-tinta",
                 )}
               >
-                {r && (
+                {(r || a) && (
                   <span aria-hidden className={cx("shrink-0", enGrilla && EMOJI_SEGUIDO)}>
-                    {r.emoji || "🍽️"}
+                    {(r ?? a)!.emoji || "🍽️"}
                   </span>
                 )}
                 {/* En el teléfono hay alto de sobra: un nombre largo sigue en una segunda línea. */}
@@ -515,19 +526,21 @@ function FilaComidaCel({
   tipo,
   comida,
   recetas,
+  alimentos,
   onClick,
 }: {
   tipo: (typeof TIPOS_COMIDA)[number];
   comida?: ComidaPlanificada;
   recetas: Map<string, Receta>;
+  alimentos: Map<string, Alimento>;
   onClick: () => void;
 }) {
-  const items = itemsVisibles(comida, tipo.id, recetas);
+  const items = itemsVisibles(comida, tipo.id, recetas, alimentos);
   const llenos = items.filter((x): x is ItemComida => !!x);
-  const vacios = esComidaEntera(comida, tipo.id, recetas) ? 0 : items.length - llenos.length;
-  const nombres = llenos.map((x) => nombreItem(x, recetas));
-  const conReceta = llenos.some((x) => x.recetaId);
-  const emoji = emojiComida(comida, recetas) ?? (llenos.length ? "🍴" : tipo.emoji);
+  const vacios = esComidaEntera(comida, tipo.id, recetas, alimentos) ? 0 : items.length - llenos.length;
+  const nombres = llenos.map((x) => nombreItem(x, recetas, alimentos));
+  const conReceta = llenos.some((x) => x.recetaId || alimentoQueSeCompra(x, alimentos));
+  const emoji = emojiComida(comida, recetas, alimentos) ?? (llenos.length ? "🍴" : tipo.emoji);
   return (
     <button
       type="button"
@@ -557,6 +570,14 @@ function FilaComidaCel({
   );
 }
 
+/** El alimento (del catálogo) de un espacio sin receta, si tiene. */
+const alimentoDe = (x: ItemComida | null | undefined, alimentos: Map<string, Alimento>) =>
+  x && !x.recetaId && x.alimentoId ? alimentos.get(x.alimentoId) : undefined;
+const alimentoQueSeCompra = (x: ItemComida, alimentos: Map<string, Alimento>) => {
+  const a = alimentoDe(x, alimentos);
+  return !!a && !a.noComprar;
+};
+
 // ---------- Elegir qué se come ----------
 
 const textoLibre = (x: ItemComida | null | undefined) => (x && !x.recetaId ? (x.texto ?? "") : "");
@@ -572,12 +593,15 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
   const clave = claveComida(fecha, tipo);
   const actual = estado.plan[clave];
   const recetas = useMemo(() => new Map(estado.recetas.map((r) => [r.id, r])), [estado.recetas]);
-  const items = itemsVisibles(actual, tipo, recetas);
+  const catalogo = alimentosDe(estado);
+  const alimentos = useMemo(() => mapaAlimentos(alimentosDe({ alimentos: estado.alimentos })), [estado.alimentos]);
+  const items = itemsVisibles(actual, tipo, recetas, alimentos);
   const espacios = ESPACIOS_COMIDA[tipo];
   const tamFamilia = Math.max(1, estado.miembros.length);
-  const [porciones, setPorciones] = useState(actual?.porciones ?? tamFamilia);
+  // Una comida nueva parte con las porciones de la última de su tipo (la colación suele ser para menos).
+  const [porciones, setPorciones] = useState(() => actual?.porciones ?? porcionesIniciales(estado.plan, tipo, fecha, tamFamilia));
   // La comida entera («Comemos fuera») se abre en su primer espacio: lo que se elija la reemplaza.
-  const entera = esComidaEntera(actual, tipo, recetas);
+  const entera = esComidaEntera(actual, tipo, recetas, alimentos);
   const primerVacio = entera ? 0 : Math.max(0, items.findIndex((x) => !x));
   const [elegido, setElegido] = useState(primerVacio);
   const [busqueda, setBusqueda] = useState("");
@@ -671,6 +695,7 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
               ejemplo={espacios[i]?.ejemplo}
               item={x}
               recetas={recetas}
+              alimentos={alimentos}
               elegido={i === sel && !unSolo}
               alElegir={() => seleccionar(i, true)}
               alVaciar={() => ponerEn(i, null)}
@@ -719,7 +744,8 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
               <button
                 key={a}
                 type="button"
-                onClick={() => (unSolo ? ponerTodo({ texto: a, porciones }) : ponerEn(sel, { texto: a }))}
+                // Si es el nombre de un alimento («Plátano»), va el alimento (suma a la lista).
+                onClick={() => (unSolo ? ponerTodo({ ...itemDesdeTexto(a, catalogo), porciones }) : ponerEn(sel, itemDesdeTexto(a, catalogo)))}
                 className={cx(
                   "min-h-11 rounded-full px-4 text-base font-bold",
                   items[sel] && !items[sel]!.recetaId && items[sel]!.texto === a ? "bg-acento text-acento-tinta" : "bg-superficie-2",
@@ -733,7 +759,8 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (texto.trim()) ponerEn(sel, { texto: texto.trim() });
+              // Escrito igual que un alimento: el alimento; si no, el texto tal cual.
+              if (texto.trim()) ponerEn(sel, itemDesdeTexto(texto, catalogo));
             }}
           >
             <Entrada value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={`Ej.: ${espacio?.ejemplo ?? "Completos"}`} />
@@ -774,6 +801,7 @@ function EspacioFila({
   ejemplo,
   item,
   recetas,
+  alimentos,
   elegido,
   alElegir,
   alVaciar,
@@ -783,6 +811,7 @@ function EspacioFila({
   ejemplo?: string;
   item: ItemComida | null;
   recetas: Map<string, Receta>;
+  alimentos: Map<string, Alimento>;
   elegido: boolean;
   alElegir: () => void;
   alVaciar: () => void;
@@ -801,13 +830,13 @@ function EspacioFila({
           <FotoReceta receta={r} className="size-10 text-3xl cel:size-8 cel:text-2xl" />
         ) : (
           <span aria-hidden className={cx("w-10 shrink-0 text-center text-2xl cel:w-8 cel:text-xl", !item && "text-borde")}>
-            {item ? "🍴" : "＋"}
+            {item ? alimentoDe(item, alimentos)?.emoji || "🍴" : "＋"}
           </span>
         )}
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block text-sm font-extrabold uppercase text-tinta-suave cel:text-xs">{etiqueta}</span>
           <span className={cx("block truncate text-lg", item ? "font-extrabold" : "text-tinta-suave")}>
-            {item ? nombreItem(item, recetas) : ejemplo ? `Ej.: ${ejemplo}` : "Vacío"}
+            {item ? nombreItem(item, recetas, alimentos) : ejemplo ? `Ej.: ${ejemplo}` : "Vacío"}
           </span>
         </span>
       </button>
@@ -831,12 +860,15 @@ function EspacioFila({
 
 function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: () => void; alEnviar: () => void }) {
   const { estado, actualizar } = useDatos();
-  // Se calcula una vez al abrir: descuenta lo que ya está en el carro de esta semana.
-  const [lineas] = useState(() => generarLista(estado.plan, estado.recetas, lunes, estado.compras));
+  // Se calcula una vez al abrir: descuenta lo que ya está en el carro de esta semana. Con los alimentos de la casa.
+  const [lineas] = useState(() => generarLista(estado.plan, estado.recetas, lunes, estado.compras, alimentosDe(estado)));
+  // Lo escrito a mano en el menú («Fruta picada»): aparte, sin cantidad y desmarcado.
+  const [escritos] = useState(() => textosSinCantidad(estado.plan, lunes, alimentosDe(estado), estado.compras, lineas));
+  const todas = useMemo(() => [...lineas, ...escritos], [lineas, escritos]);
   // Lo «No se compra» (agua de la llave, hielo de la casa) no aparece en la lista: se dice abajo.
-  const [noSeCompran] = useState(() => noSeCompranDeSemana(estado.plan, estado.recetas, lunes));
+  const [noSeCompran] = useState(() => noSeCompranDeSemana(estado.plan, estado.recetas, lunes, alimentosDe(estado)));
   // Qué parte marcado al abrir: ver parteMarcada.
-  const [incluir, setIncluir] = useState<Set<string>>(() => new Set(lineas.filter(parteMarcada).map((l) => l.clave)));
+  const [incluir, setIncluir] = useState<Set<string>>(() => new Set(todas.filter(parteMarcada).map((l) => l.clave)));
   const grupos = agruparPorCategoria(lineas);
   const delMenu = estado.compras.filter((c) => c.origen === "menu" && c.semana === lunes);
   const yaHabia = delMenu.length > 0;
@@ -845,16 +877,16 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
   // Lo mismo anotado a mano en Compras (no se junta: ver anotadoAMano); se avisa en su línea.
   const [aMano] = useState(() => {
     const m = new Map<string, string>();
-    for (const l of lineas) {
+    for (const l of todas) {
       const c = anotadoAMano(estado.compras, l.nombre);
       if (c) m.set(l.clave, avisoAMano(c));
     }
     return m;
   });
 
-  const elegidas = lineas.filter((l) => incluir.has(l.clave) && !(l.yaComprado && l.cantidad === 0));
+  const elegidas = todas.filter((l) => incluir.has(l.clave) && !(l.yaComprado && l.cantidad === 0));
   // El usuario desmarcó algo que partió marcado (ver parteMarcada).
-  const quedaPorMandar = lineas.some((l) => parteMarcada(l) && !incluir.has(l.clave));
+  const quedaPorMandar = todas.some((l) => parteMarcada(l) && !incluir.has(l.clave));
   const enviar = () => {
     actualizar("compras", (lista) => [
       // Reemplaza lo que el menú de esta semana había mandado antes y aún no se compra.
@@ -862,6 +894,55 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
       ...elegidas.map((l: LineaGenerada) => lineaAItem(l, lunes, nuevoId("com"))),
     ]);
     alEnviar();
+  };
+
+  /** Una línea para marcar o desmarcar (la lista y lo escrito a mano usan la misma). */
+  const fila = (l: LineaGenerada) => {
+    const marcado = incluir.has(l.clave);
+    const todoComprado = l.yaComprado && (l.cantidad === 0 || l.cantidad == null);
+    // Lo que ya está entero en el carro no se puede volver a mandar (no queda cantidad).
+    const fijo = l.yaComprado && l.cantidad === 0;
+    return (
+      <button
+        key={l.clave}
+        type="button"
+        disabled={fijo}
+        onClick={() =>
+          setIncluir((s) => {
+            const n = new Set(s);
+            if (n.has(l.clave)) n.delete(l.clave);
+            else n.add(l.clave);
+            return n;
+          })
+        }
+        className={cx(
+          "flex w-full items-center gap-3 rounded-2xl bg-superficie-2 px-3 py-2 text-left transition cel:min-h-12 cel:gap-2.5 cel:rounded-xl cel:py-1.5",
+          !marcado && "opacity-50",
+        )}
+      >
+        <Casilla marcada={marcado} />
+        <div className="min-w-0 flex-1">
+          <div className="text-xl font-extrabold cel:text-[1.0625rem] cel:leading-snug">
+            {l.emoji && <span aria-hidden>{l.emoji} </span>}
+            {l.nombre}{" "}
+            {todoComprado ? (
+              <span className="font-bold text-ok">✓ ya en el carro</span>
+            ) : l.cantidad == null && l.unidad !== "al gusto" ? null : (
+              // Sin cantidad escrita (p. ej. «Cazuela: pollo, papas»): sólo el nombre, como en la lista.
+              <span className="num font-bold text-acento">{conAprox(textoCantidad(l.cantidad, l.unidad), l.estimado && l.cantidad != null)}</span>
+            )}
+          </div>
+          {/* En el teléfono, en dos líneas: la marca «(sin cantidad)» va al final y no se puede cortar. */}
+          <div className="truncate text-sm text-tinta-suave cel:line-clamp-2 cel:whitespace-normal">
+            {l.deLaLlave && "🚰 márcala sólo si la compras · "}
+            {aMano.has(l.clave) && `${aMano.get(l.clave)} · `}
+            {l.descontado && !todoComprado && `ya compraste ${l.descontado} · `}
+            {l.necesario && !todoComprado && `${l.necesario} en total · `}
+            {l.recetas.join(" · ")}
+          </div>
+        </div>
+      </button>
+    );
   };
 
   return (
@@ -918,54 +999,19 @@ function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: 
               {g.emoji} {g.nombre}
             </h3>
             <div className="space-y-1.5">
-              {g.items.map((l) => {
-                const marcado = incluir.has(l.clave);
-                const todoComprado = l.yaComprado && (l.cantidad === 0 || l.cantidad == null);
-                // Lo que ya está entero en el carro no se puede volver a mandar (no queda cantidad).
-                const fijo = l.yaComprado && l.cantidad === 0;
-                return (
-                  <button
-                    key={l.clave}
-                    type="button"
-                    disabled={fijo}
-                    onClick={() =>
-                      setIncluir((s) => {
-                        const n = new Set(s);
-                        if (n.has(l.clave)) n.delete(l.clave);
-                        else n.add(l.clave);
-                        return n;
-                      })
-                    }
-                    className={cx(
-                      "flex w-full items-center gap-3 rounded-2xl bg-superficie-2 px-3 py-2 text-left transition cel:min-h-12 cel:gap-2.5 cel:rounded-xl cel:py-1.5",
-                      !marcado && "opacity-50",
-                    )}
-                  >
-                    <Casilla marcada={marcado} />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xl font-extrabold cel:text-[1.0625rem] cel:leading-snug">
-                        {l.nombre}{" "}
-                        {todoComprado ? (
-                          <span className="font-bold text-ok">✓ ya en el carro</span>
-                        ) : l.cantidad == null && l.unidad !== "al gusto" ? null : (
-                          // Sin cantidad escrita (p. ej. «Cazuela: pollo, papas»): sólo el nombre, como en la lista.
-                          <span className="num font-bold text-acento">{conAprox(textoCantidad(l.cantidad, l.unidad), l.estimado && l.cantidad != null)}</span>
-                        )}
-                      </div>
-                      {/* En el teléfono, en dos líneas: la marca «(sin cantidad)» va al final y no se puede cortar. */}
-                      <div className="truncate text-sm text-tinta-suave cel:line-clamp-2 cel:whitespace-normal">
-                        {l.deLaLlave && "🚰 márcala sólo si la compras · "}
-                        {aMano.has(l.clave) && `${aMano.get(l.clave)} · `}
-                        {l.descontado && !todoComprado && `ya compraste ${l.descontado} · `}
-                        {l.recetas.join(" · ")}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+              {g.items.map(fila)}
             </div>
           </div>
         ))}
+        {escritos.length > 0 && (
+          <div>
+            <h3 className="mb-2 text-lg font-extrabold uppercase text-tinta-suave cel:mb-1.5 cel:text-[0.8125rem] cel:tracking-wide">
+              ✍️ Escrito a mano en el menú (sin cantidad)
+            </h3>
+            <p className="mb-2 text-base text-tinta-suave cel:mb-1.5 cel:text-sm">No se sabe cuánto: márcalo si hay que comprarlo.</p>
+            <div className="space-y-1.5">{escritos.map(fila)}</div>
+          </div>
+        )}
       </div>
       {noSeCompran.length > 0 && (
         <p className="mt-4 text-base text-tinta-suave cel:mt-3 cel:text-sm">

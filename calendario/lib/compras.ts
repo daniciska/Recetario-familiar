@@ -1,15 +1,18 @@
 import type {
+  Alimento,
   CategoriaCompra,
   CategoriaIngrediente,
   ComidaPlanificada,
+  Id,
   ItemCompra,
   PlanComidas,
   Receta,
+  TipoComida,
   Unidad,
 } from "./datos/tipos";
 import { diasDeSemana } from "./fechas";
-import { claveComida, itemsLlenos } from "./comidas";
-import { textoCantidad } from "./cantidades";
+import { TIPOS_COMIDA, claveComida, claveTexto, esTextoSinCompra, itemsLlenos } from "./comidas";
+import { METRICAS, formatoNumero, textoCantidad } from "./cantidades";
 
 export { claveComida, textoCantidad };
 
@@ -376,6 +379,17 @@ export interface LineaGenerada {
    * desmarcada). Lo que está en «No se compra» ni aparece.
    */
   deLaLlave?: true;
+  /** El emoji del alimento que la sumó (🍌), para mostrarlo. */
+  emoji?: string;
+  /** El alimento que la sumó (el primero): su envase decide cómo se compra. */
+  alimentoId?: Id;
+  /** Lo que hace falta antes de pasar a envases («10» para Galletas «2 paquetes»), si se pasó. */
+  necesario?: string;
+  /**
+   * Escrito a mano en el menú, sin alimento («Fruta picada»): no se sabe cuánto, así que parte desmarcado (salvo que
+   * ya se haya mandado y siga pendiente). Lo arma `textosSinCantidad`, no `generarLista`.
+   */
+  escritoEnMenu?: true;
 }
 
 export function comidasDeSemana(plan: PlanComidas, lunes: string): ComidaPlanificada[] {
@@ -392,19 +406,93 @@ function claveSuma(nombre: string, unidad: Unidad): { clave: string; b: Base } {
   return { clave: `${n}|${b.unidad}`, b };
 }
 
+/** Las comidas de la semana con su tipo, en el orden del plan (el mismo de `comidasDeSemana`). */
+function entradasDeSemana(plan: PlanComidas, lunes: string): [TipoComida, ComidaPlanificada][] {
+  const dias = new Set(diasDeSemana(lunes));
+  const r: [TipoComida, ComidaPlanificada][] = [];
+  for (const [k, v] of Object.entries(plan)) {
+    const [fecha, tipo] = k.split("|");
+    if (dias.has(fecha)) r.push([tipo as TipoComida, v]);
+  }
+  return r;
+}
+
+/** Los nombres (como `claveIngrediente`) de los alimentos marcados «🚰 No se compra»: tampoco van si los pide una receta. */
+function nombresNoComprar(alimentos: readonly Alimento[]): Set<string> {
+  return new Set(alimentos.filter((a) => a.noComprar).map((a) => claveIngrediente(claveTexto(a.nombre))));
+}
+
+const NOMBRE_TIPO = new Map<string, string>(TIPOS_COMIDA.map((t) => [t.id, t.nombre]));
+
+/**
+ * De qué comidas viene un alimento en la lista: «Colación ×5 (2 c/u)», «Desayuno (2 tazas)», «Once ×2 (1 a 2 c/u)»
+ * o, sin cantidad, «Once ×2». `cantidades`: lo que puso cada comida de ese tipo (null = al gusto o sin cantidad).
+ */
+export function etiquetaComidas(tipo: TipoComida, cantidades: readonly (number | null)[], unidad: Unidad): string {
+  const nombre = NOMBRE_TIPO.get(tipo) ?? tipo;
+  const veces = cantidades.length > 1 ? `${nombre} ×${cantidades.length}` : nombre;
+  const con = cantidades.filter((c): c is number => c != null);
+  if (!con.length || unidad === "al gusto") return veces;
+  const min = Math.min(...con);
+  const max = Math.max(...con);
+  const cuanto = Math.abs(max - min) < 1e-9 ? textoCantidad(min, unidad) : `${formatoNumero(min, unidad)} a ${textoCantidad(max, unidad)}`;
+  return cantidades.length > 1 ? `${veces} (${cuanto} c/u)` : `${veces} (${cuanto})`;
+}
+
+/**
+ * ¿El envase de compra del alimento se calcula sin «trae»? Sí cuando es la misma medida en otra unidad (leche en
+ * tazas que se compra en litros, queso en gramos que se compra en kilos) o la misma unidad.
+ */
+export function compraDirecta(a: Pick<Alimento, "nombre" | "unidad" | "compra">): boolean {
+  if (!a.compra || a.compra.unidad === a.unidad) return true;
+  if (!METRICAS.has(a.compra.unidad) || a.unidad === "al gusto") return false;
+  const n = claveIngrediente(a.nombre);
+  return base(a.compra.unidad, n).unidad === base(a.unidad, n).unidad;
+}
+
+/**
+ * Cuánto comprar de un alimento en su envase, a partir de lo necesario en la unidad base: con «trae» se redondea
+ * hacia arriba a envases enteros (10 galletas en paquetes de 6 = 2 paquetes); en litros o kilos, se redondea en la
+ * unidad base y se pasa (2.750 ml = «2,8 litros»). null si no tiene envase o no se puede pasar.
+ */
+function enEnvase(total: number, unidadBase: Unidad, a: Alimento): { cantidad: number; unidad: Unidad; conTrae: boolean } | null {
+  const c = a.compra;
+  if (!c || c.unidad === a.unidad || a.unidad === "al gusto") return null;
+  const n = claveIngrediente(a.nombre);
+  const bA = base(a.unidad, n);
+  if (bA.unidad !== unidadBase) return null;
+  if (c.trae != null && c.trae > 0) return { cantidad: redondear(total / bA.factor / c.trae, c.unidad), unidad: c.unidad, conTrae: true };
+  const bC = base(c.unidad, n);
+  if (!METRICAS.has(c.unidad) || bC.unidad !== unidadBase) return null;
+  return { cantidad: redondear(total, unidadBase) / bC.factor, unidad: c.unidad, conTrae: false };
+}
+
 /**
  * Junta los ingredientes del menú de la semana (las recetas de todos los espacios de cada comida),
  * escalados por las porciones de la comida y sumados.
  * Si se pasa la lista de compras, descuenta lo que ya está comprado de esa semana.
+ *
+ * Con el catálogo de alimentos (`alimentosDe(estado)`, lib/alimentos.ts): cada espacio con un alimento suma su
+ * cantidad por persona × las porciones de esa comida, con la misma clave de las recetas (nombre en singular y sin
+ * tildes + unidad base), así la leche del desayuno y la del pastel van en una línea. Manda el nombre, la categoría y
+ * el envase del alimento; el detalle dice de qué comidas viene («Colación ×5 (2 c/u)»). Los alimentos «🚰 No se
+ * compra» se saltan, y también los ingredientes de recetas con ese nombre (ver `noSeCompranDeSemana`). Lo escrito a
+ * mano va aparte (`textosSinCantidad`). Sin alimentos en el menú ni marcados «No se compra», da lo mismo que antes.
  */
 export function generarLista(
   plan: PlanComidas,
   recetas: Receta[],
   lunes: string,
   compras: ItemCompra[] = [],
+  alimentos: readonly Alimento[] = [],
 ): LineaGenerada[] {
   const porId = new Map(recetas.map((r) => [r.id, r]));
+  const porAlimento = new Map(alimentos.map((a) => [a.id, a]));
+  const noComprar = nombresNoComprar(alimentos);
   const acumulado = new Map<string, LineaGenerada>();
+  // Por línea: el alimento que la sumó y lo que puso cada comida, por tipo (para «Colación ×5 (2 c/u)»).
+  const deAlimento = new Map<LineaGenerada, Alimento>();
+  const usos = new Map<LineaGenerada, Map<TipoComida, (number | null)[]>>();
   // Por línea: las recetas que dijeron cuánto y las que lo traían sin cantidad (para no perder eso al juntarlas).
   const conCuanto = new Map<LineaGenerada, Set<string>>();
   const sinCuanto = new Map<LineaGenerada, Map<string, string>>();
@@ -419,14 +507,46 @@ export function generarLista(
     if (unidad) m.set(receta, unidad === "al gusto" ? SIN_CANTIDAD_AL_GUSTO : SIN_CANTIDAD_RECETA);
   };
 
-  for (const comida of comidasDeSemana(plan, lunes)) {
+  const sumarAlimento = (a: Alimento, tipo: TipoComida, porciones: number) => {
+    const alGusto = a.unidad === "al gusto" || a.porPersona == null;
+    const cant = alGusto ? null : a.porPersona! * porciones;
+    const { clave, b } = claveSuma(a.nombre, alGusto ? "al gusto" : a.unidad);
+    let l = acumulado.get(clave);
+    if (l) {
+      if (cant != null) l.cantidad = (l.cantidad ?? 0) + cant * b.factor;
+      // El alimento dice que se compra: deja de ser «agua de la llave».
+      delete l.deLaLlave;
+    } else {
+      l = { clave, nombre: "", cantidad: cant == null ? null : cant * b.factor, unidad: b.unidad, categoria: a.categoria, recetas: [] };
+      acumulado.set(clave, l);
+    }
+    if (!deAlimento.has(l)) {
+      // Manda el alimento: su nombre, su categoría y su emoji.
+      deAlimento.set(l, a);
+      l.nombre = a.nombre.trim().replace(/\s+/g, " ");
+      l.categoria = a.categoria;
+      l.emoji = a.emoji;
+      l.alimentoId = a.id;
+    }
+    const porTipo = usos.get(l) ?? new Map<TipoComida, (number | null)[]>();
+    usos.set(l, porTipo);
+    porTipo.set(tipo, [...(porTipo.get(tipo) ?? []), cant]);
+  };
+
+  for (const [tipo, comida] of entradasDeSemana(plan, lunes)) {
     for (const item of itemsLlenos(comida)) {
       const receta = item.recetaId ? porId.get(item.recetaId) : undefined;
-      if (!receta) continue;
+      if (!receta) {
+        const a = !item.recetaId && item.alimentoId ? porAlimento.get(item.alimentoId) : undefined;
+        if (a && !a.noComprar) sumarAlimento(a, tipo, comida.porciones);
+        continue;
+      }
       for (const ing of receta.ingredientes) {
         if (!ing.nombre.trim()) continue;
         // El agua de la llave y el hielo de la casa (y lo que la familia marcó así) no se compran.
         if (ing.categoria === NO_SE_COMPRA) continue;
+        // Tampoco lo que la familia marcó «🚰 No se compra» en sus alimentos (el Agua), aunque lo pida una receta.
+        if (noComprar.size && noComprar.has(claveIngrediente(ing.nombre))) continue;
         const categoria: CategoriaCompra = ing.categoria;
         const deLaLlave = (categoria === "Bebidas" || categoria === "Otros") && esAguaDeLaCasa(ing.nombre) && !/hielo/i.test(ing.nombre);
         const { clave, b } = claveSuma(ing.nombre, ing.unidad);
@@ -458,6 +578,19 @@ export function generarLista(
     }
   }
 
+  // De qué comidas vienen los alimentos («Colación ×5 (2 c/u)»), antes que las recetas.
+  for (const [l, porTipo] of usos) {
+    const etiquetas: string[] = [];
+    for (const t of TIPOS_COMIDA) {
+      const cants = porTipo.get(t.id);
+      if (!cants) continue;
+      const e = etiquetaComidas(t.id, cants, deAlimento.get(l)!.unidad);
+      etiquetas.push(e);
+      anotar(l, e, cants.some((c) => c != null) ? 1 : null, "al gusto");
+    }
+    l.recetas = [...etiquetas, ...l.recetas];
+  }
+
   // El mismo ingrediente sin cantidad en una receta («Cazuela: pollo, papas») y con cantidad en otra (1 kg de
   // papas): una sola línea, la que dice cuánto, con las dos recetas (no «Papas» y «Papas 1 kg» por separado).
   const conCantidad = new Map<string, LineaGenerada>();
@@ -474,6 +607,12 @@ export function generarLista(
       if (!destino.recetas.includes(r)) destino.recetas.push(r);
       anotar(destino, r, null, l.unidad === "al gusto" ? "al gusto" : marcas?.get(r) === SIN_CANTIDAD_AL_GUSTO ? "al gusto" : "unidad");
     }
+    // Un alimento «al gusto» que se junta con la línea de una receta que dice cuánto: manda el alimento.
+    const a = deAlimento.get(l);
+    if (a && !deAlimento.has(destino)) {
+      deAlimento.set(destino, a);
+      Object.assign(destino, { nombre: l.nombre, categoria: l.categoria, emoji: l.emoji, alimentoId: l.alimentoId });
+    }
     acumulado.delete(clave);
   }
   // La cantidad de una línea juntada es sólo la de las recetas que la decían: las que no, quedan marcadas
@@ -485,24 +624,45 @@ export function generarLista(
     if (sin?.size) l.recetas = l.recetas.map((r) => (sin.has(r) && !con.has(r) ? `${r} ${sin.get(r)}` : r));
   }
 
+  // Lo mandado en envases («Galletas 2 paquetes»): a qué línea va y cuánto es cada envase en su unidad base.
+  const envases = new Map<string, { clave: string; factor: number }>();
+  for (const [l, a] of deAlimento) {
+    const t = a.compra?.trae;
+    if (!t || !(t > 0) || a.unidad === "al gusto" || !acumulado.has(l.clave)) continue;
+    const bA = base(a.unidad, claveIngrediente(a.nombre));
+    if (bA.unidad !== l.unidad) continue;
+    const k = claveSuma(l.nombre, a.compra!.unidad).clave;
+    if (!acumulado.has(k) && !envases.has(k)) envases.set(k, { clave: l.clave, factor: t * bA.factor });
+  }
+  const claveCompra = (c: ItemCompra): { clave: string; factor: number } => {
+    const { clave, b } = claveSuma(c.nombre, c.unidad);
+    return envases.get(clave) ?? { clave, factor: b.factor };
+  };
+
   // Lo que ya se compró de esta semana (en unidad base).
   const comprado = new Map<string, number | null>();
   for (const c of compras) {
     if (c.origen !== "menu" || c.semana !== lunes || !c.comprado) continue;
-    const { clave, b } = claveSuma(c.nombre, c.unidad);
+    const { clave, factor } = claveCompra(c);
     const previo = comprado.get(clave);
-    const cant = c.cantidad == null ? null : c.cantidad * b.factor;
+    const cant = c.cantidad == null ? null : c.cantidad * factor;
     comprado.set(clave, cant == null ? (previo ?? null) : (previo ?? 0) + cant);
   }
   // Lo que el menú de esta semana ya mandó y sigue sin comprar.
   const pendiente = new Set(
     compras
       .filter((c) => c.origen === "menu" && c.semana === lunes && !c.comprado)
-      .map((c) => claveSuma(c.nombre, c.unidad).clave),
+      .map((c) => claveCompra(c).clave),
   );
 
   return [...acumulado.values()]
     .map((l) => {
+      const a = deAlimento.get(l);
+      // En el envase del alimento, si tiene (si no, como siempre).
+      const mostrar = (c: number): { cantidad: number | null; unidad: Unidad } => {
+        const e = a ? enEnvase(c, l.unidad, a) : null;
+        return e ?? paraMostrar(c, l.unidad);
+      };
       let cantidad = l.cantidad;
       let yaComprado = false;
       let descontado: string | undefined;
@@ -510,7 +670,7 @@ export function generarLista(
         const ya = comprado.get(l.clave);
         if (cantidad == null || ya == null) yaComprado = true;
         else {
-          const r = paraMostrar(ya, l.unidad);
+          const r = mostrar(ya);
           descontado = textoCantidad(r.cantidad, r.unidad);
           cantidad = cantidad - ya;
           if (cantidad <= 1e-9) {
@@ -519,6 +679,19 @@ export function generarLista(
           }
         }
       }
+      const e = a && cantidad != null ? enEnvase(cantidad, l.unidad, a) : null;
+      if (e) {
+        const n = paraMostrar(cantidad, l.unidad);
+        return {
+          ...l,
+          cantidad: e.cantidad,
+          unidad: e.unidad,
+          yaComprado,
+          descontado,
+          enLista: pendiente.has(l.clave),
+          ...(e.conTrae && cantidad! > 0 ? { necesario: textoCantidad(n.cantidad, n.unidad) } : {}),
+        };
+      }
       const r = paraMostrar(cantidad, l.unidad);
       return { ...l, cantidad: r.cantidad, unidad: r.unidad, yaComprado, descontado, enLista: pendiente.has(l.clave) };
     })
@@ -526,12 +699,89 @@ export function generarLista(
 }
 
 /**
+ * «Escrito a mano en el menú (sin cantidad)»: lo que está escrito en los espacios de la semana sin receta ni alimento
+ * («Fruta picada», «Jalea», un alimento que se borró), una línea por texto (sin tildes ni mayúsculas), con las
+ * comidas donde está («Cena ×2»). Sin los de comida entera o comer en otra parte («Sobras», «Donde la abuela»), sin
+ * lo «🚰 No se compra» y sin lo que ya está en `lineas` (lo de `generarLista`). Parten desmarcados (`parteMarcada`):
+ * no se sabe cuánto ni si hay que comprarlo.
+ */
+export function textosSinCantidad(
+  plan: PlanComidas,
+  lunes: string,
+  alimentos: readonly Alimento[] = [],
+  compras: ItemCompra[] = [],
+  lineas: readonly LineaGenerada[] = [],
+): LineaGenerada[] {
+  const porAlimento = new Map(alimentos.map((a) => [a.id, a]));
+  const noComprar = nombresNoComprar(alimentos);
+  const yaEsta = new Set(lineas.map((l) => claveIngrediente(claveTexto(l.nombre))));
+  const grupos = new Map<string, { formas: Map<string, number>; porTipo: Map<TipoComida, number> }>();
+  for (const [tipo, comida] of entradasDeSemana(plan, lunes)) {
+    for (const item of itemsLlenos(comida)) {
+      if (item.recetaId || (item.alimentoId && porAlimento.has(item.alimentoId))) continue;
+      const t = (item.texto ?? "").replace(/\s+/g, " ").trim();
+      if (!t || esTextoSinCompra(t)) continue;
+      const k = claveTexto(t);
+      const nombre = claveIngrediente(k);
+      if (!k || noComprar.has(nombre) || yaEsta.has(nombre)) continue;
+      const g = grupos.get(k) ?? { formas: new Map<string, number>(), porTipo: new Map<TipoComida, number>() };
+      g.formas.set(t, (g.formas.get(t) ?? 0) + 1);
+      g.porTipo.set(tipo, (g.porTipo.get(tipo) ?? 0) + 1);
+      grupos.set(k, g);
+    }
+  }
+  const delMenu = compras.filter((c) => c.origen === "menu" && c.semana === lunes);
+  return [...grupos.entries()]
+    .map(([k, g]): LineaGenerada => {
+      let nombre = "";
+      let max = 0;
+      for (const [f, c] of g.formas) if (c > max) [nombre, max] = [f, c];
+      const clave = claveSuma(nombre, "unidad").clave;
+      const mismas = delMenu.filter((c) => claveSuma(c.nombre, c.unidad).clave === clave);
+      return {
+        clave: `escrito|${k}`,
+        nombre,
+        cantidad: null,
+        unidad: "unidad",
+        categoria: adivinarCategoria(nombre),
+        recetas: TIPOS_COMIDA.filter((t) => g.porTipo.has(t.id)).map((t) => etiquetaComidas(t.id, Array(g.porTipo.get(t.id)!).fill(null), "unidad")),
+        yaComprado: mismas.some((c) => c.comprado),
+        enLista: mismas.some((c) => !c.comprado),
+        escritoEnMenu: true,
+      };
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * ¿Hay algo en el menú de la semana para la lista? Una receta, un alimento que se compra o un texto que no sea de
+ * comida entera ni de comer en otra parte. Habilita «Lista» en el Menú.
+ */
+export function hayParaLista(plan: PlanComidas, lunes: string, alimentos: readonly Alimento[] = []): boolean {
+  const porAlimento = new Map(alimentos.map((a) => [a.id, a]));
+  const noComprar = nombresNoComprar(alimentos);
+  for (const [, comida] of entradasDeSemana(plan, lunes))
+    for (const item of itemsLlenos(comida)) {
+      if (item.recetaId) return true;
+      const a = item.alimentoId ? porAlimento.get(item.alimentoId) : undefined;
+      if (a) {
+        if (!a.noComprar) return true;
+        continue;
+      }
+      const t = (item.texto ?? "").trim();
+      if (t && !esTextoSinCompra(t) && !noComprar.has(claveIngrediente(claveTexto(t)))) return true;
+    }
+  return false;
+}
+
+/**
  * Al abrir, parte marcado lo que no está en el carro, aunque la receta no diga cuánto («Cazuela: pollo, papas»:
  * las papas se compran igual). Lo "al gusto" normalmente ya está en casa y parte desmarcado, salvo que ya se haya
  * mandado y siga pendiente en la lista (se acabó la sal). El agua de la llave que una receta de antes tiene en
- * Bebidas parte desmarcada (se marca si se compra).
+ * Bebidas parte desmarcada (se marca si se compra). Lo escrito a mano en el menú, también (salvo que ya esté pendiente).
  */
-export const parteMarcada = (l: LineaGenerada) => !l.yaComprado && !l.deLaLlave && (l.cantidad != null || l.unidad !== "al gusto" || !!l.enLista);
+export const parteMarcada = (l: LineaGenerada) =>
+  !l.yaComprado && !l.deLaLlave && (l.escritoEnMenu ? !!l.enLista : l.cantidad != null || l.unidad !== "al gusto" || !!l.enLista);
 
 /**
  * Al borrar una receta: lo que el menú mandó a Compras sólo por ella (su `detalle` es su nombre), de la semana
@@ -546,19 +796,43 @@ export function quitarComprasDeReceta(compras: ItemCompra[], nombre: string, des
   return compras.some(sale) ? compras.filter((c) => !sale(c)) : compras;
 }
 
-/** Los ingredientes «No se compra» de las recetas del menú de la semana (para decir que no van a la lista). */
-export function noSeCompranDeSemana(plan: PlanComidas, recetas: Receta[], lunes: string): string[] {
+/**
+ * Lo del menú de la semana que no va a la lista porque no se compra (para decirlo al pie): los ingredientes
+ * «🚰 No se compra» de las recetas, los alimentos marcados así y los ingredientes con su nombre. Si una receta tiene
+ * «Agua» como «No se compra» y la familia compra su alimento «Agua» (sí va a la lista), dice «Agua (de las recetas)».
+ */
+export function noSeCompranDeSemana(plan: PlanComidas, recetas: Receta[], lunes: string, alimentos: readonly Alimento[] = []): string[] {
   const porId = new Map(recetas.map((r) => [r.id, r]));
+  const porAlimento = new Map(alimentos.map((a) => [a.id, a]));
+  const noComprar = nombresNoComprar(alimentos);
   const nombres = new Map<string, string>();
-  for (const comida of comidasDeSemana(plan, lunes))
+  const deRecetas = new Set<string>();
+  const seCompran = new Set<string>();
+  const anotar = (n: string) => {
+    const k = claveIngrediente(n);
+    if (!nombres.has(k)) nombres.set(k, n);
+    return k;
+  };
+  for (const [, comida] of entradasDeSemana(plan, lunes))
     for (const item of itemsLlenos(comida)) {
       const receta = item.recetaId ? porId.get(item.recetaId) : undefined;
-      for (const ing of receta?.ingredientes ?? []) {
+      if (!receta) {
+        const a = !item.recetaId && item.alimentoId ? porAlimento.get(item.alimentoId) : undefined;
+        const n = a?.nombre.trim().replace(/\s+/g, " ");
+        if (a && n) {
+          if (a.noComprar) anotar(n);
+          else seCompran.add(claveIngrediente(n));
+        }
+        continue;
+      }
+      for (const ing of receta.ingredientes) {
         const n = ing.nombre.trim().replace(/\s+/g, " ");
-        if (ing.categoria === NO_SE_COMPRA && n && !nombres.has(claveIngrediente(n))) nombres.set(claveIngrediente(n), n);
+        if (n && (ing.categoria === NO_SE_COMPRA || (noComprar.size > 0 && noComprar.has(claveIngrediente(n))))) deRecetas.add(anotar(n));
       }
     }
-  return [...nombres.values()].sort((a, b) => a.localeCompare(b, "es"));
+  return [...nombres.entries()]
+    .map(([k, n]) => (seCompran.has(k) && deRecetas.has(k) ? `${n} (de las recetas)` : n))
+    .sort((a, b) => a.localeCompare(b, "es"));
 }
 
 export function agruparPorCategoria<T extends { categoria: CategoriaCompra }>(items: T[]) {
