@@ -464,7 +464,8 @@ export function EditorAlimento({
   const lecturaTrae = leerCantidad(textoTrae);
   const trae = lecturaTrae.ok && lecturaTrae.valor != null ? lecturaTrae.valor : undefined;
   const compra = !noComprar && compraUnidad && compraUnidad !== unidad && unidad !== "al gusto" ? compraUnidad : undefined;
-  const nombreLimpio = limpiarNombre(nombre);
+  // Uno nuevo, con la primera letra en mayúscula como los de la lista sugerida («kiwi» → «Kiwi»).
+  const nombreLimpio = nuevo ? nombreDesdeBusqueda(nombre) : limpiarNombre(nombre);
   const necesitaTrae = !!compra && !compraDirecta({ nombre: nombreLimpio, unidad, compra: { unidad: compra } });
   const envase = COMPRAS.find((c) => c.valor === compra)?.uno ?? "envase";
   const errorTrae = necesitaTrae && (!lecturaTrae.ok || (trae == null && intento)) ? (!lecturaTrae.ok ? lecturaTrae.error : TEXTOS_ALIMENTOS.sinTrae(envase)) : null;
@@ -608,6 +609,7 @@ export function EditorAlimento({
             value={nombre}
             maxLength={MAX_NOMBRE_ALIMENTO + 10}
             autoComplete="off"
+            autoCapitalize="sentences"
             enterKeyHint="done"
             placeholder="Ej.: Kiwi"
             onChange={(e) => cambiarNombre(e.target.value)}

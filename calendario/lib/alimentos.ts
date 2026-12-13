@@ -554,7 +554,7 @@ export function dejarDeIgnorar(ajustes: Ajustes, texto: string): Ajustes {
 // ---------- Para mostrar ----------
 
 /**
- * El nombre de un alimento nuevo escrito en un buscador («kiwi» → «Kiwi»): limpio y con la primera letra en mayúscula,
+ * El nombre de un alimento nuevo, escrito en un buscador o en el editor («kiwi» → «Kiwi»): limpio y con la primera letra en mayúscula,
  * como los de la lista sugerida. Sólo la primera; «iPad» o «Té» quedan como están. "" si no sirve como nombre.
  */
 export function nombreDesdeBusqueda(q: string): string {
