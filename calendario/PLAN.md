@@ -15,8 +15,9 @@ Publicado el 13 de diciembre de 2026: 🐾 Regalones (mascota virtual por niño,
 en el sitio publicado (iPhone y pared: sección en Familia, adoptar, tarjeta en Tareas y «⚡ +energía», sin errores y sin
 escribir en la nube). Cada equipo tiene que recargar una vez para que lo que marque le dé energía al regalón.
 En curso, sin publicar (13 dic 2026): 🥛 Alimentos de la casa, partes 1 (datos y lógica) y 2 (pantallas) de 3, hechas
-(ver «Hecho (sin publicar) · Alimentos de la casa» y «… · Pantallas de Alimentos de la casa»; suben el esquema a 4);
-sigue la parte 3, 📖 Palabras de la familia.
+(ver «Hecho (sin publicar) · Alimentos de la casa» y «… · Pantallas de Alimentos de la casa»; suben el esquema a 4),
+y la parte 3, 📖 Palabras de la familia, también hecha (ver «Hecho (sin publicar) · Palabras de la familia»; sin cambio
+de esquema). Falta que la familia las pruebe y publicarlas juntas cuando lo pida.
 
 ## Decisiones de la familia
 
@@ -283,7 +284,8 @@ Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall impor
 - Categoría «🚰 No se compra» (agua de la llave, hielo de la casa), sola por el nombre; Generar lista no la manda
   y deja sin marcar el agua de la llave que las recetas de antes tienen en Bebidas (sin tocar lo guardado).
 - Gemini (dictar e importar): el agua de la llave y el hielo van a «No se compra»; las cantidades en palabras o
-  fracciones se convierten en número y no se pierden (`receta-audio/3`, `receta-importada/2`).
+  fracciones se convierten en número y no se pierden (`receta-audio/3`, `receta-importada/2`; desde Palabras de la
+  familia, sin publicar, `receta-audio/4` y `receta-importada/3`).
 - **Esquema de datos 3** (un solo salto para esta parte y la siguiente): la categoría nueva, `alimentoId` en cada
   espacio del menú y las colecciones `alimentos` y `glosario`, con el servidor que repone lo que borraría un
   equipo con la versión publicada (tabla en `servidor/conservar.ts`; ver README → Datos). Probado con la
@@ -302,7 +304,8 @@ ingredientes que involucran esa receta». Ver README → Varias recetas.
   ingredientes*, y las repetidas se juntan. Topes: 40 recetas y 20.000 letras por pegado. *Guardar N recetas* deja
   el aviso «Se agregaron N recetas · Deshacer», como en el Menú.
 - El lector es local y determinista (`lib/varias.ts`); Gemini sólo completa lo que falta, en tandas de 5, por
-  `POST /api/varias` (con la clave del equipo y topes de tamaño) y su instrucción propia `recetas-varias/1`. Sin
+  `POST /api/varias` (con la clave del equipo y topes de tamaño) y su instrucción propia `recetas-varias/1` (`/2` desde
+  Palabras de la familia, sin publicar). Sin
   nube o si Gemini falla, la app lo dice y esas recetas quedan sin ingredientes para completarlas a mano.
 - Una receta sin pasos se ve bien («Sin preparación escrita · ✏️ Agregar pasos») y entra al Menú y a Generar lista
   como cualquier otra. Sigue el esquema de datos 3 (sin campos nuevos).
@@ -380,7 +383,7 @@ Decisiones de modelo (y por qué):
 Pruebas: `pruebas/alimentos/logica.test.ts` (98), `lista.test.ts` (56), `datos.test.ts` (43) y
 `navegador.e2e.mjs` (manual: 52 con `--viejo`, la versión publicada de verdad; 31 sin él).
 
-La parte 2 (pantallas) está hecha (sección siguiente); falta la parte 3, **📖 Palabras de la familia**, y, si la
+La parte 2 (pantallas) y la parte 3 (**📖 Palabras de la familia**) están hechas (secciones siguientes); falta, si la
 piden, «Lo de siempre» en Compras.
 
 ### Hecho (sin publicar) · Pantallas de Alimentos de la casa (13 dic 2026)
@@ -424,18 +427,53 @@ Quedó para después (no bloquea):
 - `pantallas.e2e.mjs` y `navegador.e2e.mjs` son manuales (necesitan Chromium y la versión publicada en una carpeta).
 - **Falta:** que la familia lo pruebe en el celular y en la pared.
 
-### Siguiente · Palabras de la familia (parte 3)
-Lo que dejan preparado las partes anteriores (el esquema 4 ya está; `glosario` es opcional, no hace falta subirlo):
-- `PalabraFamilia` (`lib/datos/tipos.ts`), con su normalizar. `glosario` sin guardar no existe (no se crea vacía): la
-  pantalla parte de `estado.glosario ?? []`. *Empezar mi familia* y *Volver a los datos de ejemplo* la dejan vacía a
-  propósito; *Deshacer* (respaldo o ejemplo) la vuelve a dejar vacía si antes no había.
-- Recetas ya tiene `SubPestanas` con lugar para una tercera, «📖 Palabras · N» (probado a 320 px).
-- Mismos patrones que Alimentos: editar con `actualizar` sobre lo último (409), PIN en la pared con `useCandado`,
-  `components/VistaAlimentos.tsx` como modelo de lista + editor + borrar con confirmación.
-- Del menú: un espacio con un alimento se guarda como `{ alimentoId, texto: <nombre> }` (`itemDeAlimento`), **el
-  nombre siempre en `texto`**; para el catálogo, `actualizar("alimentos", editarCatalogo((lista) => …))` y
-  `alimentosDe(estado)` (README → 🥛 Alimentos de la casa → «La lógica»).
-- Después, si la piden: «Lo de siempre» en Compras.
+### Hecho (sin publicar) · Palabras de la familia (13 dic 2026)
+Parte 3 de 3, probada y documentada (README → 📖 Palabras de la familia):
+- **Recetas → «📖 Palabras · N»** (tercera sub-pestaña; las tres caben en una fila a 320 px): las de la familia en orden
+  alfabético con «🥄 2 cdas.» si es medida, buscar y «＋ Agregar «…» a Palabras», y la lista para partir «¿Las dicen en
+  su casa?» (79 expresiones en 4 grupos, **ninguna marcada**; «＋ Agregar» de un toque con «✏️ Cambiar»). Editor con
+  significado, «🥄 Es una medida de la casa» (¼ ⅓ ½ ⅔ ¾), «Subrayar al leer las recetas» y borrar con confirmación
+  (`components/VistaPalabras.tsx`, lógica en `lib/glosario.ts` y `lib/glosario-semilla.ts`).
+- **Al leer una receta**, las palabras se subrayan (ingredientes, «dijo «…»», pasos y nota) y al tocarlas un recuadro
+  accesible dice qué son y cuánto es en esta casa; Escape lo cierra sin cerrar la receta y el foco vuelve a la palabra.
+- **Medida de la casa:** reemplaza a la tabla general sólo para esta familia, siempre con «≈» y sólo en lo estimado
+  (al leer la receta, en *Generar lista* y al normalizar lo que devuelve Gemini). Lo escrito con número manda.
+- **Gemini:** el servidor lee las palabras de la nube (`servidor/palabras.ts`) y las manda como datos en
+  `<palabras_de_la_familia>` (JSON por línea, `<` `>` escapados, tope 6.000 letras: medidas primero, después las más
+  nuevas); `receta-audio/4`, `receta-importada/3`, `recetas-varias/2`. Dictar e importar proponen «📖 Palabras para
+  explicar» (gris, «sugerencia, confirmar») en la revisión; «＋ Agregar a Palabras» abre el editor y vuelve a la
+  revisión. Nunca se guardan solas. *Varias recetas* recibe las palabras, sin propuestas.
+
+Decisiones:
+- En la pantalla se llama «Palabras de la familia», nunca «glosario» (el nombre interno de la colección sigue).
+- **Sin cambio de esquema** (sigue el 4): la colección `glosario` ya estaba en el esquema 3; la versión publicada la
+  conserva entera (también al cargar un respaldo) y nunca la guarda. Probado con la versión publicada de verdad.
+- Sin guardar no existe; el ejemplo, *Empezar mi familia* y *Volver a los datos de ejemplo* la dejan vacía.
+- En la pared, agregar, cambiar, borrar y «＋ Agregar» de la lista piden el PIN; en el teléfono no.
+- Las palabras dentro del texto son botones del alto de la línea (excepción «en línea» de WCAG 2.5.8,
+  `data-en-linea`); el número de un paso con palabras es el botón de «hecho» de 44 px.
+- El recuadro «qué es» sigue a la palabra al desplazar (antes se cerraba con cualquier desplazamiento y en el iPhone se
+  cerraba solo) y recibe el foco cuando ya se ve.
+
+Pruebas: `pruebas/palabras/logica.test.ts` (85), `gemini.test.ts` (54, con el simulador), `datos.test.ts` (40: respaldo
+viejo y nuevo, familia nueva, ejemplo, *Generar lista* idéntica sin medidas, `api-datos.mts` de verdad con dos equipos,
+doble toque y la versión publicada) y `navegador.e2e.mjs` (manual, RESULTADO_E2E con `--viejo`: iPhone 390 × 844 desde
+el ícono, Android 360 × 800, 320 × 568 de noche, pared 1280 × 800 y 800 × 1280 a la vez contra la nube local, el
+simulador de Gemini, PIN, sin red, 409, datos raros o enormes y el equipo publicado de verdad). RESULTADO_CORRER.
+Calendario, Tareas, Familia y Compras de la pared iguales píxel a píxel a lo publicado (1280 × 800 y 800 × 1280, de día
+y de noche); Menú y Recetas cambian a propósito.
+
+Lo que falta (no bloquea):
+- **Cuando la familia mande los audios, transcribirlos aquí y proponer palabras** de lo que dice la mamá (para que la
+  familia elija cuáles agregar; nunca se agregan solas).
+- Propuestas de palabras en *Varias recetas* (hoy sólo las recibe).
+- Un `herramientas/glosario.json` para el recetario estático (raíz del repositorio): las mismas palabras para que
+  `procesar.py` y la adaptación con Claude las usen. Hoy el recetario estático no las conoce.
+- Sinónimos y faltas de ortografía no se reconocen (sólo la palabra escrita igual, con o sin artículo y en plural).
+- Las recetas guardadas no se reescriben con la medida de la casa: se aplica al leerlas y en la lista.
+- `navegador.e2e.mjs` es manual (necesita Chromium y la versión publicada en una carpeta).
+- **Falta:** que la familia lo pruebe en el celular y en la pared, y publicarlo cuando lo pida (servidor y página
+  juntos, como siempre).
 
 ### Fase 5 · Fotos en la pared
 - Álbum en Supabase Storage; se suben desde el iPhone (app web en la pantalla de inicio). Opcional: leer un álbum
