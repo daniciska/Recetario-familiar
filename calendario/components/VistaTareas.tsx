@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
 import type { Miembro, Momento, Premio, Tarea } from "@/lib/datos/tipos";
@@ -8,7 +8,8 @@ import { nuevoId } from "@/lib/ejemplo";
 import { diaSemana, hoy as hoyFecha } from "@/lib/fechas";
 import { hechaEn, planEditar, planMarcar, saldos, tocaEn } from "@/lib/tareas";
 import { moverEnergia as moverEnergiaRef } from "@/lib/regalones";
-import { avisarEnergia } from "@/lib/regalonesHooks";
+import { avisarEnergia, useRegalones } from "@/lib/regalonesHooks";
+import { RegalonesDeHoy, TarjetaRegalon } from "./RegalonTareas";
 import { Avatar, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Segmentos, Vacio, cx } from "./ui";
 
 // ---------- Reglas de los quehaceres (puras) ----------
@@ -45,6 +46,7 @@ const porOrden = (hoy: string) => (a: Tarea, b: Tarea) =>
 export default function VistaTareas({ hoy }: { hoy: string }) {
   const { estado, actualizar } = useDatos();
   const { proteger } = useCandado();
+  const regalones = useRegalones();
   const [filtro, setFiltro] = useState<string | "todos">("todos");
   const [texto, setTexto] = useState("");
   const [editando, setEditando] = useState<Tarea | "nueva" | null>(null);
@@ -159,6 +161,8 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
                   <span className="min-w-0 flex-1 truncate text-xl font-extrabold">{miembro?.nombre ?? "Quien pueda"}</span>
                   {miembro && <Estrellas n={saldo.get(miembro.id) ?? 0} />}
                 </div>
+                {/* 🐾 Su regalón (sin regalón no se dibuja nada) */}
+                {miembro && <TarjetaRegalon miembroId={miembro.id} variante="columna" color={miembro.color} />}
                 {tareas.length === 0 && <p className="py-3 text-center text-lg text-tinta-suave">Nada para hoy 🎉</p>}
                 {tareas.map((t) => (
                   <FilaTarea key={t.id} t={t} hoy={hoy} miembros={miembros} enColumna alMarcar={() => marcar(t)} alEditar={() => proteger(() => setEditando(t))} />
@@ -169,6 +173,8 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
         )}
 
         <div className={cx("space-y-2", filtro === "todos" && "md:hidden")}>
+          {/* 🐾 Celular en «Todos»: los regalones; con una persona elegida (pared o celular), el suyo. */}
+          {filtro === "todos" ? <RegalonesDeHoy miembros={estado.miembros} /> : <TarjetaRegalon miembroId={filtro} variante="lista" color={miembros.get(filtro)?.color} />}
           {deHoy.length === 0 && <Vacio emoji="🎉" texto="Nada para hoy." />}
           {deHoy.map((t) => (
             <FilaTarea key={t.id} t={t} hoy={hoy} miembros={miembros} alMarcar={() => marcar(t)} alEditar={() => proteger(() => setEditando(t))} />
@@ -222,8 +228,22 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
       </div>
 
       {festejo && (
-        <div role="status" className="aparecer pointer-events-none fixed inset-x-0 bottom-24 z-40 mx-auto w-fit rounded-full bg-acento px-6 py-3 text-2xl font-extrabold text-acento-tinta shadow-xl md:bottom-10">
-          {festejo}
+        <div
+          role="status"
+          className={cx(
+            "aparecer pointer-events-none fixed inset-x-0 bottom-24 z-40 mx-auto w-fit rounded-full bg-acento px-6 py-3 text-2xl font-extrabold text-acento-tinta shadow-xl md:bottom-10",
+            // Celular: estrellas y energía juntas no caben en una línea: una debajo de la otra, más chicas.
+            festejo.includes(" · ") && "cel:max-w-[calc(100%-2rem)] cel:rounded-3xl cel:px-5 cel:py-2 cel:text-center cel:text-lg cel:leading-snug",
+          )}
+        >
+          {festejo.includes(" · ")
+            ? festejo.split(" · ").map((parte, i) => (
+                <Fragment key={i}>
+                  {i > 0 && <span className="cel:hidden"> · </span>}
+                  <span className="cel:block">{parte}</span>
+                </Fragment>
+              ))
+            : festejo}
         </div>
       )}
       {editando && <EditorTarea hoy={hoy} tarea={editando === "nueva" ? undefined : editando} paraInicial={filtro === "todos" ? undefined : filtro} alCerrar={() => setEditando(null)} />}
@@ -239,6 +259,7 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
                 · <Estrellas n={quien.estrellas ?? 0} signo />
               </>
             )}
+            {regalones.hay && <span className="mt-1 block text-base text-tinta-suave">⚡ Le da energía al regalón de quien la hizo.</span>}
           </p>
           <div className="grid grid-cols-2 gap-3">
             {estado.miembros.map((m) => (
@@ -254,6 +275,7 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
               >
                 <Avatar miembro={m} />
                 {m.nombre}
+                {regalones.de(m.id) && <span className="text-base font-bold text-tinta-suave">🐾 {regalones.de(m.id)!.nombre}</span>}
               </button>
             ))}
           </div>

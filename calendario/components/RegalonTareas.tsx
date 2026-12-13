@@ -1,0 +1,161 @@
+"use client";
+
+// 🐾 Regalones en Tareas: la tarjeta de cada regalón (dibujo, nombre, barra de energía con su número y su estado).
+// Tocarla le hace cariño: el dibujo reacciona y sale un mensaje corto. No guarda nada (no pide PIN en la pared).
+// Al marcar una tarea que le da energía, salta y muestra «⚡ +energía» (useEnergiaGanada).
+// Sin regalones no dibuja nada: Tareas queda igual que antes.
+
+import { useEffect, useRef, useState } from "react";
+import type { Miembro } from "@/lib/datos/tipos";
+import { NOMBRE_ANIMO, textoCarino, textoCarinoDurmiendo, textoSiguiente, type EstadoRegalon } from "@/lib/regalones";
+import { useEnergiaGanada, useEstadoRegalon, useRegalones } from "@/lib/regalonesHooks";
+import { COLOR_NIVEL, EMOJI_ANIMO } from "@/lib/regalonesDibujo";
+import { DibujoRegalon } from "./RegalonDibujo";
+import { cx } from "./ui";
+
+/** Cuánto dura el cariño (la animación y el mensaje). */
+export const CARINO_MS = 2400;
+
+/** Pared (columna de la persona), lista (su filtro, pared o celular) o mini (celular, «Todos»). */
+export type VarianteRegalon = "columna" | "lista" | "mini";
+
+/** Barra de energía: el color según el nivel, siempre con el número al lado (no sólo color). */
+export function BarraEnergia({ r, pista = "bg-superficie", className }: { r: EstadoRegalon; pista?: string; className?: string }) {
+  return (
+    <span className={cx("flex items-center gap-1.5", className)}>
+      <span className={cx("h-2.5 min-w-0 flex-1 overflow-hidden rounded-full cel:h-2", pista)}>
+        <span
+          className="block h-full rounded-full transition-[width] duration-700 motion-reduce:transition-none"
+          style={{ width: `${Math.max(4, r.energia)}%`, background: COLOR_NIVEL[r.nivel] }}
+        />
+      </span>
+      <span className="num shrink-0 text-base font-extrabold leading-none cel:text-sm">⚡{r.energia}</span>
+    </span>
+  );
+}
+
+const fondoTarjeta = (color?: string) =>
+  color ? { background: `color-mix(in srgb, ${color} 18%, var(--c-superficie-2))`, boxShadow: `inset 0 0 0 2px color-mix(in srgb, ${color} 45%, transparent)` } : undefined;
+
+export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: string | undefined; variante: VarianteRegalon; color?: string }) {
+  const r = useEstadoRegalon(miembroId);
+  const gana = useEnergiaGanada(miembroId ?? "\u0000");
+  const [carino, setCarino] = useState<number | null>(null);
+  const veces = useRef(0);
+  useEffect(() => {
+    if (carino == null) return;
+    const t = setTimeout(() => setCarino(null), CARINO_MS);
+    return () => clearTimeout(t);
+  }, [carino]);
+  if (!r || !miembroId) return null;
+
+  const { regalon, animal } = r;
+  const nombre = regalon.nombre;
+  const mensaje = carino == null ? null : r.durmiendo ? textoCarinoDurmiendo(nombre) : textoCarino(regalon.animal, nombre, carino);
+  const etiqueta = `${nombre}, ${animal.nombre.toLowerCase()} (${r.etapa.nombre.toLowerCase()}): ${NOMBRE_ANIMO[r.animo].toLowerCase()}, energía ${r.energia} de 100. Tócalo para hacerle cariño.`;
+  const dibujo = (clase: string) => (
+    <DibujoRegalon
+      animal={regalon.animal}
+      etapa={r.etapa.id}
+      detalles={r.detalles}
+      animo={r.animo}
+      carino={carino}
+      gana={!!gana}
+      className={cx("shrink-0", clase)}
+    />
+  );
+  const comun = {
+    type: "button" as const,
+    onClick: () => setCarino(veces.current++),
+    "aria-label": etiqueta,
+    "data-regalon": regalon.id,
+    "data-energia": r.energia,
+    "data-animo": r.animo,
+    style: fondoTarjeta(color),
+  };
+  const ganada = gana && (
+    <span
+      aria-hidden
+      key={gana.cuando}
+      className="reg-sube pointer-events-none absolute left-0.5 top-0.5 z-10 whitespace-nowrap rounded-full bg-acento px-2 py-0.5 text-sm font-extrabold text-acento-tinta shadow-md"
+    >
+      ⚡ +energía
+    </span>
+  );
+  const burbuja = (izquierda: string) =>
+    mensaje && (
+      <span
+        role="status"
+        className={cx(
+          "reg-burbuja pointer-events-none absolute inset-y-1 right-1 z-10 flex items-center rounded-xl bg-superficie px-2.5 font-extrabold leading-tight text-tinta shadow-lg",
+          izquierda,
+        )}
+      >
+        {mensaje}
+      </span>
+    );
+
+  if (variante === "columna")
+    return (
+      <button {...comun} className="relative flex w-full min-w-0 items-center gap-2 rounded-2xl p-1.5 pr-2 text-left transition active:scale-[0.98]">
+        {dibujo("size-16")}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-lg font-extrabold leading-tight">{nombre}</span>
+          <BarraEnergia r={r} className="my-1" />
+          <span className="block text-base font-bold leading-tight text-tinta-suave">
+            {EMOJI_ANIMO[r.animo]} {NOMBRE_ANIMO[r.animo]}
+          </span>
+        </span>
+        {burbuja("left-[4.5rem] text-base")}
+        {ganada}
+      </button>
+    );
+
+  if (variante === "mini")
+    return (
+      <button {...comun} className="relative flex min-h-16 w-full min-w-0 items-center gap-1.5 rounded-xl p-1 pr-2 text-left transition active:scale-[0.98]">
+        {dibujo("size-14")}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-base font-extrabold leading-tight">{nombre}</span>
+          <BarraEnergia r={r} className="my-0.5" />
+          <span className="block text-sm font-bold leading-tight text-tinta-suave">{NOMBRE_ANIMO[r.animo]}</span>
+        </span>
+        {burbuja("left-1 text-sm")}
+        {ganada}
+      </button>
+    );
+
+  const siguiente = textoSiguiente(r.siguiente, nombre);
+  return (
+    <button {...comun} className="relative flex w-full min-w-0 items-center gap-3 rounded-2xl p-2 pr-3 text-left transition active:scale-[0.99] cel:gap-2.5 cel:rounded-xl cel:p-1.5 cel:pr-2.5">
+      {dibujo("size-24 cel:size-[4.5rem]")}
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate text-xl font-extrabold leading-tight cel:text-lg">{nombre}</span>
+          <span className="shrink-0 text-base font-bold text-tinta-suave cel:text-sm">
+            {animal.corto} · {r.etapa.nombre.toLowerCase()}
+          </span>
+        </span>
+        <BarraEnergia r={r} className="my-1" />
+        <span className="block text-lg font-bold leading-snug cel:text-[0.9375rem]">{r.texto}</span>
+        {siguiente && <span className="mt-0.5 block text-base text-tinta-suave cel:text-sm">🎁 {siguiente}</span>}
+      </span>
+      {burbuja("left-[6.75rem] text-lg cel:left-[5.25rem] cel:text-base")}
+      {ganada}
+    </button>
+  );
+}
+
+/** Celular, «Todos»: los regalones de la familia, compactos (dos por fila). Sin regalones, nada. */
+export function RegalonesDeHoy({ miembros }: { miembros: Miembro[] }) {
+  const { activos } = useRegalones();
+  const con = miembros.filter((m) => activos.some((r) => r.miembroId === m.id));
+  if (!con.length) return null;
+  return (
+    <div className={cx("grid gap-2", con.length > 1 && "grid-cols-2")}>
+      {con.map((m) => (
+        <TarjetaRegalon key={m.id} miembroId={m.id} variante="mini" color={m.color} />
+      ))}
+    </div>
+  );
+}

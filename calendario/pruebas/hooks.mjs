@@ -1,9 +1,11 @@
 // Ganchos de resolución de módulos para correr el código del servidor con Node, sin compilar:
 //   - "@netlify/blobs" → pruebas/blobs-mock.mjs (Blobs en memoria, compartido por todo el proceso);
 //   - "@/…"            → la raíz de calendario/ (como "paths" de tsconfig.json);
-//   - imports sin extensión ("./caldav", "../lib/fechas") prueban .ts, .tsx, .mts y /index.ts.
+//   - imports sin extensión ("./caldav", "../lib/fechas") prueban .ts, .tsx, .mts y /index.ts;
+//   - los .tsx (componentes) se traducen con TypeScript (JSX → react/jsx-runtime), porque Node sólo quita los tipos:
+//     así una prueba puede dibujarlos con react-dom/server (p. ej. pruebas/regalones/dibujo.test.ts).
 // Todas las rutas salen de import.meta.url: no hay rutas absolutas de esta máquina.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const MOCK = new URL("./blobs-mock.mjs", import.meta.url).href;
@@ -37,4 +39,16 @@ export async function resolve(spec, ctx, next) {
     if (spec.startsWith("@/")) return next(pathToFileURL(ruta).href, ctx);
   }
   return next(spec, ctx);
+}
+
+let ts = null;
+export async function load(url, ctx, next) {
+  if (!url.startsWith("file:") || !url.endsWith(".tsx")) return next(url, ctx);
+  ts ??= (await import("typescript")).default;
+  const archivo = fileURLToPath(url);
+  const { outputText } = ts.transpileModule(readFileSync(archivo, "utf8"), {
+    fileName: archivo,
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, sourceMap: false },
+  });
+  return { format: "module", source: outputText, shortCircuit: true };
 }
