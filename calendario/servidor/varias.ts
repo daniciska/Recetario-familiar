@@ -39,6 +39,8 @@ import { configGemini, pedirReceta, relojReal, sanear, type Reloj } from "./gemi
 import { ESQUEMA_VARIAS_JSON } from "./receta-ia/esquema";
 import { INSTRUCCION_VARIAS, partesVarias } from "./receta-ia/instruccion";
 import { emojiIA, ingredienteIA } from "./receta-ia/normalizar-receta";
+import { palabrasParaGemini } from "./palabras";
+import type { PalabraFamilia } from "../lib/datos/tipos";
 
 /** Recetas por pedido (la app manda TANDA_GEMINI; uno más de holgura). */
 export const MAX_RECETAS_PEDIDO = TANDA_GEMINI + 1;
@@ -142,7 +144,7 @@ export function validarPedido(
  * no por Gemini: en «proponer» todo es sugerido; en «leer», lo que no está escrito en las líneas también; en
  * «cantidades» sólo vuelven los ingredientes que se pidieron, con el nombre como lo escribió la familia.
  */
-export function normalizarVarias(datos: unknown, pedidas: PedidoReceta[]): RespuestaReceta[] {
+export function normalizarVarias(datos: unknown, pedidas: PedidoReceta[], glosario: readonly PalabraFamilia[] = []): RespuestaReceta[] {
   const lista = esObj(datos) && Array.isArray(datos.recetas) ? datos.recetas.filter(esObj) : [];
   const porClave = new Map<string, Obj>();
   for (const x of lista) if (typeof x.clave === "string" && !porClave.has(x.clave)) porClave.set(x.clave, x);
@@ -160,7 +162,7 @@ export function normalizarVarias(datos: unknown, pedidas: PedidoReceta[]): Respu
     const ingredientes: IngredienteSugerido[] = [];
     const vistos = new Set<string>();
     for (const c of crudos) {
-      const ing = ingredienteIA(c, { adivinarCategoria: adivinarCategoriaIngrediente }, proponer ? "" : escrito);
+      const ing = ingredienteIA(c, { adivinarCategoria: adivinarCategoriaIngrediente, glosario }, proponer ? "" : escrito);
       if (!ing) continue;
       const k = claveIngrediente(ing.nombre);
       if (!k || vistos.has(k)) continue;
@@ -263,12 +265,15 @@ export function manejarVarias(deps: DepsVarias) {
       log(`varias ${s.familiaId}: tope del día (${MAX_TANDAS_DIA} pedidos)`);
       return json({ codigo: "tope_dia", reintentable: false } satisfies RespuestaVarias);
     }
+    // 📖 Las palabras de la familia como datos (sus medidas cuentan al leer «un chorrito»). Sin «palabras para explicar».
+    const palabras = await palabrasParaGemini(s.familiaId);
+    const partes = partesVarias(v.recetas, { fecha: fechaLarga(ahora), palabras: palabras.texto });
     const r = await pedirReceta(
       cfg,
       {
         datos: new Uint8Array(0),
         mime: "application/json",
-        pedido: { instruccion: INSTRUCCION_VARIAS, esquema: ESQUEMA_VARIAS_JSON, partes: partesVarias(v.recetas, { fecha: fechaLarga(ahora) }), maxTokens: TOKENS_VARIAS },
+        pedido: { instruccion: INSTRUCCION_VARIAS, esquema: ESQUEMA_VARIAS_JSON, partes, maxTokens: TOKENS_VARIAS },
       },
       { hasta: ahora + PRESUPUESTO_VARIAS_MS, margenMs: MARGEN_VARIAS_MS, reloj: deps.reloj, log },
     );
@@ -278,8 +283,8 @@ export function manejarVarias(deps: DepsVarias) {
       return json({ codigo, reintentable: r.reintentable, ...(r.proximo ? { proximo: r.proximo } : {}) } satisfies RespuestaVarias);
     }
     if (r.tipo === "rescate") return json({ codigo: "incompleta", reintentable: true } satisfies RespuestaVarias);
-    const recetas = [...normalizarVarias(r.datos, v.recetas), ...v.descartadas];
-    log(`varias ${s.familiaId}: ${recetas.filter((x) => x.ok).length}/${recetas.length} con ${r.modelo} en ${r.ms} ms`);
+    const recetas = [...normalizarVarias(r.datos, v.recetas, palabras.lista), ...v.descartadas];
+    log(`varias ${s.familiaId}: ${recetas.filter((x) => x.ok).length}/${recetas.length} con ${r.modelo} en ${r.ms} ms${palabras.lista.length ? ` (${palabras.resumen})` : ""}`);
     return json({ recetas, modelo: r.modelo } satisfies RespuestaVarias);
   };
 }

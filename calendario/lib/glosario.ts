@@ -361,15 +361,25 @@ export interface PalabraSugerida {
   unidad?: Unidad;
 }
 
+/** Las claves que la familia ya tiene, con y sin artículo («un pocillo» cubre «pocillo», y al revés). */
+function yaDefinidas(glosario: readonly PalabraFamilia[]): (k: string) => boolean {
+  const tiene = new Set<string>();
+  for (const p of glosario) {
+    const k = clavePalabra(p.palabra);
+    if (k) tiene.add(k).add(k.replace(ARTICULO, ""));
+  }
+  return (k) => tiene.has(k) || tiene.has(k.replace(ARTICULO, ""));
+}
+
 /**
  * Las «palabras para explicar» de la respuesta de Gemini, revisadas: palabra limpia y corta, que aparezca en lo que
- * se dijo o estaba escrito (`texto`; si no hay texto, ninguna), que no esté ya en las palabras de la familia, sin
+ * se dijo o estaba escrito (`texto`; si no hay texto, ninguna), que no esté ya en las palabras de la familia (con o sin artículo), sin
  * repetir y hasta MAX_SUGERIDAS. El significado sugerido es corto; la medida, sólo si está entera.
  */
 export function palabrasSugeridas(x: unknown, op: { texto: string; glosario: readonly PalabraFamilia[] }): PalabraSugerida[] {
   if (!Array.isArray(x) || !op.texto.trim()) return [];
   const enTexto = ` ${clavePalabra(op.texto)} `;
-  const tiene = new Set(op.glosario.map((p) => clavePalabra(p.palabra)));
+  const tiene = yaDefinidas(op.glosario);
   const vistas = new Set<string>();
   const r: PalabraSugerida[] = [];
   for (const y of x.slice(0, 40)) {
@@ -378,7 +388,7 @@ export function palabrasSugeridas(x: unknown, op: { texto: string; glosario: rea
     const o = y as Record<string, unknown>;
     const palabra = limpiarPalabra(o.palabra);
     const k = clavePalabra(palabra);
-    if (!palabra || !k || [...palabra].length > 40 || tiene.has(k) || vistas.has(k)) continue;
+    if (!palabra || !k || [...palabra].length > 40 || tiene(k) || vistas.has(k)) continue;
     // Que se haya dicho (o escrito): no se proponen palabras que no aparecen.
     const sin = k.replace(ARTICULO, "");
     if (!enTexto.includes(` ${k}`) && !(sin.length >= 4 && enTexto.includes(` ${sin}`))) continue;
@@ -393,8 +403,8 @@ export function palabrasSugeridas(x: unknown, op: { texto: string; glosario: rea
 /** Las sugeridas que la familia todavía no definió (al mostrarlas: alguien pudo agregarlas entretanto). */
 export function sugerenciasPendientes(sugeridas: readonly PalabraSugerida[] | undefined, glosario: readonly PalabraFamilia[]): PalabraSugerida[] {
   if (!sugeridas?.length) return [];
-  const tiene = new Set(glosario.map((p) => clavePalabra(p.palabra)));
-  return sugeridas.filter((s) => !tiene.has(clavePalabra(s.palabra)));
+  const tiene = yaDefinidas(glosario);
+  return sugeridas.filter((s) => !tiene(clavePalabra(s.palabra)));
 }
 
 // ---------- Para mostrar ----------

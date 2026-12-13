@@ -116,6 +116,10 @@ export const CASOS: Caso[] = [
       secretos: ["Revuelve la pastelera todo el rato para que no se pegue.", "Ella no le pone pasas porque al Tito no le gustan."],
       nota: null,
       dudas: ["¿Cuánto rato va al horno, más o menos?", "¿Cuánto rato se cuecen los trutros?", "¿Cuántas aceitunas se ponen?"],
+      palabras_para_explicar: [
+        { palabra: "fuente de greda", significado: "Fuente de barro cocido que va al horno.", cantidad: null, unidad: null },
+        { palabra: "un chorrito", significado: "Un poco de líquido, lo que cae al inclinar la botella.", cantidad: 1, unidad: "cda" },
+      ],
     },
     comprobaciones: {
       es_receta: true,
@@ -192,6 +196,7 @@ export const CASOS: Caso[] = [
         "¿De qué grosor se uslerea la masa?",
         "¿Cuánta cáscara de naranja se le pone?",
       ],
+      palabras_para_explicar: [],
     },
     comprobaciones: {
       es_receta: true,
@@ -252,6 +257,7 @@ export const CASOS: Caso[] = [
       secretos: ["Está listo cuando al pinchar con un cuchillo sale limpio.", "Queda mejor si se desmolda de un día para otro, en el refri."],
       nota: "El postre que les gusta a los niños.",
       dudas: ["¿Cómo se llama este postre en la familia?", "¿Para cuántas personas alcanza?"],
+      palabras_para_explicar: [],
     },
     comprobaciones: {
       es_receta: true,
@@ -315,6 +321,7 @@ export const CASOS: Caso[] = [
       secretos: ["Sácale la espuma mientras hierve."],
       nota: "La cazuela de los domingos.",
       dudas: ["Al final, ¿cuántos minutos más se cuece con los porotos verdes?"],
+      palabras_para_explicar: [],
     },
     comprobaciones: {
       es_receta: true,
@@ -374,6 +381,7 @@ export const CASOS: Caso[] = [
       secretos: ["Lava la cebolla con agua caliente para que no repita.", "Déjalo reposar un rato antes de servir para que se junten los sabores."],
       nota: null,
       dudas: ["¿Para cuántas personas alcanza?", "¿Cuánto rato se deja reposar?"],
+      palabras_para_explicar: [{ palabra: "que no repita", significado: "Que no caiga pesado ni se sienta el sabor después de comer.", cantidad: null, unidad: null }],
     },
     comprobaciones: {
       es_receta: true,
@@ -436,6 +444,7 @@ export const CASOS: Caso[] = [
       secretos: ["Los tallarines tienen que quedar al dente."],
       nota: "Le gustan al Tomi.",
       dudas: [],
+      palabras_para_explicar: [],
     },
     comprobaciones: {
       es_receta: true,
@@ -477,6 +486,7 @@ export const CASOS: Caso[] = [
       secretos: [],
       nota: null,
       dudas: [],
+      palabras_para_explicar: [],
     },
     comprobaciones: { es_receta: false, trans_re: ["Sofi"], ing: [], pasos_min: 0 },
   },
@@ -516,6 +526,7 @@ export const CASOS: Caso[] = [
       secretos: ["Bate los huevos con el azúcar hasta que blanqueen.", "Mezcla la harina suavecito, con movimientos envolventes."],
       nota: "Receta de la abuela.",
       dudas: ["La grabación se corta: ¿cuánto tiempo va al horno y a qué temperatura?", "¿Para cuántas personas alcanza?"],
+      palabras_para_explicar: [],
     },
     comprobaciones: {
       es_receta: true,
@@ -575,6 +586,7 @@ export const CASOS: Caso[] = [
       secretos: ["El zapallo se deshace y espesa los porotos.", "Revuelve al final para que no se pegue."],
       nota: "Receta de la suegra, la señora Marta; se hacía siempre en enero, cuando hay porotos granados.",
       dudas: ["¿Cuánta albahaca, más o menos?", "¿Para cuántas personas alcanza?"],
+      palabras_para_explicar: [{ palabra: "un pocillo", significado: "Una taza chica, como las de café.", cantidad: 0.5, unidad: "taza" }],
     },
     comprobaciones: {
       es_receta: true,
@@ -632,6 +644,7 @@ export const CASOS: Caso[] = [
       secretos: ["El chorrito de pisco es el secreto: quedan más crujientes."],
       nota: "Salen como 40.",
       dudas: ["¿Para cuántas personas alcanzan los 40 calzones rotos?"],
+      palabras_para_explicar: [],
     },
     comprobaciones: {
       es_receta: true,

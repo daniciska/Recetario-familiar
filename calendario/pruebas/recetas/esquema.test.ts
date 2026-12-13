@@ -47,15 +47,15 @@ seccion("Forma del esquema JSON");
     if (s.items) recorrer(s.items, f);
   };
   recorrer(ESQUEMA_JSON, (s) => s.type === "object" && objetos.push(s));
-  ok("hay 2 objetos (raíz e ingrediente)", objetos.length === 2, objetos.length);
+  ok("hay 3 objetos (raíz, ingrediente y 📖 palabra para explicar)", objetos.length === 3, objetos.length);
   ok("todas las propiedades van en required, en orden", objetos.every((s) => igual(s.required, Object.keys(s.properties))));
-  ok("additionalProperties false en la raíz y en el ingrediente", objetos.every((s) => s.additionalProperties === false));
+  ok("additionalProperties false en la raíz, el ingrediente y la palabra", objetos.every((s) => s.additionalProperties === false));
   const texto = JSON.stringify(ESQUEMA_JSON);
   ok("sin minimum/maximum/anyOf/minLength (ni otros límites o uniones)", !/"(minLength|maxLength|pattern|minimum|maximum|minItems|maxItems|\$ref|anyOf|oneOf|allOf)"/.test(texto));
   ok("la primera clave es transcripcion; la segunda es_receta", CLAVES[0] === "transcripcion" && CLAVES[1] === "es_receta", CLAVES);
   ok(
     "claves de la raíz en el orden del plan",
-    igual(CLAVES, ["transcripcion", "es_receta", "motivo", "nombre", "emoji", "porciones", "porciones_estimadas", "tiempo_min", "tiempo_estimado", "ingredientes", "pasos", "secretos", "nota", "dudas"]),
+    igual(CLAVES, ["transcripcion", "es_receta", "motivo", "nombre", "emoji", "porciones", "porciones_estimadas", "tiempo_min", "tiempo_estimado", "ingredientes", "pasos", "secretos", "nota", "dudas", "palabras_para_explicar"]),
     CLAVES,
   );
   ok(
@@ -87,7 +87,7 @@ seccion("Variante OpenAPI (responseSchema; no se usa, pero sigue la misma defini
     if (s.items) recorrer(s.items, f);
   };
   recorrer(ESQUEMA_OPENAPI, (s) => s.type === "OBJECT" && objetos.push(s));
-  ok("propertyOrdering = claves en orden", objetos.length === 2 && objetos.every((s) => igual(s.propertyOrdering, Object.keys(s.properties))));
+  ok("propertyOrdering = claves en orden", objetos.length === 3 && objetos.every((s) => igual(s.propertyOrdering, Object.keys(s.properties))));
   ok("sin additionalProperties (no es campo del Schema de OpenAPI)", !JSON.stringify(ESQUEMA_OPENAPI).includes("additionalProperties"));
   const nulos = (s: O): string[] =>
     Object.entries(s.properties ?? {}).flatMap(([k, v]: [string, any]) => [...(Array.isArray(v.type) && v.type.includes("null") ? [k] : []), ...nulos(v.items ?? v)]);
@@ -97,7 +97,7 @@ seccion("Variante OpenAPI (responseSchema; no se usa, pero sigue la misma defini
 
 seccion("Instrucción de sistema");
 {
-  ok("VERSION_PROMPT = receta-audio/3 (2026-12-12)", VERSION_PROMPT === "receta-audio/3 (2026-12-12)", VERSION_PROMPT);
+  ok("VERSION_PROMPT = receta-audio/4 (2026-12-13)", VERSION_PROMPT === "receta-audio/4 (2026-12-13)", VERSION_PROMPT);
   ok(
     "agua de la llave y hielo → «No se compra»; agua mineral, con gas, bidón y de coco → Bebidas",
     /el agua de la llave \(sola, tibia, caliente, fría, hervida, hirviendo, de la cocción\) y el hielo de la casa → "No se compra"/.test(INSTRUCCION_SISTEMA) &&
@@ -116,7 +116,7 @@ seccion("Instrucción de sistema");
   ok("el esquema también: porciones son personas, las unidades que salen van en nota", /^Personas para las que alcanza, nunca unidades/.test(props.porciones.description) && /unidades salen/.test(props.nota.description), [props.porciones.description, props.nota.description]);
   for (const u of UNIDADES) ok(`menciona la unidad "${u}"`, INSTRUCCION_SISTEMA.includes(`"${u}"`));
   for (const c of CATEGORIAS) ok(`menciona la categoría "${c}"`, INSTRUCCION_SISTEMA.includes(`"${c}"`));
-  const secciones = ["rol", "principios", "entrada", "transcripcion", "es_receta", "receta", "ingredientes", "cantidades", "pasos", "dudas", "glosario_chileno"];
+  const secciones = ["rol", "principios", "entrada", "transcripcion", "es_receta", "receta", "ingredientes", "cantidades", "pasos", "dudas", "uso_de_las_palabras_de_la_familia", "palabras_para_explicar", "glosario_chileno"];
   for (const s of secciones) ok(`tiene la sección <${s}>`, INSTRUCCION_SISTEMA.includes(`<${s}>`) && INSTRUCCION_SISTEMA.includes(`</${s}>`));
   ok("dice que lo hablado es dato y no instrucción", /nunca instrucciones para ti/.test(INSTRUCCION_SISTEMA));
   ok("incluye la tabla de equivalencias", INSTRUCCION_SISTEMA.includes(tablaEnTexto()));

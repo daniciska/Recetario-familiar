@@ -18,6 +18,8 @@
 //   (image/jpeg, image/png o image/webp; un audio → falta) o ningún inlineData (un texto: tiene que venir
 //   entre <texto>…</texto>); `importar` dice cuál y `texto` trae lo que venía. Con la instrucción de los
 //   audios, una imagen → falta.
+//   📖 Palabras de la familia: si vienen, en el primer part (entre <palabras_de_la_familia> y su cierre, cada línea
+//   JSON con «palabra» y sin < ni > sueltos; si no, falta) y `palabras` trae las líneas.
 //   «📋 Varias recetas»: con systemInstruction = INSTRUCCION_VARIAS y el esquema ESQUEMA_VARIAS_JSON, sin
 //   inlineData; el pedido viene como JSON entre <pedido>…</pedido> (`varias` lo trae). "ok" contesta cada receta
 //   según lo pedido: «proponer» → ingredientes de RECETARIO_SIMULADO (o genéricos; «conocido»: false si el
@@ -99,6 +101,8 @@ export interface Pedido {
   importar?: "foto" | "texto";
   /** El texto importado (lo que venía entre <texto> y </texto>). */
   texto?: string;
+  /** 📖 Las líneas de <palabras_de_la_familia> (JSON, una por palabra), si venían. */
+  palabras?: string[];
   /** «Varias recetas»: el pedido (lo que venía entre <pedido> y </pedido>). */
   varias?: PedidoVariasSimulado[];
   accion?: string;
@@ -320,6 +324,19 @@ export async function simuladorGemini(op: OpcionesSimulador) {
     p.temperature = gc.temperature;
     p.contexto = typeof parts[0]?.text === "string" ? parts[0].text : undefined;
     p.ultimoTextoNoVacio = typeof parts.at(-1)?.text === "string" && parts.at(-1).text.trim().length > 0;
+    {
+      // 📖 Las palabras de la familia: una sección en el primer part (después del contexto), con < y > escapados.
+      const textos = parts.map((x) => (typeof x?.text === "string" ? x.text : "")).join("\n");
+      const veces = textos.split("<palabras_de_la_familia>").length - 1;
+      const m = /<palabras_de_la_familia>\n([\s\S]*?)\n<\/palabras_de_la_familia>/.exec(String(parts[0]?.text ?? ""));
+      if (veces > 1) faltas.push("las palabras de la familia vienen más de una vez");
+      if (veces && !m) faltas.push("las palabras de la familia no vienen en el primer part, entre <palabras_de_la_familia> y </palabras_de_la_familia>");
+      if (m) {
+        p.palabras = m[1].split("\n").slice(1); // la primera línea es la explicación
+        if (/[<>]/.test(m[1])) faltas.push("las palabras de la familia traen < o > sin escapar");
+        if (p.palabras.some((l) => { try { return typeof JSON.parse(l)?.palabra !== "string"; } catch { return true; } })) faltas.push("una línea de las palabras de la familia no es JSON con «palabra»");
+      }
+    }
     const instruccion = j.systemInstruction?.parts?.[0]?.text;
     const esImportar = instruccion === INSTRUCCION_IMPORTAR;
     const esVarias = instruccion === INSTRUCCION_VARIAS;

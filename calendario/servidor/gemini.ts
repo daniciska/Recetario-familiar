@@ -826,6 +826,8 @@ export interface AudioPedido {
   fuente?: Fuente;
   /** La página de donde salió el texto (pista para Gemini). */
   enlace?: string;
+  /** 📖 Las palabras de la familia, ya armadas (lib/glosario.ts `contextoGemini(…).texto`): van como datos junto al contexto. */
+  palabras?: string;
   /**
    * Otro pedido que no es una receta de un audio, una foto o un texto («📋 Varias recetas»): su instrucción, su
    * esquema y sus partes. Con esto, `datos` y `mime` no se usan; la rotación de modelos y los reintentos son
@@ -893,10 +895,10 @@ export async function pedirReceta(cfg: ConfigLista, audio: AudioPedido, op: Opci
     audio.pedido
       ? audio.pedido.partes
       : audio.fuente === "texto"
-      ? partesImportarTexto(textoImportado, { fecha: audio.fecha, enlace: audio.enlace })
+      ? partesImportarTexto(textoImportado, { fecha: audio.fecha, enlace: audio.enlace, palabras: audio.palabras })
       : audio.fuente === "foto"
-        ? partesImportarFoto([{ datos: base64, mime: mimeAhora }], { fecha: audio.fecha })
-        : partesGenerateContent([{ datos: base64, mime: mimeAhora, nombreArchivo: audio.archivo }], { fecha: audio.fecha });
+        ? partesImportarFoto([{ datos: base64, mime: mimeAhora }], { fecha: audio.fecha, palabras: audio.palabras })
+        : partesGenerateContent([{ datos: base64, mime: mimeAhora, nombreArchivo: audio.archivo }], { fecha: audio.fecha, palabras: audio.palabras });
   let mime = audio.mime;
   let forma: FormaSalida = "responseFormat";
   const tokensBase = audio.pedido?.maxTokens ?? MAX_TOKENS;

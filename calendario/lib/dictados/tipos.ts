@@ -2,6 +2,7 @@
 // Sin dependencias de ejecución: el servidor lo importa con ruta relativa y la app con "@/lib/dictados/tipos".
 
 import type { Receta } from "../datos/tipos";
+import type { PalabraSugerida } from "../glosario";
 
 // ---------- Topes ----------
 
@@ -133,6 +134,8 @@ export interface DictadoPublico {
   avisos?: string[]; // para la familia ("No venían las porciones: quedó en 4.")
   revisar?: Record<string, string>; // id del ingrediente → por qué revisarlo
   transcripcion?: string;
+  /** 📖 «Palabras para explicar» que propuso Gemini (sugerencias: nunca se guardan solas). Sin valor en los dictados de antes. */
+  palabras?: PalabraSugerida[];
 }
 
 // ---------- Respuestas de la API ----------

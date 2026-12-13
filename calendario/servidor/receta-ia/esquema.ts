@@ -77,6 +77,16 @@ export interface RespuestaIA {
   secretos: string[];
   nota: string | null;
   dudas: string[];
+  /** 📖 Desde receta-audio/4 y receta-importada/3 (las respuestas de antes no lo traen). */
+  palabras_para_explicar?: PalabraParaExplicarIA[];
+}
+
+/** 📖 Una palabra que Gemini sugiere explicar (la familia decide si la guarda; ver lib/glosario.ts `palabrasSugeridas`). */
+export interface PalabraParaExplicarIA {
+  palabra: string;
+  significado: string | null;
+  cantidad: number | null;
+  unidad: string | null;
 }
 
 // ---------- Definición única ----------
@@ -162,6 +172,23 @@ const RAIZ: Campo = {
         t: "array",
         d: "Preguntas concretas para la familia sobre lo que faltó o no quedó claro, de la más importante a la menos.",
         items: { t: "string", d: "Una pregunta." },
+      },
+    ],
+    [
+      "palabras_para_explicar",
+      {
+        t: "array",
+        d: "Hasta 8 palabras o expresiones de la receta que otra casa podría no entender (medidas caseras, nombres de la familia, palabras poco comunes) y que no vienen en <palabras_de_la_familia>. Lista vacía si no hay.",
+        items: {
+          t: "object",
+          props: [
+            ["palabra", texto("La palabra o expresión tal como aparece en la transcripción, corta.")],
+            ["significado", texto("Qué quiere decir, en una frase corta. null si no se sabe.", true)],
+            ["cantidad", { t: "number", nulo: true, d: 'Si es una medida: cuánto es, en "unidad" (un pocillo → 0.5). Si no, null.' }],
+            // Sin enum: un enum sin null junto a "null" en el tipo es contradictorio en JSON Schema; lo valida palabrasSugeridas.
+            ["unidad", texto(`Si es una medida: su unidad, una de ${UNIDADES.filter((u) => u !== "al gusto").map((u) => `"${u}"`).join(", ")}. Si no, null.`, true)],
+          ],
+        },
       },
     ],
   ],

@@ -57,6 +57,7 @@ import { almacen, autenticar, conCandado, error, idAzar, json, leerColeccion, le
 import { configGemini, detectarAudio, duracionAudio, estadoGemini, pedirReceta, probarClave, relojReal, sanear, type Reloj } from "./gemini";
 import { crearTraerPagina, detectarFoto, leerTextoSubido, validarEnlace, type TraerPagina } from "./importar";
 import { aRecetaApp, borradorRescate, normalizar, type BorradorReceta } from "./receta-ia/normalizar-receta";
+import { palabrasParaGemini } from "./palabras";
 
 export { ID_DICTADO, MAX_AUDIO, MAX_AUDIO_SIN_DURACION, MAX_PENDIENTES, MAX_SEGUNDOS };
 /** Margen sobre MAX_SEGUNDOS para la duración que se lee de los bytes (la grabadora corta justo en 900 s). */
@@ -79,7 +80,7 @@ export const claveAudio = (f: string, id: string) => `${f}/${id}`;
 export const claveTexto = (f: string, id: string) => `${f}/${id}.texto`;
 
 /** Lo que trae una corrida que terminó bien (y lo que «Pedir otra versión» guarda en `anterior`). */
-const CAMPOS_VERSION = ["borrador", "avisos", "revisar", "transcripcion", "esReceta", "motivo", "modelo", "ms", "rescate"] as const;
+const CAMPOS_VERSION = ["borrador", "avisos", "revisar", "transcripcion", "palabras", "esReceta", "motivo", "modelo", "ms", "rescate"] as const;
 export type VersionDictado = Pick<DictadoPublico, (typeof CAMPOS_VERSION)[number]>;
 
 /** Lo guardado en Blobs. Lo que no está en DictadoPublico nunca sale a los equipos (ver vista()). */
@@ -206,6 +207,7 @@ export function vista(d: Dictado, ahora: number, completo: boolean): DictadoPubl
     v.avisos = d.avisos;
     v.revisar = d.revisar;
     v.transcripcion = d.transcripcion;
+    v.palabras = d.palabras?.length ? d.palabras : undefined;
   }
   return JSON.parse(JSON.stringify(v)) as DictadoPublico; // sin claves undefined
 }
@@ -669,9 +671,12 @@ async function pedirYOrdenar(d: Dictado, deps: DepsDictados, log: (l: string) =>
     log(`dictado ${d.id}: el audio guardado no calza con su huella`);
     return { estado: "error", error: { codigo: "audio_perdido", reintentable: false } };
   }
+  // 📖 Las últimas palabras de la familia (también en «Pedir otra versión»); si no se pueden leer, sale igual sin ellas.
+  const palabras = await palabrasParaGemini(d.familiaId);
+  if (palabras.lista.length) log(`dictado ${d.id}: ${palabras.resumen}`);
   const r = await pedirReceta(
     cfg,
-    { datos, mime: d.mime, mimeAlterno: d.mimeAlterno, archivo: d.archivo, fecha: fechaLarga(d.creado), fuente: d.fuente, enlace: d.enlace },
+    { datos, mime: d.mime, mimeAlterno: d.mimeAlterno, archivo: d.archivo, fecha: fechaLarga(d.creado), fuente: d.fuente, enlace: d.enlace, palabras: palabras.texto },
     { hasta: deps.reloj.ahora() + PRESUPUESTO_MS, corrida: d.intentos, reloj: deps.reloj, log: (l) => log(`dictado ${d.id}: ${l}`) },
   );
   const enlace = { id: d.id, fecha: d.creado, segundos: d.segundos, fuente: d.fuente, enlace: d.enlace };
@@ -687,6 +692,7 @@ async function pedirYOrdenar(d: Dictado, deps: DepsDictados, log: (l: string) =>
       esReceta: b.esReceta,
       motivo: b.motivo,
       transcripcion: b.transcripcion,
+      palabras: b.palabras?.length ? b.palabras : undefined,
       modelo,
       ms,
       rescate, // undefined en una versión completa: borra la marca de un rescate anterior
@@ -695,7 +701,8 @@ async function pedirYOrdenar(d: Dictado, deps: DepsDictados, log: (l: string) =>
   };
   if (r.tipo === "ok") {
     const crudo = textoOriginal != null ? { ...r.datos, transcripcion: textoOriginal } : r.datos;
-    return listo(normalizar(crudo, { adivinarCategoria: adivinarCategoriaIngrediente, nuevoId: (p) => `${p}_${idAzar(10)}`, fuente: d.fuente ?? "audio" }), r.modelo, r.ms);
+    const op = { adivinarCategoria: adivinarCategoriaIngrediente, nuevoId: (p: string) => `${p}_${idAzar(10)}`, fuente: d.fuente ?? "audio", glosario: palabras.lista } as const;
+    return listo(normalizar(crudo, op), r.modelo, r.ms);
   }
   if (r.tipo === "rescate") return listo(borradorRescate(textoOriginal ?? r.transcripcion, !!d.fuente), r.modelo, undefined, true);
   return { estado: "error", error: { codigo: r.codigo, reintentable: r.reintentable, ...(r.proximo ? { proximo: r.proximo } : {}) } };
