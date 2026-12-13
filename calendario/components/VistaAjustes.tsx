@@ -13,6 +13,7 @@ import { TEXTO_GRANDE } from "@/lib/store";
 import { sinEnergiaDe, sinRegalon } from "@/lib/regalones";
 import type { ClaveColeccion } from "@/lib/datos/tipos";
 import { SeccionNube } from "./Nube";
+import { SeccionRegalones } from "./RegalonesFamilia";
 import { SeccionGemini } from "./GeminiAjustes";
 import { TEXTOS as TEXTOS_DICTADOS } from "@/lib/dictados/textos";
 import { SeccionGoogle } from "./CalendarioGoogle";
@@ -188,6 +189,8 @@ export default function VistaAjustes() {
             ))}
           </div>
         </div>
+
+        <SeccionRegalones />
 
         <div className="grid gap-4 rounded-3xl bg-superficie p-4 md:grid-cols-2">
           <Campo etiqueta="Ciudad (para el clima)">
