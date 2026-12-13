@@ -302,7 +302,8 @@ export function SubPestanas<T extends string>({
     <div
       role="tablist"
       aria-label={etiqueta}
-      className={cx("@container inline-flex shrink-0 gap-1 rounded-2xl bg-superficie-2 p-1 cel:flex cel:w-full cel:gap-0.5 cel:rounded-xl cel:p-0.5", className)}
+      // Contenedor sólo en el celular (a todo el ancho): en la pared el ancho sale de lo que dice.
+      className={cx("inline-flex shrink-0 gap-1 rounded-2xl bg-superficie-2 p-1 cel:flex cel:w-full cel:gap-0.5 cel:rounded-xl cel:p-0.5 cel:@container", className)}
     >
       {opciones.map((o) => {
         const activa = o.valor === valor;
