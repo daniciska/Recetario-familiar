@@ -355,12 +355,12 @@ function Ojo({ x, y, c, ojos }: { x: number; y: number; c: Especie["cara"]; ojos
         </g>
       );
     case "entrecerrados":
-      // Medio ojo (la mitad de abajo) con el párpado recto: tiene sueño. Sin cejas: no es pena.
+      // Con sueño: el párpado baja hasta la mitad y queda una media luna de ojo abajo. El borde del párpado es una
+      // curva hacia abajo (relajada): ni recto (aburrido), ni inclinado (enojado o pena), y sin cejas.
       return (
         <g>
-          <path d={`M ${x - rx} ${y} A ${rx} ${ry * 0.9} 0 0 0 ${x + rx} ${y} Z`} fill={OSCURO} />
-          <circle cx={x + rx * 0.3} cy={y + ry * 0.36} r={rx * 0.24} fill="#fff" />
-          <path d={`M ${x - rx - 1.3} ${y} L ${x + rx + 1.3} ${y}`} stroke={linea} strokeWidth={1.9} strokeLinecap="round" />
+          <path d={`M ${x - rx} ${y + ry * 0.05} Q ${x} ${y + ry * 0.62} ${x + rx} ${y + ry * 0.05} A ${rx} ${ry * 0.92} 0 0 1 ${x - rx} ${y + ry * 0.05} Z`} fill={OSCURO} />
+          <path d={`M ${x - rx - 1.1} ${y - ry * 0.05} Q ${x} ${y + ry * 0.66} ${x + rx + 1.1} ${y - ry * 0.05}`} fill="none" stroke={linea} strokeWidth={1.9} strokeLinecap="round" />
         </g>
       );
     case "cerrados":

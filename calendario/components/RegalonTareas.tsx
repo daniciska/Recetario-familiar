@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Miembro } from "@/lib/datos/tipos";
-import { NOMBRE_ANIMO, textoCarino, textoCarinoDurmiendo, textoSiguiente, type EstadoRegalon } from "@/lib/regalones";
+import { ANIMO_CORTO, NOMBRE_ANIMO, textoCarino, textoCarinoDurmiendo, textoSiguiente, type EstadoRegalon } from "@/lib/regalones";
 import { useEnergiaGanada, useEstadoRegalon, useRegalones } from "@/lib/regalonesHooks";
 import { COLOR_NIVEL, EMOJI_ANIMO } from "@/lib/regalonesDibujo";
 import { DibujoRegalon } from "./RegalonDibujo";
@@ -73,13 +73,14 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
     "data-animo": r.animo,
     style: fondoTarjeta(color),
   };
+  // «+⚡» en la esquina del dibujo (no tapa el nombre); el texto completo va en el aviso de abajo.
   const ganada = gana && (
     <span
       aria-hidden
       key={gana.cuando}
-      className="reg-sube pointer-events-none absolute left-0.5 top-0.5 z-10 whitespace-nowrap rounded-full bg-acento px-2 py-0.5 text-sm font-extrabold text-acento-tinta shadow-md"
+      className="reg-sube pointer-events-none absolute left-0.5 top-0.5 z-10 whitespace-nowrap rounded-full bg-acento px-1.5 py-0.5 text-sm font-extrabold text-acento-tinta shadow-md"
     >
-      ⚡ +energía
+      +⚡
     </span>
   );
   const burbuja = (izquierda: string) =>
@@ -100,11 +101,14 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
       <button {...comun} className="relative flex w-full min-w-0 items-center gap-2 rounded-2xl p-1.5 pr-2 text-left transition active:scale-[0.98]">
         {dibujo("size-16")}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-lg font-extrabold leading-tight">{nombre}</span>
-          <BarraEnergia r={r} className="my-1" />
-          <span className="block text-base font-bold leading-tight text-tinta-suave">
-            {EMOJI_ANIMO[r.animo]} {NOMBRE_ANIMO[r.animo]}
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 flex-1 truncate text-lg font-extrabold leading-tight">{nombre}</span>
+            <span className="shrink-0 text-lg leading-none" aria-hidden>
+              {EMOJI_ANIMO[r.animo]}
+            </span>
           </span>
+          <BarraEnergia r={r} className="my-1" />
+          <span className="block text-base font-bold leading-tight text-tinta-suave">{ANIMO_CORTO[r.animo]}</span>
         </span>
         {burbuja("left-[4.5rem] text-base")}
         {ganada}
@@ -118,7 +122,7 @@ export function TarjetaRegalon({ miembroId, variante, color }: { miembroId: stri
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-extrabold leading-tight">{nombre}</span>
           <BarraEnergia r={r} className="my-0.5" />
-          <span className="block text-sm font-bold leading-tight text-tinta-suave">{NOMBRE_ANIMO[r.animo]}</span>
+          <span className="block text-sm font-bold leading-tight text-tinta-suave">{ANIMO_CORTO[r.animo]}</span>
         </span>
         {burbuja("left-1 text-sm")}
         {ganada}

@@ -280,6 +280,15 @@ export const NOMBRE_ANIMO: Readonly<Record<Animo, string>> = {
   durmiendo: "Durmiendo",
 };
 
+/** Lo mismo, corto, para las tarjetas chicas (la columna de la pared y el celular en «Todos»): cabe en una línea. */
+export const ANIMO_CORTO: Readonly<Record<Animo, string>> = {
+  lleno: "¡Con todo!",
+  bien: "Con energía",
+  poca: "Con sueño",
+  sin: "Descansa",
+  durmiendo: "Durmiendo",
+};
+
 /** Una frase para cada ánimo, con el nombre del regalón. Sin adjetivos con género (Pudú, Pelusa…). */
 export function textoAnimo(animo: Animo, nombre: string): string {
   switch (animo) {
@@ -323,8 +332,8 @@ export function textoCarino(animal: AnimalRegalon, nombre: string, vez = 0): str
   return l[((vez % l.length) + l.length) % l.length].replace("{n}", nombre);
 }
 
-/** El mensaje cuando duerme y lo tocan (de noche no se despierta: es normal). */
-export const textoCarinoDurmiendo = (nombre: string): string => `${nombre} sonríe dormido… 💤`;
+/** El mensaje cuando duerme y lo tocan (de noche no se despierta: es normal). Sin «dormido/dormida»: sirve para cualquier nombre. */
+export const textoCarinoDurmiendo = (nombre: string): string => `${nombre} sonríe en sueños… 💤`;
 
 // ---------- La energía que vale ----------
 
