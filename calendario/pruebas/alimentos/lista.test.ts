@@ -4,6 +4,7 @@
 // la función publicada, pruebas/alimentos/viejo.ts).
 //   cd calendario && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs pruebas/alimentos/lista.test.ts
 import {
+  ESCRITO_A_MANO,
   NO_SE_COMPRA,
   claveIngrediente,
   compraDirecta,
@@ -89,7 +90,11 @@ await caso("etiquetas", () => {
   const mant = linea(l, "Mantequilla")!;
   igualJSON("«al gusto»: sin cantidad, desmarcada, «Once ×2»", [mant.cantidad, mant.unidad, parteMarcada(mant), mant.recetas], [null, "al gusto", false, ["Once ×2"]]);
   const borrado = generarLista(plan, [ens], LUNES, [], base.filter((a) => a.id !== "ali_platano"));
-  igualJSON("un alimento borrado no suma (queda la receta)", [texto(linea(borrado, "Plátano")!), linea(borrado, "Plátano")!.recetas], ["2", ["Ensalada de frutas"]]);
+  igualJSON(
+    "un alimento borrado no suma (queda la receta); lo que quedó escrito se anota en la línea, sin cantidad",
+    [texto(linea(borrado, "Plátano")!), linea(borrado, "Plátano")!.recetas],
+    ["2", ["Ensalada de frutas", "Desayuno (escrito a mano, sin cantidad)", "Once ×2 (escrito a mano, sin cantidad)"]],
+  );
   // Un alimento al gusto que se junta con la línea de una receta que dice cuánto.
   const pan: Receta = { id: "rec_pan", nombre: "Sándwich", emoji: "🥪", porciones: 2, pasos: [], ingredientes: [ing("Mantequilla", 50, "g", "Lácteos y huevos")] };
   const l2 = generarLista({ [`${DIAS[0]}|once`]: { recetaId: "rec_pan", porciones: 2, mas: [it("ali_mant", alimentos)] } }, [pan], LUNES, [], alimentos);
@@ -228,6 +233,9 @@ await caso("azar", () => {
   let igualesConAgua = 0;
   let pie = 0;
   let conAguaDistinta = 0;
+  let notas = 0;
+  /** Sin las notas de lo escrito a mano (van al final de `recetas`). */
+  const sinNotas = (ls: LineaGenerada[]) => ls.map((l) => ({ ...l, recetas: l.recetas.filter((r) => !r.endsWith(ESCRITO_A_MANO)) }));
   const N = 400;
   const malos: unknown[] = [];
   for (let n = 0; n < N; n++) {
@@ -266,8 +274,11 @@ await caso("azar", () => {
       semana: azar() < 0.8 ? LUNES : "2026-11-30",
     }));
     const antes = viejo.generarLista(json(plan), json(recetas), LUNES, json(compras));
-    // (a) Sin catálogo: idéntico (aunque el menú tenga espacios con alimentoId).
-    const a = generarLista(json(plan), json(recetas), LUNES, json(compras));
+    // (a) Sin catálogo: idéntico (aunque el menú tenga espacios con alimentoId), salvo las notas de lo escrito a mano
+    // con el nombre de una línea («Té» escrito y una receta con té): la versión publicada no miraba lo escrito.
+    const conNotas = generarLista(json(plan), json(recetas), LUNES, json(compras));
+    if (conNotas.some((l) => l.recetas.some((r) => r.endsWith(ESCRITO_A_MANO)))) notas++;
+    const a = sinNotas(conNotas);
     if (JSON.stringify(a) === JSON.stringify(antes)) iguales++;
     else if (malos.length < 2) malos.push({ n, a, antes });
     // (b) Con un catálogo sin «No se compra» y un menú sin alimentos: idéntico.
@@ -277,21 +288,104 @@ await caso("azar", () => {
       c.mas = c.mas?.map((x) => (x?.alimentoId ? { texto: x.texto } : x));
     }
     const catalogo = base.filter((x) => !x.noComprar);
-    const b = generarLista(sinAli, json(recetas), LUNES, json(compras), catalogo);
+    const b = sinNotas(generarLista(sinAli, json(recetas), LUNES, json(compras), catalogo));
     if (JSON.stringify(b) === JSON.stringify(viejo.generarLista(sinAli, json(recetas), LUNES, json(compras)))) igualesCatalogo++;
     // (c) Con la lista sugerida (el Agua no se compra): lo mismo, menos las líneas de «Agua».
-    const c = generarLista(sinAli, json(recetas), LUNES, json(compras), base);
+    const c = sinNotas(generarLista(sinAli, json(recetas), LUNES, json(compras), base));
     const esperado = viejo.generarLista(sinAli, json(recetas), LUNES, json(compras)).filter((l) => !l.clave.startsWith("agua|"));
     if (JSON.stringify(c) === JSON.stringify(esperado)) igualesConAgua++;
     if (esperado.length !== viejo.generarLista(sinAli, json(recetas), LUNES, json(compras)).length) conAguaDistinta++;
     if (JSON.stringify(noSeCompranDeSemana(plan, recetas, LUNES)) === JSON.stringify(viejo.noSeCompranDeSemana(plan, recetas, LUNES))) pie++;
   }
-  igual(`(a) ${N} menús al azar sin catálogo: idéntico a la función publicada`, iguales, N);
+  igual(`(a) ${N} menús al azar sin catálogo: idéntico a la función publicada (sin las notas de lo escrito a mano)`, iguales, N);
+  ok(`(en ${notas} menús había algo escrito a mano con el nombre de una línea)`, notas > 50, notas);
   if (malos.length) console.log(JSON.stringify(malos).slice(0, 2000));
   igual(`(b) con un catálogo sin «No se compra» y sin alimentos en el menú: idéntico`, igualesCatalogo, N);
   igual(`(c) con la lista sugerida: idéntico salvo las líneas de «Agua» (en ${conAguaDistinta} menús), que pasan al pie`, igualesConAgua, N);
   igual("noSeCompranDeSemana sin catálogo: idéntico", pie, N);
   ok("(los casos al azar sí tenían agua que cambiar)", conAguaDistinta > 20, conAguaDistinta);
+});
+
+
+seccion("10. Una receta que pide el alimento en su envase (verificación final, A1–A3)");
+await caso("envase de receta", () => {
+  const TORTA: Receta = {
+    id: "rec_torta",
+    nombre: "Torta de galletas",
+    emoji: "🍰",
+    porciones: 8,
+    pasos: [],
+    ingredientes: [ing("Galletas", 1, "paquete", "Despensa"), ing("Leche", 1, "taza", "Lácteos y huevos")],
+  };
+  const plan: PlanComidas = {};
+  for (const d of DIAS.slice(0, 5)) plan[`${d}|colacion`] = { ...it("ali_galletas"), porciones: 2 };
+  plan[`${DIAS[5]}|once`] = { recetaId: "rec_torta", porciones: 8 };
+  const l = generarLista(plan, [TORTA], LUNES, [], base);
+  const g = l.filter((x) => claveIngrediente(x.nombre) === "galleta");
+  igualJSON(
+    "A1 una sola línea: 10 galletas + 1 paquete de 6 de la torta = 16 → «3 paquetes», con las dos procedencias",
+    g.map((x) => [x.nombre, texto(x), x.necesario, x.recetas, x.emoji, x.categoria]),
+    [["Galletas", "3 paquetes", "16", ["Colación ×5 (2 c/u)", "Torta de galletas"], "🍪", "Despensa"]],
+  );
+  const compradas = l.map((x, i) => ({ ...lineaAItem(x, LUNES, `c${i}`), comprado: true }));
+  const l2 = generarLista(plan, [TORTA], LUNES, compradas, base);
+  const g2 = l2.filter((x) => claveIngrediente(x.nombre) === "galleta");
+  igualJSON("A2 después de comprar los 3 paquetes: «✓ ya en el carro» (ya compraste 3 paquetes)", g2.map((x) => [x.yaComprado, x.cantidad, x.descontado]), [[true, 0, "3 paquetes"]]);
+  ok("A3 con todo comprado nada parte marcado", l2.filter(parteMarcada).length === 0, l2.filter(parteMarcada).map((x) => `${x.nombre} ${texto(x)}`));
+  // Lo comprado en el envase de antes de este arreglo (dos ítems: «2 paquetes» del alimento y «1 paquete» de la receta).
+  const dos = [
+    { id: "x1", nombre: "Galletas", cantidad: 2, unidad: "paquete" as const, categoria: "Despensa" as const, comprado: true, origen: "menu" as const, semana: LUNES },
+    { id: "x2", nombre: "Galletas", cantidad: 1, unidad: "paquete" as const, categoria: "Despensa" as const, comprado: true, origen: "menu" as const, semana: LUNES },
+  ];
+  ok("…y si se compraron en dos ítems, también se descuentan los dos", generarLista(plan, [TORTA], LUNES, dos, base).find((x) => claveIngrediente(x.nombre) === "galleta")?.yaComprado === true);
+  // Pendiente (mandado y sin comprar) en el envase: se reconoce en la línea del alimento.
+  ok("lo mandado en paquetes y pendiente se reconoce (enLista)", generarLista(plan, [TORTA], LUNES, [{ ...dos[0], comprado: false }], base).find((x) => claveIngrediente(x.nombre) === "galleta")?.enLista === true);
+  // Sin el alimento en el menú: la receta sola, como antes («Galletas 1 paquete»).
+  const sola = generarLista({ [`${DIAS[5]}|once`]: { recetaId: "rec_torta", porciones: 8 } }, [TORTA], LUNES, [], base);
+  igualJSON("sin el alimento en el menú, la receta sola como antes", sola.filter((x) => claveIngrediente(x.nombre) === "galleta").map((x) => [texto(x), x.necesario ?? null, x.emoji ?? null]), [["1 paquete", null, null]]);
+  // Un envase en kilos con «trae» (pan de a 10 por kilo) y una receta que pide gramos.
+  const pan: Alimento = { id: "x_pan", nombre: "Pan", emoji: "🥖", categoria: "Panadería", porPersona: 1, unidad: "unidad", compra: { unidad: "kg", trae: 10 } };
+  const SANDW: Receta = { id: "rec_s", nombre: "Sándwich", emoji: "🥪", porciones: 4, pasos: [], ingredientes: [ing("Pan", 500, "g", "Panadería")] };
+  const lp = generarLista({ [`${DIAS[0]}|once`]: { ...itemDeAlimento(pan), porciones: 5 }, [`${DIAS[1]}|cena`]: { recetaId: "rec_s", porciones: 4 } }, [SANDW], LUNES, [{ id: "k", nombre: "Pan", cantidad: 500, unidad: "g", categoria: "Panadería", comprado: true, origen: "menu", semana: LUNES }], [pan]);
+  igualJSON("pan de a 10 por kilo: 5 + 500 g de la receta (5) = 10 → 1 kg; ya compraste 500 g (5) → «0,5 kg»", lp.map((x) => [x.nombre, texto(x), x.descontado, x.recetas]), [["Pan", "0,5 kg", "0,5 kg", ["Once (5)", "Sándwich"]]]);
+  // Un envase con la misma unidad (huevos de a 12 «por unidad»): no se mezcla (12 huevos no son 1).
+  const huevo: Alimento = { id: "x_h", nombre: "Huevo", emoji: "🥚", categoria: "Lácteos y huevos", porPersona: 1, unidad: "unidad", compra: { unidad: "unidad", trae: 12 } };
+  const TORT: Receta = { id: "rec_t", nombre: "Tortilla", emoji: "🍳", porciones: 4, pasos: [], ingredientes: [ing("Huevos", 3, "unidad", "Lácteos y huevos")] };
+  const lh = generarLista({ [`${DIAS[0]}|desayuno`]: { ...itemDeAlimento(huevo), porciones: 4 }, [`${DIAS[1]}|cena`]: { recetaId: "rec_t", porciones: 4 } }, [TORT], LUNES, [], [huevo]);
+  igualJSON("huevos «por unidad» de a 12 (la misma unidad): 4 + 3 = 7 (no 4 + 36)", lh.map((x) => [x.nombre, texto(x), x.necesario ?? null]), [["Huevo", "7", null]]);
+});
+
+seccion("11. Lo escrito a mano con el nombre de una línea (verificación final, G1 y T4)");
+await caso("escrito con nombre de línea", () => {
+  const plan: PlanComidas = {};
+  for (const d of DIAS.slice(0, 2)) plan[`${d}|colacion`] = { ...it("ali_yogur"), porciones: 2 };
+  for (const d of DIAS.slice(2, 5)) plan[`${d}|colacion`] = { texto: "Yogur", porciones: 2 };
+  plan[`${DIAS[5]}|desayuno`] = { texto: "yogures", porciones: 4 };
+  const l = generarLista(plan, [], LUNES, [], base);
+  const e = textosSinCantidad(plan, LUNES, base, [], l);
+  igualJSON(
+    "G1 «Yogur» escrito en 3 colaciones y «yogures» en un desayuno: anotados en la línea del alimento, sin cantidad",
+    l.map((x) => [x.nombre, texto(x), x.recetas]),
+    [["Yogur", "4", ["Colación ×2 (2 c/u)", "Desayuno (escrito a mano, sin cantidad)", "Colación ×3 (escrito a mano, sin cantidad)"]]],
+  );
+  igual("…y no salen otra vez aparte", e.map((x) => x.nombre), []);
+  igual("…el detalle en Compras lo dice", lineaAItem(l[0], LUNES, "y").detalle, "Colación ×2 (2 c/u), Desayuno (escrito a mano, sin cantidad), Colación ×3 (escrito a mano, sin cantidad)");
+  const p2: PlanComidas = {
+    [`${DIAS[0]}|colacion`]: { ...it("ali_platano"), porciones: 2 },
+    [`${DIAS[1]}|colacion`]: { texto: "Plátanos", porciones: 2 },
+    [`${DIAS[2]}|colacion`]: { texto: "platano\u200b", porciones: 2 },
+    [`${DIAS[3]}|colacion`]: { texto: "Fruta picada", porciones: 2 },
+  };
+  const l2 = generarLista(p2, [], LUNES, [], base);
+  igualJSON("T4 «Plátanos» y «platano» (con un invisible) escritos junto al alimento Plátano: en su línea", l2.map((x) => x.recetas), [["Colación (2)", "Colación ×2 (escrito a mano, sin cantidad)"]]);
+  igual("…lo demás escrito a mano sigue aparte", textosSinCantidad(p2, LUNES, base, [], l2).map((x) => x.nombre), ["Fruta picada"]);
+  // Con una receta (sin alimento): «Pan» escrito en el desayuno y un sándwich con pan.
+  const SANDW: Receta = { id: "rec_s", nombre: "Sándwich", emoji: "🥪", porciones: 4, pasos: [], ingredientes: [ing("Pan", 4, "unidad", "Panadería")] };
+  const l3 = generarLista({ [`${DIAS[0]}|cena`]: { recetaId: "rec_s", porciones: 4 }, [`${DIAS[1]}|desayuno`]: { texto: "Pan", porciones: 4 }, [`${DIAS[2]}|desayuno`]: { texto: "Pan", porciones: 4 } }, [SANDW], LUNES, [], base.filter((a) => a.id !== "ali_pan"));
+  igualJSON("«Pan» escrito y una receta con pan: en la línea de la receta", l3.map((x) => [x.nombre, texto(x), x.recetas]), [["Pan", "4", ["Sándwich", "Desayuno ×2 (escrito a mano, sin cantidad)"]]]);
+  // Lo que no se compra o es comida entera no se anota.
+  const l4 = generarLista({ [`${DIAS[0]}|almuerzo`]: { recetaId: "rec_s", porciones: 4, mas: [{ texto: "Agua" }] }, [`${DIAS[1]}|almuerzo`]: { texto: "Sobras", porciones: 4 } }, [{ ...SANDW, ingredientes: [...SANDW.ingredientes, ing("Sobras", 1, "unidad")] }], LUNES, [], base);
+  ok("ni el agua (no se compra) ni «Sobras» (comida entera) se anotan", l4.every((x) => !x.recetas.some((r) => r.endsWith(ESCRITO_A_MANO))), l4.map((x) => x.recetas));
 });
 
 fin();

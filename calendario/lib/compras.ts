@@ -424,6 +424,65 @@ function nombresNoComprar(alimentos: readonly Alimento[]): Set<string> {
   return new Set(alimentos.filter((a) => a.noComprar).map((a) => claveIngrediente(claveTexto(a.nombre))));
 }
 
+/**
+ * Lo escrito a mano en los espacios de la semana, sin receta ni alimento del catálogo («Fruta picada», «Yogur» de
+ * los atajos de antes, un alimento que se borró), sin los de comida entera o comer en otra parte («Sobras», «Donde
+ * la abuela») ni lo «🚰 No se compra». `texto`: sin invisibles (los de control pasan a espacio, como en
+ * `limpiarNombre`) ni espacios de sobra; `clave`: `claveTexto`; `nombre`: como `claveIngrediente`.
+ */
+function escritosDeSemana(
+  plan: PlanComidas,
+  lunes: string,
+  porAlimento: ReadonlyMap<string, Alimento>,
+  noComprar: ReadonlySet<string>,
+): { tipo: TipoComida; texto: string; clave: string; nombre: string }[] {
+  const r: { tipo: TipoComida; texto: string; clave: string; nombre: string }[] = [];
+  for (const [tipo, comida] of entradasDeSemana(plan, lunes)) {
+    for (const item of itemsLlenos(comida)) {
+      if (item.recetaId || (item.alimentoId && porAlimento.has(item.alimentoId))) continue;
+      const texto = (item.texto ?? "").replace(/\p{Cc}/gu, " ").replace(/(?!\u200d)\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+      if (!texto || esTextoSinCompra(texto)) continue;
+      const clave = claveTexto(texto);
+      const nombre = claveIngrediente(clave);
+      if (!clave || noComprar.has(nombre)) continue;
+      r.push({ tipo, texto, clave, nombre });
+    }
+  }
+  return r;
+}
+
+/**
+ * Las líneas por nombre (como `claveIngrediente`, sin invisibles). Si hay dos con el mismo nombre en unidades que no
+ * se suman («Galletas 4» y «Galletas 1 paquete» de dos recetas, sin el alimento en el menú), la primera que dice cuánto.
+ */
+function lineasPorNombre(lineas: Iterable<LineaGenerada>): Map<string, LineaGenerada> {
+  const m = new Map<string, LineaGenerada>();
+  for (const l of lineas) {
+    const k = claveIngrediente(claveTexto(l.nombre));
+    const previa = m.get(k);
+    if (!previa || (previa.cantidad == null && l.cantidad != null)) m.set(k, l);
+  }
+  return m;
+}
+
+/** Lo que se le agrega en la lista a la línea que se llama igual que algo escrito a mano en el menú. */
+export const ESCRITO_A_MANO = "(escrito a mano, sin cantidad)";
+
+/**
+ * El envase de un alimento que trae varias de su unidad («Galletas» de a 1, en paquetes de 6): lo que una receta
+ * pida en ese envase («Galletas 1 paquete») o lo ya comprado así va a la línea del alimento. `desde`: la clave de
+ * suma en el envase; `clave` y `unidad`: las de la línea del alimento; `porBase`: cuánto de la línea es cada unidad
+ * base del envase. null si no tiene envase con «trae» o si el envase ya suma en la misma línea.
+ */
+function envaseDeAlimento(a: Alimento): { desde: string; clave: string; unidad: Unidad; porBase: number } | null {
+  const trae = a.compra?.trae;
+  if (a.noComprar || trae == null || !(trae > 0) || a.unidad === "al gusto" || a.porPersona == null) return null;
+  const propia = claveSuma(a.nombre, a.unidad);
+  const envase = claveSuma(a.nombre, a.compra!.unidad);
+  if (envase.clave === propia.clave || !(envase.b.factor > 0)) return null;
+  return { desde: envase.clave, clave: propia.clave, unidad: propia.b.unidad, porBase: (trae * propia.b.factor) / envase.b.factor };
+}
+
 const NOMBRE_TIPO = new Map<string, string>(TIPOS_COMIDA.map((t) => [t.id, t.nombre]));
 
 /**
@@ -477,9 +536,12 @@ function enEnvase(total: number, unidadBase: Unidad, a: Alimento): { cantidad: n
  * Con el catálogo de alimentos (`alimentosDe(estado)`, lib/alimentos.ts): cada espacio con un alimento suma su
  * cantidad por persona × las porciones de esa comida, con la misma clave de las recetas (nombre en singular y sin
  * tildes + unidad base), así la leche del desayuno y la del pastel van en una línea. Manda el nombre, la categoría y
- * el envase del alimento; el detalle dice de qué comidas viene («Colación ×5 (2 c/u)»). Los alimentos «🚰 No se
- * compra» se saltan, y también los ingredientes de recetas con ese nombre (ver `noSeCompranDeSemana`). Lo escrito a
- * mano va aparte (`textosSinCantidad`). Sin alimentos en el menú ni marcados «No se compra», da lo mismo que antes.
+ * el envase del alimento; el detalle dice de qué comidas viene («Colación ×5 (2 c/u)»). Lo que una receta pide en
+ * el envase de un alimento del menú («Galletas 1 paquete») suma en la línea del alimento, y lo ya comprado en ese
+ * envase se descuenta de ella. Los alimentos «🚰 No se compra» se saltan, y también los ingredientes de recetas con
+ * ese nombre (ver `noSeCompranDeSemana`). Lo escrito a mano va aparte (`textosSinCantidad`), salvo lo que se llama
+ * como una línea: se anota en ella («Colación ×3 (escrito a mano, sin cantidad)»). Sin alimentos en el menú ni
+ * marcados «No se compra», da lo mismo que antes, más esas notas de lo escrito a mano.
  *
  * Con las palabras de la familia (`glosarioDe(estado)`, lib/glosario.ts): un ingrediente estimado («≈») que se dijo
  * con una medida de la casa («un chorrito», y en esta casa un chorrito son 2 cdas.) suma lo que dice la familia, no
@@ -542,6 +604,18 @@ export function generarLista(
     porTipo.set(tipo, [...(porTipo.get(tipo) ?? []), cant]);
   };
 
+  // Lo que una receta pide en el envase de un alimento que está en el menú de la semana («Galletas 1 paquete», y las
+  // de la colación se compran en paquetes de 6): suma en la línea del alimento (6 galletas), no en otra que después
+  // no sabría de lo ya comprado. Lo mismo con lo comprado o pendiente en ese envase (`claveCompra`). Sin alimentos en
+  // el menú, nada cambia.
+  const envases = new Map<string, NonNullable<ReturnType<typeof envaseDeAlimento>>>();
+  for (const [, comida] of entradasDeSemana(plan, lunes))
+    for (const item of itemsLlenos(comida)) {
+      const a = !item.recetaId && item.alimentoId ? porAlimento.get(item.alimentoId) : undefined;
+      const e = a ? envaseDeAlimento(a) : null;
+      if (e && !envases.has(e.desde)) envases.set(e.desde, e);
+    }
+
   for (const [tipo, comida] of entradasDeSemana(plan, lunes)) {
     for (const item of itemsLlenos(comida)) {
       const receta = item.recetaId ? porId.get(item.recetaId) : undefined;
@@ -559,12 +633,16 @@ export function generarLista(
         if (noComprar.size && noComprar.has(claveIngrediente(ing.nombre))) continue;
         const categoria: CategoriaCompra = ing.categoria;
         const deLaLlave = (categoria === "Bebidas" || categoria === "Otros") && esAguaDeLaCasa(ing.nombre) && !/hielo/i.test(ing.nombre);
-        const { clave, b } = claveSuma(ing.nombre, ing.unidad);
+        const suma = claveSuma(ing.nombre, ing.unidad);
+        // En el envase de un alimento del menú: a la línea del alimento, en su unidad.
+        const env = envases.get(suma.clave);
+        const clave = env ? env.clave : suma.clave;
+        const factor = env ? suma.b.factor * env.porBase : suma.b.factor;
         const cant = escalar(ing.cantidad, receta, comida.porciones);
         const previo = acumulado.get(clave);
         const estimado = ing.estimado === true && cant != null;
         if (previo) {
-          if (cant != null) previo.cantidad = (previo.cantidad ?? 0) + cant * b.factor;
+          if (cant != null) previo.cantidad = (previo.cantidad ?? 0) + cant * factor;
           if (!previo.recetas.includes(receta.nombre)) previo.recetas.push(receta.nombre);
           if (estimado) previo.estimado = true;
           // Si alguna receta la pide de otra forma («Agua mineral» no suma aquí: otra clave), deja de ser de la llave.
@@ -574,8 +652,8 @@ export function generarLista(
           const nueva: LineaGenerada = {
             clave,
             nombre: ing.nombre.trim().replace(/\s+/g, " "),
-            cantidad: cant == null ? null : cant * b.factor,
-            unidad: b.unidad,
+            cantidad: cant == null ? null : cant * factor,
+            unidad: env ? env.unidad : suma.b.unidad,
             categoria,
             recetas: [receta.nombre],
             ...(estimado ? { estimado: true as const } : {}),
@@ -634,19 +712,30 @@ export function generarLista(
     if (sin?.size) l.recetas = l.recetas.map((r) => (sin.has(r) && !con.has(r) ? `${r} ${sin.get(r)}` : r));
   }
 
-  // Lo mandado en envases («Galletas 2 paquetes»): a qué línea va y cuánto es cada envase en su unidad base.
-  const envases = new Map<string, { clave: string; factor: number }>();
-  for (const [l, a] of deAlimento) {
-    const t = a.compra?.trae;
-    if (!t || !(t > 0) || a.unidad === "al gusto" || !acumulado.has(l.clave)) continue;
-    const bA = base(a.unidad, claveIngrediente(a.nombre));
-    if (bA.unidad !== l.unidad) continue;
-    const k = claveSuma(l.nombre, a.compra!.unidad).clave;
-    if (!acumulado.has(k) && !envases.has(k)) envases.set(k, { clave: l.clave, factor: t * bA.factor });
+  // Lo escrito a mano con el nombre de una línea («Yogur» en 3 colaciones y el alimento Yogur en otras 2, o «Pan» y
+  // una receta con pan): no va aparte ni se pierde. Se anota en esa línea, sin cantidad («Colación ×3 (escrito a
+  // mano, sin cantidad)»), para no creer que lo calculado alcanza. Lo demás escrito a mano va aparte
+  // (`textosSinCantidad`).
+  const porNombre = lineasPorNombre(acumulado.values());
+  const escritos = new Map<LineaGenerada, Map<TipoComida, number>>();
+  for (const e of escritosDeSemana(plan, lunes, porAlimento, noComprar)) {
+    const l = porNombre.get(e.nombre);
+    if (!l) continue;
+    const porTipo = escritos.get(l) ?? new Map<TipoComida, number>();
+    porTipo.set(e.tipo, (porTipo.get(e.tipo) ?? 0) + 1);
+    escritos.set(l, porTipo);
   }
+  for (const [l, porTipo] of escritos)
+    for (const t of TIPOS_COMIDA) {
+      const n = porTipo.get(t.id);
+      if (n) l.recetas.push(`${etiquetaComidas(t.id, Array<null>(n).fill(null), "unidad")} ${ESCRITO_A_MANO}`);
+    }
+
+  // Lo mandado o comprado en el envase de un alimento del menú («Galletas 2 paquetes»): va a la línea del alimento.
   const claveCompra = (c: ItemCompra): { clave: string; factor: number } => {
     const { clave, b } = claveSuma(c.nombre, c.unidad);
-    return envases.get(clave) ?? { clave, factor: b.factor };
+    const env = envases.get(clave);
+    return env ? { clave: env.clave, factor: b.factor * env.porBase } : { clave, factor: b.factor };
   };
 
   // Lo que ya se compró de esta semana (en unidad base).
@@ -711,9 +800,10 @@ export function generarLista(
 /**
  * «Escrito a mano en el menú (sin cantidad)»: lo que está escrito en los espacios de la semana sin receta ni alimento
  * («Fruta picada», «Jalea», un alimento que se borró), una línea por texto (sin tildes ni mayúsculas), con las
- * comidas donde está («Cena ×2»). Sin los de comida entera o comer en otra parte («Sobras», «Donde la abuela»), sin
- * lo «🚰 No se compra» y sin lo que ya está en `lineas` (lo de `generarLista`). Parten desmarcados (`parteMarcada`):
- * no se sabe cuánto ni si hay que comprarlo.
+ * comidas donde está («Cena ×2»). Sin los de comida entera o comer en otra parte («Sobras», «Donde la abuela») y sin
+ * lo «🚰 No se compra». Lo que se llama como una línea de `lineas` (lo de `generarLista`) no va aquí: `generarLista`
+ * ya lo anotó en esa línea («Colación ×3 (escrito a mano, sin cantidad)»). Parten desmarcados (`parteMarcada`): no
+ * se sabe cuánto ni si hay que comprarlo.
  */
 export function textosSinCantidad(
   plan: PlanComidas,
@@ -724,22 +814,15 @@ export function textosSinCantidad(
 ): LineaGenerada[] {
   const porAlimento = new Map(alimentos.map((a) => [a.id, a]));
   const noComprar = nombresNoComprar(alimentos);
-  const yaEsta = new Set(lineas.map((l) => claveIngrediente(claveTexto(l.nombre))));
+  // Lo que se llama como una línea de la lista ya está anotado en ella (ver `generarLista`).
+  const yaEsta = lineasPorNombre(lineas);
   const grupos = new Map<string, { formas: Map<string, number>; porTipo: Map<TipoComida, number> }>();
-  for (const [tipo, comida] of entradasDeSemana(plan, lunes)) {
-    for (const item of itemsLlenos(comida)) {
-      if (item.recetaId || (item.alimentoId && porAlimento.has(item.alimentoId))) continue;
-      // Sin invisibles (de formato o de control; la unión de emojis se respeta) ni espacios de sobra.
-      const t = (item.texto ?? "").replace(/(?!\u200d)\p{Cf}|\p{Cc}/gu, "").replace(/\s+/g, " ").trim();
-      if (!t || esTextoSinCompra(t)) continue;
-      const k = claveTexto(t);
-      const nombre = claveIngrediente(k);
-      if (!k || noComprar.has(nombre) || yaEsta.has(nombre)) continue;
-      const g = grupos.get(k) ?? { formas: new Map<string, number>(), porTipo: new Map<TipoComida, number>() };
-      g.formas.set(t, (g.formas.get(t) ?? 0) + 1);
-      g.porTipo.set(tipo, (g.porTipo.get(tipo) ?? 0) + 1);
-      grupos.set(k, g);
-    }
+  for (const { tipo, texto: t, clave: k, nombre } of escritosDeSemana(plan, lunes, porAlimento, noComprar)) {
+    if (yaEsta.has(nombre)) continue;
+    const g = grupos.get(k) ?? { formas: new Map<string, number>(), porTipo: new Map<TipoComida, number>() };
+    g.formas.set(t, (g.formas.get(t) ?? 0) + 1);
+    g.porTipo.set(tipo, (g.porTipo.get(tipo) ?? 0) + 1);
+    grupos.set(k, g);
   }
   const delMenu = compras.filter((c) => c.origen === "menu" && c.semana === lunes);
   return [...grupos.entries()]
