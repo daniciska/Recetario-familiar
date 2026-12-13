@@ -83,13 +83,13 @@ export default function VistaTareas({ hoy }: { hoy: string }) {
     }
     const guardada = actualizar("tareas", plan.tareas);
     if (plan.estrellas) actualizar("estrellas", plan.estrellas);
-    // Las estrellas se festejan al tiro, como siempre.
+    // Sin regalón, las estrellas se festejan al tiro, como siempre.
     if (plan.festejoEstrellas) setFestejo(plan.festejoEstrellas);
     // La energía, recién cuando la tarea quedó guardada: así un equipo que ve esa energía ya ve la tarea hecha, y la
     // nube nunca queda con la tarea hecha sin su energía, en el orden que sea que lleguen los cambios (lib/regalones.ts
     // → conEnergia). Se decide con lo que se ve en ese momento (planMarcar → energiaAlGuardar): si otro toque la
-    // desmarcó en el intertanto no va. Si la tarea no se pudo guardar (sin red), se deshizo: ni la energía ni su
-    // festejo («⚡ +energía para …» y el salto del regalón).
+    // desmarcó en el intertanto no va. Si la tarea no se pudo guardar (sin red), se deshizo: ni la energía ni el
+    // festejo («+1 ⭐ para … · ⚡ +energía para …», en uno solo, y el salto del regalón).
     if (plan.energiaAlGuardar)
       void guardada.then((ok) => {
         const energia = ok ? plan.energiaAlGuardar?.(actual()) : null;

@@ -53,7 +53,10 @@ export type PlanMarcar =
       gana?: { regalonId: string; miembroId: string; nombre: string };
       /** El festejo completo («+2 ⭐ para Sofía · ⚡ +energía para Pudú»). */
       festejo?: string;
-      /** Sólo la parte de las estrellas, que se muestra al tiro como siempre (la energía, cuando se guarda). */
+      /**
+       * El festejo que se muestra al tiro, como siempre: el de las estrellas cuando nadie gana energía. Con regalón no
+       * hay (el festejo completo sale cuando la tarea y la energía se guardaron: sin red no se festeja nada).
+       */
       festejoEstrellas?: string;
     };
 
@@ -115,9 +118,10 @@ export function planMarcar(
     plan.estrellas = (l) => [...l, { id: op.nuevoId("est"), miembroId: para, cantidad: t.estrellas!, motivo: t.titulo, fecha: op.ahoraIso, ref }];
     const nombre = estado.miembros.find((m) => m.id === para)?.nombre;
     textos.push(`+${t.estrellas} ⭐${nombre ? ` para ${nombre}` : ""}`);
-    plan.festejoEstrellas = textos[0];
   }
   const reg = regalonDe(estado, para);
+  // Sin regalón, las estrellas se festejan al tiro, como siempre. Con regalón, todo junto cuando se guardó.
+  if (!reg && textos.length) plan.festejoEstrellas = textos[0];
   if (reg) {
     const id = op.nuevoId("ene");
     const energia = (l: MovimientoEnergia[] | undefined) => conEnergia(l, { id, miembroId: reg.miembroId, fecha: op.ahoraIso, ref });

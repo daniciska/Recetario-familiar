@@ -8,7 +8,8 @@
 //    adelantado no deja sin energía las tareas de hoy.
 // 3. Una tarea que va de una vez a repetida y de vuelta (o al revés) no pierde la energía ganada.
 // 4. Un respaldo enorme no se cae; un nombre hecho sólo de caracteres invisibles es el del animal.
-// 5. El festejo de la energía es aparte del de las estrellas (se muestra cuando la energía se guarda).
+// 5. El festejo: con regalón, todo junto cuando la tarea y la energía se guardaron (sin red, nada); sin regalón, las
+//    estrellas al tiro como antes.
 import {
   MARGEN_RELOJ_MS,
   compactarEnergia,
@@ -434,11 +435,11 @@ await caso("nombres invisibles", () => {
   igual("al leer de la nube o de un respaldo, también", n.regalones?.[0]?.nombre, "Pingüino");
 });
 
-seccion("5. El festejo de la energía, aparte del de las estrellas");
+seccion("5. El festejo: con regalón, cuando se guardó; sin regalón, como antes");
 await caso("festejo", () => {
   const e0 = base({ tareas: [ropa, cama], regalones: [BELLOTITA], energia: [] });
   const p = planMarcar(e0, cama, HOY, { ahoraIso: "2026-12-12T15:00:00.000Z", nuevoId });
-  ok("con estrellas: la parte de las estrellas sola (se muestra al tiro)", !p.preguntar && p.festejoEstrellas === "+1 ⭐ para Sofía" && p.festejo === "+1 ⭐ para Sofía · ⚡ +energía para Bellotita");
+  ok("con estrellas y regalón: nada al tiro; todo junto cuando se guarda", !p.preguntar && p.festejoEstrellas === undefined && p.festejo === "+1 ⭐ para Sofía · ⚡ +energía para Bellotita");
   const q = planMarcar(e0, ropa, HOY, { ahoraIso: "2026-12-12T15:00:00.000Z", nuevoId });
   ok("sin estrellas: nada al tiro; la energía cuando se guarda", !q.preguntar && q.festejoEstrellas === undefined && q.festejo === "⚡ +energía para Bellotita");
   // Sin red, la tarea vuelve a quedar sin marcar: la energía no va (VistaTareas tampoco muestra su festejo).
@@ -446,6 +447,10 @@ await caso("festejo", () => {
   ok("si quedó hecha, sí", !q.preguntar && !!q.energiaAlGuardar!({ ...e0, tareas: q.tareas(e0.tareas) }));
   const sinReg = planMarcar(base({ tareas: [ropa] }), ropa, HOY, { ahoraIso: "2026-12-12T15:00:00.000Z", nuevoId });
   ok("sin regalones: ni energía ni festejo (como antes)", !sinReg.preguntar && !sinReg.energiaAlGuardar && !sinReg.festejo && !sinReg.festejoEstrellas);
+  const conEst = planMarcar(base({ tareas: [cama] }), cama, HOY, { ahoraIso: "2026-12-12T15:00:00.000Z", nuevoId });
+  ok("sin regalones, con estrellas: se festejan al tiro, como antes", !conEst.preguntar && conEst.festejoEstrellas === "+1 ⭐ para Sofía" && conEst.festejo === "+1 ⭐ para Sofía" && !conEst.energiaAlGuardar);
+  const tomas = planMarcar(e0, { ...cama, id: "t-tomas", miembroId: "tomi" }, HOY, { ahoraIso: "2026-12-12T15:00:00.000Z", nuevoId });
+  ok("con regalones en la familia pero no el de quien la hizo: las estrellas al tiro", !tomas.preguntar && tomas.festejoEstrellas === tomas.festejo && /⭐/.test(tomas.festejo ?? "") && !tomas.energiaAlGuardar, tomas);
   const des = planMarcar(base({ tareas: [{ ...ropa, hecha: true }] }), { ...ropa, hecha: true }, HOY, { ahoraIso: "2026-12-12T15:00:00.000Z", nuevoId });
   ok("sin regalones, desmarcar no guarda energía", !des.preguntar && des.energiaAlGuardar!({ tareas: [ropa] }) === null);
 });

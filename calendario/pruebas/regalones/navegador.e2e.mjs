@@ -11,6 +11,8 @@
 // la energía igual en los dos equipos y en la nube. Con --viejo: el
 // equipo viejo marca y desmarca tareas y carga un respaldo sin regalones, y los regalones y su energía siguen
 // en la nube (lo que marca el viejo no da energía hasta que recargue: límite de la transición, ver README).
+// Y los arreglos de la última verificación: doble toque y borrar sin energía colgando, sin red no festeja ni guarda,
+// y adoptar sin red no deja un regalón fantasma (familia de antes, sin «regalones» ni «energia» en la nube).
 //
 // Desde calendario/, con out/ recién compilado:
 //   npm run build && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs \
@@ -160,6 +162,8 @@ const TAREAS = [
   tarea("t-plantas", "Regar las plantas", sofia.id, 0),
   tarea("t-lapices", "Ordenar los lápices", sofia.id, 1, "nunca"),
   tarea("t-juguetes", "Guardar los juguetes", sofia.id, 0), // para los toques cruzados (al final)
+  tarea("t-ropa", "Recoger la ropa", sofia.id, 0, "nunca"), // doble toque y borrar (6)
+  tarea("t-flores", "Regar las flores", sofia.id, 0), // sin red no festeja (7)
   tarea("t-tender", "Tender su cama", tomas.id, 1),
   tarea("t-basura", "Sacar la basura", tomas.id, 2, "nunca"),
   tarea("t-perro", "Darle agua al perro", undefined, 0),
@@ -256,18 +260,23 @@ await caso("las tareas se ven en los dos equipos", async () => {
 });
 
 const festejos = { pared: [], cel: [] };
-for (const [E, lista] of [
-  [pared, festejos.pared],
-  [cel, festejos.cel],
-]) {
-  await E.page.exposeFunction("__festejo", (t) => lista.push(t));
-  await E.page.evaluate(() => {
-    // Cada texto nuevo del aviso (el mismo elemento cambia de texto si se marca otra antes de que se vaya).
+/** Anota cada texto nuevo del aviso (el mismo elemento cambia de texto si se marca otra antes de que se vaya). Hay que
+ * volver a llamarla después de recargar la página. */
+const observarFestejos = (E) =>
+  E.page.evaluate(() => {
+    if (window.__observando) return;
+    window.__observando = true;
     new MutationObserver(() => {
       for (const s of document.querySelectorAll('[role="status"]'))
         if (s.textContent && s.dataset.visto !== s.textContent) ((s.dataset.visto = s.textContent), window.__festejo(s.textContent));
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   });
+for (const [E, lista] of [
+  [pared, festejos.pared],
+  [cel, festejos.cel],
+]) {
+  await E.page.exposeFunction("__festejo", (t) => lista.push(t));
+  await observarFestejos(E);
 }
 
 async function marcarEnFila(E, titulos, pausa = 650) {
@@ -462,7 +471,103 @@ await caso("toques cruzados en la misma tarea", async () => {
   await revisarTodos("toques cruzados", nS, antes.Darwin.hoy);
 });
 
-for (const E of [pared, cel]) ok(`${E.nombre}: sin errores en la consola`, E.errores.length === 0, E.errores);
+// ---------- 6. Doble toque (marcar y desmarcar a los 90 ms) y borrar la tarea: sin energía colgando ----------
+await caso("doble toque y borrar: no queda energía de una tarea que nadie hizo", async () => {
+  await pestana(pared.page, "Tareas");
+  const N0 = await nube();
+  const antes = resumen(N0).Bellotita;
+  const b = botonTarea(pared.page, "Recoger la ropa");
+  await b.click();
+  await pared.page.waitForTimeout(90);
+  await b.click();
+  await pared.page.waitForTimeout(2500);
+  const N = await nube();
+  const t = N.tareas.find((x) => x.id === "t-ropa");
+  ok("6a la tarea quedó sin marcar", t && !t.hecha, t);
+  ok("6b no queda energía guardada para ella en la nube", !(N.energia ?? []).some((m) => m.ref === "t-ropa"), N.energia);
+  ok("6c la energía de Bellotita no cambió", resumen(N).Bellotita.energia === antes.energia, { antes, despues: resumen(N).Bellotita });
+  await pared.page.getByRole("button", { name: "Editar “Recoger la ropa”" }).first().click();
+  await pared.page.getByRole("dialog").getByRole("button", { name: "Borrar" }).click();
+  await pared.page.waitForTimeout(1500);
+  const N2 = await nube();
+  const r2 = resumen(N2).Bellotita;
+  ok("6d al borrarla, Bellotita no gana energía de una tarea que nadie hizo", !N2.tareas.some((x) => x.id === "t-ropa") && r2.energia === antes.energia && r2.hoy === antes.hoy, { antes, despues: r2 });
+  ok("6e … y no queda ningún movimiento suyo", !(N2.energia ?? []).some((m) => m.ref?.startsWith("t-ropa")), N2.energia);
+});
+
+// ---------- 7. Sin red: marcar no guarda, no da energía y no festeja ----------
+await caso("sin red: no se festeja lo que no se guardó", async () => {
+  await pestana(pared.page, "Tareas");
+  await observarFestejos(pared); // (con --viejo, la pared se recargó en el caso 4)
+  const N0 = await nube();
+  const desde = festejos.pared.length;
+  await pared.ctx.setOffline(true);
+  await botonTarea(pared.page, "Regar las flores").click();
+  await pared.page.waitForTimeout(2500);
+  const nuevos = festejos.pared.slice(desde);
+  ok("7a sin red no aparece «⚡ +energía para Bellotita»", !nuevos.some((t) => t.includes(textoFestejo("Bellotita"))), nuevos);
+  ok("7a' … y tampoco hay otro festejo", !nuevos.some((t) => /⭐|⚡/.test(t)), nuevos);
+  const c = await copia(pared.page);
+  ok("7b la tarea vuelve a quedar sin marcar en la copia", !(c.tareas.find((t) => t.id === "t-flores")?.hechas ?? []).length);
+  await pared.ctx.setOffline(false);
+  await pared.page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await pared.page.waitForTimeout(1500);
+  const N = await nube();
+  ok("7c la nube no cambió (ni tareas ni energía)", JSON.stringify(N.tareas) === JSON.stringify(N0.tareas) && JSON.stringify(N.energia) === JSON.stringify(N0.energia));
+  const desde2 = festejos.pared.length;
+  await botonTarea(pared.page, "Regar las flores").click();
+  await pared.page.waitForTimeout(2500);
+  const N2 = await nube();
+  ok("7d con red otra vez: marca y da energía (una)", (N2.energia ?? []).filter((m) => m.ref?.startsWith("t-flores")).length === 1, N2.energia);
+  ok("7e … y ahora sí festeja (después de guardar)", festejos.pared.slice(desde2).some((t) => t.includes(textoFestejo("Bellotita"))), festejos.pared.slice(desde2));
+});
+
+// ---------- 8. Adoptar sin red, en una familia de antes (sin «regalones» ni «energia» en la nube) ----------
+await caso("adoptar sin red: no queda un regalón fantasma", async () => {
+  const ANT = { id: "fadoptar", nombre: "Familia Adoptar" };
+  await C.almacen().setJSON(`acceso/${ANT.id}`, { familia: ANT, equipos: {}, versiones: {} });
+  const ses = await C.nuevoEquipo(ANT.id, "Carga");
+  const b0 = familiaNueva("Familia Adoptar", ["Sofía", "Mamá"], { ...ajustes, pin: undefined });
+  delete b0.regalones;
+  delete b0.energia;
+  const sof = b0.miembros[0];
+  const estadoAnt = { ...b0, tareas: [tarea("a-platos", "Lavar los platos", sof.id, 0)] };
+  const put = await fetch(NUEVO.base + "/api/datos", { method: "PUT", headers: { authorization: `Bearer ${ses.token}`, "content-type": "application/json" }, body: JSON.stringify({ estado: estadoAnt, esquema: 3 }) });
+  ok("familia de antes en la nube", put.status === 200);
+  const nubeAnt = async () => {
+    const r = await fetch(NUEVO.base + "/api/datos?claves=regalones,energia", { headers: { authorization: `Bearer ${ses.token}` } });
+    return Object.fromEntries(Object.entries((await r.json())?.colecciones ?? {}).map(([c, v]) => [c, v.datos]));
+  };
+  const E = await abrir("iphone", { familia: ANT, nombre: "Celular sin red" });
+  await pestana(E.page, "Familia");
+  await E.ctx.setOffline(true);
+  await E.page.getByRole("switch", { name: /Sofía/ }).first().click();
+  const d = E.page.getByRole("dialog");
+  await d.getByRole("button", { name: "🐾 Adoptar" }).click();
+  await E.page.waitForTimeout(2500);
+  ok("8a la ventana avisa que no se pudo", (await d.getByRole("alert").count()) > 0);
+  await d.getByRole("button", { name: "Cancelar" }).click();
+  await E.page.waitForTimeout(500);
+  const sw = await E.page.getByRole("switch", { name: /Sofía/ }).first().getAttribute("aria-checked");
+  ok("8b después de cerrar, Familia no lo muestra adoptado", sw === "false", `aria-checked=${sw}`);
+  await pestana(E.page, "Tareas");
+  const txt = await E.page.locator("main").innerText();
+  ok("8c Tareas no muestra un regalón que no se guardó", !/⚡/.test(txt), txt.slice(0, 200));
+  await E.ctx.setOffline(false);
+  await E.page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await E.page.waitForTimeout(1000);
+  await E.page.getByRole("button", { name: /Sofía/ }).first().click().catch(() => {});
+  await E.page.waitForTimeout(400);
+  await botonTarea(E.page, "Lavar los platos").click();
+  await E.page.waitForTimeout(2500);
+  const N = await nubeAnt();
+  ok("8d con red: la nube no tiene regalón ni energía", !(N.regalones ?? []).length && !(N.energia ?? []).length, N);
+  ok("8e sin errores en la consola", E.errores.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)).length === 0, E.errores);
+  await E.ctx.close();
+  abiertos.splice(abiertos.indexOf(E), 1);
+});
+
+for (const E of [pared, cel]) ok(`${E.nombre}: sin errores en la consola`, E.errores.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)).length === 0, E.errores);
 await navegador.close();
 NUEVO.servidor.close();
 PUBLICADA?.servidor.close();

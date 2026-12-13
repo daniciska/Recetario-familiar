@@ -182,7 +182,7 @@ function EditorRegalon({ miembro, alCerrar, alQuitar }: { miembro: Miembro; alCe
       }
     >
       {/* En un celular de 320 × 568 todo un poco más junto: el nombre se ve sin deslizar. */}
-      <div className="space-y-5 cel:space-y-4 max-[22rem]:space-y-3">
+      <div className="space-y-5 cel:space-y-4 cel:max-[22rem]:space-y-3">
         {error && <p role="alert" className="rounded-2xl bg-red-600/15 px-4 py-2 text-lg font-bold text-red-700 noche:text-red-300">{error}</p>}
         {!actual && (
           <>
@@ -198,7 +198,7 @@ function EditorRegalon({ miembro, alCerrar, alQuitar }: { miembro: Miembro; alCe
         )}
         <div>
           <span className="mb-1.5 block text-base font-bold text-tinta-suave">{actual ? "Animal" : "Elige un animal"}</span>
-          <div className="grid grid-cols-3 gap-2 max-[22rem]:gap-1.5 md:grid-cols-5">
+          <div className="grid grid-cols-3 gap-2 cel:max-[22rem]:gap-1.5 md:grid-cols-5">
             {ANIMALES.map((a) => {
               const elegido = a.id === animal;
               return (
@@ -213,7 +213,7 @@ function EditorRegalon({ miembro, alCerrar, alQuitar }: { miembro: Miembro; alCe
                     elegido ? "border-acento bg-acento-suave" : "border-transparent bg-superficie-2",
                   )}
                 >
-                  <DibujoRegalon animal={a.id} etapa={est?.etapa.id ?? "cria"} detalles={est?.detalles ?? []} animo={elegido ? "lleno" : "bien"} className="size-20 cel:size-16 max-[22rem]:size-14" />
+                  <DibujoRegalon animal={a.id} etapa={est?.etapa.id ?? "cria"} detalles={est?.detalles ?? []} animo={elegido ? "lleno" : "bien"} className="size-20 cel:size-16 cel:max-[22rem]:size-14" />
                   <span className="max-w-full truncate text-base font-extrabold cel:text-sm">{a.corto}</span>
                 </button>
               );
