@@ -525,10 +525,15 @@ Verificación final, contra la compilación de este commit:
   - `alimentos/navegador.e2e.mjs` 52 OK
   - `palabras/navegador.e2e.mjs` 105 OK
   - `regalones/navegador.e2e.mjs` 77 OK
-- **Recorridos sin `--viejo`:** `varias/varias.e2e.mjs` 90 OK y `recetas/importar.e2e.mjs` 44 OK; `recetas/navegador.e2e.mjs` (en curso).
+- **Recorridos sin `--viejo`:** `varias/varias.e2e.mjs` 90 OK, `recetas/importar.e2e.mjs` 44 OK y
+  `recetas/navegador.e2e.mjs` 152 OK. Ésta necesita `netlify dev`: con el `netlify-cli@27.16.3` instalado aparte se
+  pasa en `NETLIFY_CLI`. Tenía una revisión vieja: buscaba «Dijo: «…»» en el texto, pero desde el 12 dic es un campo
+  y ahora se mira su valor.
 - **Píxeles:** con los datos de ejemplo en «Usar sólo en este equipo», Calendario, Tareas, Familia y Compras de la
   pared son iguales a la versión publicada (1280 × 800 y 800 × 1280, de día y de noche). Menú (el emoji de cada
-  alimento) y Recetas (las sub-pestañas) cambian a propósito, revisados en las capturas.
+  alimento) y Recetas (las sub-pestañas) cambian a propósito, revisados en las capturas. Una captura sacada con la
+  máquina ocupada en otros recorridos salió distinta en 17 píxeles del botón de pantalla completa (pared vertical,
+  Tareas); repetida dos veces sin carga, salió igual.
 
 Lo que queda (no bloquea):
 - Una receta que pide un alimento en un envase **sin** «trae» («Galletas 1 paquete», si la familia le quitó el

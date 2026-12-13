@@ -405,7 +405,9 @@ try {
     ok("revisar: recuadro de Gemini, escuchar y ver lo que se dijo", /Revisa sobre todo lo marcado con ≈/.test(te) && /▶️ Escuchar el audio/.test(te) && /📝 Ver lo que se dijo/.test(te), te.slice(0, 300));
     const estimadas = await e.locator('button[aria-pressed="true"]', { hasText: "≈ estimada" }).count();
     ok("revisar: ingredientes con «≈ estimada» marcada", estimadas >= 2, estimadas);
-    ok("revisar: «Dijo: «unos cuatro tomates»»", te.includes("Dijo: «unos cuatro tomates»"), te.slice(0, 300));
+    // Desde el 12 dic 2026 «Dijo:» es un campo que se puede corregir: se mira su valor (no está en el texto visible).
+    const dijo = await e.locator("label", { hasText: "Dijo:" }).locator("input").evaluateAll((xs) => xs.map((x) => x.value));
+    ok("revisar: «Dijo: «unos cuatro tomates»»", dijo.includes("unos cuatro tomates"), dijo);
     ok("revisar: sin «🗑 Borrar» (es un borrador)", !/🗑 Borrar\b/.test(te.replace("🗑 Descartar", "")));
     const conDudas = await ver(e.getByText("❓ Dudas de Gemini"), 1000);
     ok("revisar: sección «❓ Dudas de Gemini»", conDudas, te.slice(0, 300));
