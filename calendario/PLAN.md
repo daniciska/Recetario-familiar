@@ -474,9 +474,11 @@ caso quedó en las pruebas (ver README → Varias recetas):
   (390×844 desde el ícono, 360×800 y 320×568 de noche) y la pared (1280×800 y 800×1280): Calendario, Tareas, Familia,
   Compras y Menú idénticos píxel a píxel a la versión publicada.
 
-### Hecho (sin publicar) · Regalones (12 dic 2026)
-Parte 1 de 2: **datos y lógica**, probados y documentados (README → 🐾 Regalones). Todavía no se ve nada: sin
-regalones (y hoy no hay pantalla para adoptar uno) la app es igual a la publicada.
+### Hecho (sin publicar) · Regalones (12–13 dic 2026)
+Listo en dos partes, probado y documentado (README → 🐾 Regalones). **Falta publicarlo cuando la familia lo pida.**
+Mientras nadie adopte uno, la app es igual a la publicada (sólo Familia suma la sección, apagada).
+
+Parte 1: **datos y lógica**.
 - Modelo: dos colecciones opcionales, como `alimentos` y `glosario`: `regalones` (uno por persona: animal, nombre,
   desde) y `energia` (un movimiento por tarea hecha, con la misma `ref` que las estrellas; lo de hace más de 90 días
   o pasado el tope de 3000 se junta en un resumen por persona). La energía se calcula con esa lista y la hora
@@ -508,18 +510,38 @@ regalones (y hoy no hay pantalla para adoptar uno) la app es igual a la publicad
   «Usar sólo en este equipo») idénticos píxel a píxel a la versión publicada (28 de 28; ojo: la publicada misma
   varía en 1 de luz unos 20 píxeles de la esquina del botón de pantalla completa en Tareas a 800×1280, de una
   captura a otra).
-- **Falta (parte 2: dibujos y pantallas):**
-  - Dibujos SVG originales de los 5 animales: cría, joven y adulto; bufanda, gorro de lana chilote y flor de copihue;
-    con toda la energía, con energía, poca (lento, bosteza), le falta (descansa) y durmiendo. Animaciones suaves
-    y quietas con `prefers-reduced-motion`.
-  - Tareas: cada persona con regalón lo ve con su barra de energía (en la columna de la pared y en el celular),
-    el «+energía» animado (`useEnergiaGanada`) y hacerle cariño (`textoCarino`, no guarda nada).
-  - Familia: activar por persona, adoptar (animal y nombre sugerido), cambiar nombre o animal, quitar con
-    confirmación; adoptar y cambiar con PIN (`proteger`).
-  - En el celular, el aviso «+2 ⭐ para Tomás · ⚡ +energía para Darwin» ocupa dos líneas a 390 px: decidir si se
-    acorta o si la energía se muestra sobre el regalón.
-  - Al publicar: el límite de la transición (lo que marca un equipo con la versión anterior no da energía hasta que
-    recargue).
+
+Parte 2 (13 dic 2026): **dibujos y pantallas**.
+- Dibujos SVG propios de los 5 animales (`components/RegalonDibujo.tsx`), cada uno en su lugar (bosque, cordillera,
+  playa): cría, joven y adulto; bufanda, gorro de lana chilote y flor de copihue; con toda la energía (salta con
+  brillitos), con energía, poca (lento, con sueño, bosteza), le falta (descansa en una camita de musgo) y durmiendo
+  de noche (gorro de dormir, luna y estrellas: distinto de «le falta»). Qué se dibuja lo decide `planDibujo`
+  (`lib/regalonesDibujo.ts`). Animaciones sólo con `prefers-reduced-motion: no-preference`.
+- Tareas (`components/RegalonTareas.tsx`): en la pared, una tarjeta baja dentro de la columna de su dueño; en el
+  celular, tarjetas chicas de a dos en «Todos» y la grande (frase y lo que le falta para lo siguiente) al elegir a la
+  persona. Texto además del color (número «⚡75» y ánimo corto). Al marcar: salto con rayitos, «+⚡» en la esquina
+  del dibujo y el aviso de abajo. Tocarlo = cariño (corazones y un mensaje; no guarda nada, sin PIN).
+- Decisión del aviso en el celular: «+2 ⭐ para Tomás · ⚡ +energía para Darwin» se muestra en dos líneas centradas
+  (una por cosa), más angosto que la pantalla y sin tapar la lista; en la pared queda en una línea, igual que antes.
+- Familia (`components/RegalonesFamilia.tsx`): sección «🐾 Regalones» con un interruptor por persona; adoptar
+  (animal por su dibujo, dato del animal, nombre sugerido y «🎲 Otra idea»), cambiar nombre o animal, quitar con
+  confirmación que avisa que se pierde la energía y lo crecido. PIN en la pared como el resto de Familia.
+- Arreglos vistos en las capturas: ojos con sueño con el párpado curvo (el recto se veía aburrido o enojado), el
+  «+⚡» ya no tapa el nombre, ánimo corto en las tarjetas chicas (cabe en una línea), «sonríe en sueños» (sin
+  género), pingüino con su banda blanca que nace en el pico, copihue con forma de campana, cuernitos del pudú
+  detrás del gorro.
+- Probado: `pruebas/regalones/dibujo.test.ts` (31: los 675 dibujos posibles, nunca tristes, noche ≠ le falta, sin
+  `id`, todas las animaciones dentro de `prefers-reduced-motion`); `navegador.e2e.mjs` de la parte 1 otra vez (64 OK,
+  con la versión publicada de verdad); un recorrido en Chromium con la nube local (106 OK: activar, adoptar con
+  «Otra idea», PIN de la pared y que vuelve a pedirlo pasados 5 minutos, marcar y desmarcar con la energía 60 → 75 →
+  90 → 75, cariño sin PIN y sin guardar, «¿Quién la hizo?», noche, cambiar, quitar, dos equipos marcando a la vez
+  con la misma energía que la nube, cinco regalones en todos los estados, «reducir movimiento»; iPhone 390×844 desde
+  el ícono, Android 360×800, 320×568 de noche, pared 1280×800 y 800×1280; sin desborde, toques ≥ 44 px, letra
+  ≥ 13 px y sin errores en la consola). Todo apagado: Calendario, Tareas, Compras, Menú y Recetas de la pared
+  (1280×800 y 800×1280, de día y de noche, «Usar sólo en este equipo») idénticos píxel a píxel a la publicada
+  (20 de 20); Familia cambia sólo desde la sección nueva hacia abajo.
+- **Falta:** publicarlo cuando la familia lo pida. Ideas para después, si las quieren: un gráfico de la semana con
+  `energiaPorDia`. Los límites de la parte 1 siguen (README → Límites).
 - **Pendiente de antes (no es de los regalones):** dos toques muy seguidos en el mismo equipo, si uno de sus guardados
   choca (409), pueden sumar dos veces las estrellas de una tarea: el store vuelve a aplicar el cambio sobre lo
   último, que ya trae el otro toque con la estrella anterior, y agregar el movimiento no revisa su `ref` (la
