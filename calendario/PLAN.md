@@ -11,6 +11,9 @@ Publicado el 12 de diciembre de 2026 (todo junto, con Next.js 16.4.6): Importar 
 modelos de Gemini, fracciones y «🚰 No se compra», Agregar varias recetas, arreglos de Recetas, del probador y de las
 tres vueltas de las verificadoras. Revisado en el sitio publicado (iPhone y pared, sin errores; `/api/salud` con Blobs y
 Gemini «ok»). Los equipos que tenían la app abierta toman la versión nueva al recargar.
+Publicado el 13 de diciembre de 2026: 🐾 Regalones (mascota virtual por niño, opcional y apagada por omisión). Revisado
+en el sitio publicado (iPhone y pared: sección en Familia, adoptar, tarjeta en Tareas y «⚡ +energía», sin errores y sin
+escribir en la nube). Cada equipo tiene que recargar una vez para que lo que marque le dé energía al regalón.
 
 ## Decisiones de la familia
 
@@ -474,8 +477,8 @@ caso quedó en las pruebas (ver README → Varias recetas):
   (390×844 desde el ícono, 360×800 y 320×568 de noche) y la pared (1280×800 y 800×1280): Calendario, Tareas, Familia,
   Compras y Menú idénticos píxel a píxel a la versión publicada.
 
-### Hecho (sin publicar) · Regalones (12–13 dic 2026)
-Listo en tres partes (la tercera, los arreglos de la verificación final), probado y documentado (README → 🐾 Regalones). **Falta publicarlo cuando la familia lo pida.**
+### Publicado el 13 dic 2026 · Regalones (12–13 dic 2026)
+Listo en tres partes (la tercera, los arreglos de la verificación final), probado y documentado (README → 🐾 Regalones). **Publicado el 13 dic 2026**; falta que la familia lo pruebe con los niños (y que cada equipo recargue una vez).
 Mientras nadie adopte uno, la app es igual a la publicada (sólo Familia suma la sección, apagada).
 
 Parte 1: **datos y lógica**.
@@ -566,7 +569,7 @@ arreglados, con su caso en las pruebas).
 - Queda (menor, de antes): un doble toque muy rápido puede dejar la tarea hecha o no según el orden en que la nube
   recibe los dos guardados, y sus estrellas descuadradas (pasa igual en la versión publicada: 4 de 8 en la sonda de
   la verificadora); la energía ya acompaña siempre a la tarea. Ver el pendiente de las estrellas aquí abajo.
-- **Falta:** publicarlo cuando la familia lo pida. Ideas para después, si las quieren: un gráfico de la semana con
+- **Falta:** que la familia lo pruebe con los niños (publicado el 13 dic 2026). Ideas para después, si las quieren: un gráfico de la semana con
   `energiaPorDia`. Los límites de la parte 1 siguen (README → Límites).
 - **Pendiente de antes (no es de los regalones):** dos toques muy seguidos en el mismo equipo, si uno de sus guardados
   choca (409), pueden sumar dos veces las estrellas de una tarea: el store vuelve a aplicar el cambio sobre lo
