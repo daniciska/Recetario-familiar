@@ -14,10 +14,12 @@ Gemini «ok»). Los equipos que tenían la app abierta toman la versión nueva a
 Publicado el 13 de diciembre de 2026: 🐾 Regalones (mascota virtual por niño, opcional y apagada por omisión). Revisado
 en el sitio publicado (iPhone y pared: sección en Familia, adoptar, tarjeta en Tareas y «⚡ +energía», sin errores y sin
 escribir en la nube). Cada equipo tiene que recargar una vez para que lo que marque le dé energía al regalón.
-En curso, sin publicar (13 dic 2026): 🥛 Alimentos de la casa, partes 1 (datos y lógica) y 2 (pantallas) de 3, hechas
-(ver «Hecho (sin publicar) · Alimentos de la casa» y «… · Pantallas de Alimentos de la casa»; suben el esquema a 4),
-y la parte 3, 📖 Palabras de la familia, también hecha (ver «Hecho (sin publicar) · Palabras de la familia»; sin cambio
-de esquema). Falta que la familia las pruebe y publicarlas juntas cuando lo pida.
+Publicado el 13 de diciembre de 2026 (en la tarde): 🥛 Alimentos de la casa (datos, pantallas; esquema 4) y 📖 Palabras
+de la familia, con los 12 arreglos de la verificación final y las sub-pestañas de Recetas en una sola línea en el
+celular. Revisado en el sitio publicado (iPhone y pared: tres sub-pestañas en una línea, lista sugerida de 17 alimentos,
+editor de Leche, «¿Las dicen en su casa?», sin errores, sin 5xx y sin escribir en la nube; 66 OK). Cada equipo tiene
+que recargar una vez: mientras un equipo no recargue, su *Generar lista* puede borrar lo pendiente de los alimentos.
+Falta que la familia lo pruebe en el celular y en la pared, y mandar los audios para proponer palabras.
 
 ## Decisiones de la familia
 
@@ -285,7 +287,7 @@ Salió de comparar con la competencia (Skylight, Cozyla, Cozi y FamilyWall impor
   y deja sin marcar el agua de la llave que las recetas de antes tienen en Bebidas (sin tocar lo guardado).
 - Gemini (dictar e importar): el agua de la llave y el hielo van a «No se compra»; las cantidades en palabras o
   fracciones se convierten en número y no se pierden (`receta-audio/3`, `receta-importada/2`; desde Palabras de la
-  familia, sin publicar, `receta-audio/4` y `receta-importada/3`).
+  familia, publicado el 13 dic 2026, `receta-audio/4` y `receta-importada/3`).
 - **Esquema de datos 3** (un solo salto para esta parte y la siguiente): la categoría nueva, `alimentoId` en cada
   espacio del menú y las colecciones `alimentos` y `glosario`, con el servidor que repone lo que borraría un
   equipo con la versión publicada (tabla en `servidor/conservar.ts`; ver README → Datos). Probado con la
@@ -305,7 +307,7 @@ ingredientes que involucran esa receta». Ver README → Varias recetas.
   el aviso «Se agregaron N recetas · Deshacer», como en el Menú.
 - El lector es local y determinista (`lib/varias.ts`); Gemini sólo completa lo que falta, en tandas de 5, por
   `POST /api/varias` (con la clave del equipo y topes de tamaño) y su instrucción propia `recetas-varias/1` (`/2` desde
-  Palabras de la familia, sin publicar). Sin
+  Palabras de la familia, publicado el 13 dic 2026). Sin
   nube o si Gemini falla, la app lo dice y esas recetas quedan sin ingredientes para completarlas a mano.
 - Una receta sin pasos se ve bien («Sin preparación escrita · ✏️ Agregar pasos») y entra al Menú y a Generar lista
   como cualquier otra. Sigue el esquema de datos 3 (sin campos nuevos).
@@ -346,7 +348,7 @@ Lo que encontró la revisión de Recetas («bugs-recetas»), con lo que ahí se 
   de la pared idénticos píxel a píxel a la versión publicada.
 - **Falta:** que la familia lo pruebe con dos teléfonos.
 
-### Hecho (sin publicar) · Alimentos de la casa (13 dic 2026)
+### Publicado el 13 dic 2026 · Alimentos de la casa (13 dic 2026)
 Parte 1 de 3: **datos y lógica**, probada y documentada (README → 🥛 Alimentos de la casa). Sin pantallas nuevas: lo
 único que cambia a la vista es el Menú (el emoji del alimento en sus celdas y filas, los atajos y lo escrito que se
 llaman como un alimento lo ponen, y las porciones de una comida nueva) y *Generar lista* (las líneas de los alimentos y
@@ -386,7 +388,7 @@ Pruebas: `pruebas/alimentos/logica.test.ts` (98), `lista.test.ts` (56), `datos.t
 La parte 2 (pantallas) y la parte 3 (**📖 Palabras de la familia**) están hechas (secciones siguientes); falta, si la
 piden, «Lo de siempre» en Compras.
 
-### Hecho (sin publicar) · Pantallas de Alimentos de la casa (13 dic 2026)
+### Publicado el 13 dic 2026 · Pantallas de Alimentos de la casa (13 dic 2026)
 Parte 2 de 3, probada y documentada (README → 🥛 Alimentos de la casa → «Pantallas»):
 - **Recetas con sub-pestañas** «🍲 Recetas · 6» / «🥛 Alimentos · 17» (`SubPestanas`, `components/ui.tsx`; caben
   tres a 320 px, sin emoji, con «📖 Palabras · N»; desde la verificación final la de recetas lleva 🍲 y no 📖). Lista por categoría, editor (íconos sugeridos, ¼ ⅓ ½ ⅔ ¾ junto al
@@ -427,7 +429,7 @@ Quedó para después (no bloquea):
 - `pantallas.e2e.mjs` y `navegador.e2e.mjs` son manuales (necesitan Chromium y la versión publicada en una carpeta).
 - **Falta:** que la familia lo pruebe en el celular y en la pared.
 
-### Hecho (sin publicar) · Palabras de la familia (13 dic 2026)
+### Publicado el 13 dic 2026 · Palabras de la familia (13 dic 2026)
 Parte 3 de 3, probada y documentada (README → 📖 Palabras de la familia):
 - **Recetas → «📖 Palabras · N»** (tercera sub-pestaña; las tres caben en una fila a 320 px): las de la familia en orden
   alfabético con «🥄 2 cdas.» si es medida, buscar y «＋ Agregar «…» a Palabras», y la lista para partir «¿Las dicen en
@@ -472,10 +474,10 @@ Lo que falta (no bloquea):
 - Sinónimos y faltas de ortografía no se reconocen (sólo la palabra escrita igual, con o sin artículo y en plural).
 - Las recetas guardadas no se reescriben con la medida de la casa: se aplica al leerlas y en la lista.
 - `navegador.e2e.mjs` es manual (necesita Chromium y la versión publicada en una carpeta).
-- **Falta:** que la familia lo pruebe en el celular y en la pared, y publicarlo cuando lo pida (servidor y página
-  juntos, como siempre).
+- **Falta:** que la familia lo pruebe en el celular y en la pared (publicado el 13 dic 2026, servidor y página
+  juntos).
 
-### Hecho (sin publicar) · Verificación final de Alimentos y Palabras (13 dic 2026)
+### Publicado el 13 dic 2026 · Verificación final de Alimentos y Palabras (13 dic 2026)
 La última revisión de las verificadoras (no habrá otra) encontró 12 cosas. Todas quedaron arregladas, cada una con su
 caso en las pruebas del repositorio, y se repitieron sus sondas contra la compilación final:
 - **Grave · una receta que pide un alimento en su envase.** «Galletas» de la colación (paquetes de 6) y una torta con
@@ -542,7 +544,7 @@ Lo que queda (no bloquea):
 - Dos toques sobre lo mismo en menos de 600 ms cuentan como uno. Para ponerlo en dos espacios se toca otra vez un
   momento después.
 - Lo pendiente de cada parte está en sus secciones de arriba. **Falta:** que la familia lo pruebe en el celular y en
-  la pared, y publicarlo cuando lo pida (servidor y página juntos, como siempre).
+  la pared (publicado el 13 dic 2026, servidor y página juntos).
 
 ### Fase 5 · Fotos en la pared
 - Álbum en Supabase Storage; se suben desde el iPhone (app web en la pantalla de inicio). Opcional: leer un álbum
