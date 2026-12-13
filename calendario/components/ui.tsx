@@ -327,13 +327,15 @@ export function SubPestanas<T extends string>({
               alCambiar(sig.valor);
               document.getElementById(`pestana-${sig.valor}`)?.focus();
             }}
+            // En el celular: cada una del ancho de lo que dice (flex-auto) y sin el emoji (salvo con más de 28rem),
+            // así «Alimentos · 17» no baja a dos líneas; a 320 px, la letra un poco más chica.
             className={cx(
-              "flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-1.5 rounded-xl px-4 text-lg font-bold leading-tight transition cel:flex-1 cel:gap-x-1 cel:rounded-[0.625rem] cel:px-1.5 cel:py-1 cel:text-[0.9375rem]",
+              "flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-1.5 rounded-xl px-4 text-lg font-bold leading-tight transition cel:flex-auto cel:gap-x-1 cel:rounded-[0.625rem] cel:px-1.5 cel:py-1 cel:text-[0.9375rem] cel:@max-[20rem]:text-[0.875rem]",
               activa ? "bg-superficie text-tinta shadow-sm" : "text-tinta-suave",
             )}
           >
             <span className="whitespace-nowrap">
-              <span aria-hidden className="mr-1.5 cel:mr-1 cel:@max-[22rem]:hidden">
+              <span aria-hidden className="mr-1.5 cel:mr-1 cel:@max-[28rem]:hidden">
                 {o.emoji}
               </span>
               {o.nombre}
