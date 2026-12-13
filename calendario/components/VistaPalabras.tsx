@@ -41,6 +41,9 @@ import { GRUPOS_SEMILLA, type PalabraSemilla } from "@/lib/glosario-semilla";
 import { FRACCIONES_BOTONES, verFracciones } from "./fracciones";
 import { AreaTexto, Boton, BotonIcono, Campo, Casilla, Entrada, Modal, Selector, Vacio, cx } from "./ui";
 
+/** Sin el punto del final («2 cdas.», «…de aceite.»), para seguir la frase sin «..». */
+const sinPunto = (t: string) => t.replace(/[.\s]+$/, "");
+
 /** Los textos de Palabras (también los usan las pruebas en el navegador). Nunca «glosario» en la pantalla. */
 export const TEXTOS_PALABRAS = {
   pestana: "Palabras",
@@ -62,6 +65,15 @@ export const TEXTOS_PALABRAS = {
   cambiar: "✏️ Cambiar",
   sinSubrayar: "sin subrayar",
   enEstaCasa: (m: string) => `En esta casa: ${m}`,
+  /** Lo que lee el lector de pantalla en una fila: «un chorrito, en esta casa 2 cdas: Lo que cae…. Cambiar». */
+  etiquetaFila: (palabra: string, medida: string, significado: string | undefined, sinSubrayar: boolean) =>
+    [
+      `${palabra}${medida ? `, en esta casa ${sinPunto(medida)}` : ""}${significado ? `: ${sinPunto(significado)}` : ""}`,
+      sinSubrayar ? "sin subrayar" : "",
+      "Cambiar",
+    ]
+      .filter(Boolean)
+      .join(". "),
   // Editor
   tituloNuevo: "Nueva palabra",
   tituloCambiar: (p: string) => `Cambiar «${p}»`,
@@ -249,7 +261,7 @@ export function ListaPalabras({ busqueda, pal }: { busqueda: string; pal: Edicio
                   <button
                     type="button"
                     onClick={() => proteger(() => pal.editar(p))}
-                    aria-label={`${p.palabra}${medida ? `, ${TEXTOS_PALABRAS.enEstaCasa(medida)}` : ""}${p.significado ? `: ${p.significado}` : ""}${p.subrayar === false ? `, ${TEXTOS_PALABRAS.sinSubrayar}` : ""}. Cambiar`}
+                    aria-label={TEXTOS_PALABRAS.etiquetaFila(p.palabra, medida, p.significado, p.subrayar === false)}
                     className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-superficie px-4 py-2 text-left transition active:bg-superficie-2 cel:min-h-12 cel:gap-2 cel:rounded-xl cel:px-3 cel:py-1.5"
                   >
                     <span className="min-w-0 flex-1">
@@ -675,8 +687,8 @@ function PalabraSubrayada({ texto, palabra }: { texto: string; palabra: PalabraF
 
 /**
  * Qué es una palabra: un recuadro chico junto a la palabra (abajo, o arriba si no cabe), dentro de la pantalla aun a
- * 320 px. Se cierra con ✕, con Escape (sin cerrar la ventana de la receta), tocando afuera, al desplazar o al salir con
- * Tab; el foco vuelve a la palabra.
+ * 320 px; al desplazar, la sigue. Se cierra con ✕, con Escape (sin cerrar la ventana de la receta), tocando afuera,
+ * si la palabra sale de la pantalla o al salir con Tab; el foco vuelve a la palabra.
  */
 function ExplicaPalabra({
   palabra,
@@ -693,13 +705,16 @@ function ExplicaPalabra({
   const cerrar = useRef(alCerrar);
   cerrar.current = alCerrar;
 
-  useLayoutEffect(() => {
+  /** Junto a la palabra (abajo, o arriba si no cabe). false si la palabra ya no se ve (se desplazó fuera). */
+  const colocar = useRef<() => boolean>(() => true);
+  colocar.current = () => {
     const a = ancla.current?.getBoundingClientRect();
     const c = caja.current;
-    if (!a || !c) return;
+    if (!a || !c) return false;
     const vv = window.visualViewport;
     const alto = vv?.height ?? window.innerHeight;
     const ancho = document.documentElement.clientWidth || window.innerWidth;
+    if (a.bottom < 0 || a.top > alto || (!a.width && !a.height)) return false;
     const w = c.offsetWidth;
     const h = c.offsetHeight;
     const margen = 12;
@@ -707,9 +722,17 @@ function ExplicaPalabra({
     if (top + h > alto - margen) top = a.top - 8 - h;
     if (top < margen) top = Math.max(margen, alto - margen - h);
     const left = Math.min(Math.max(margen, a.left + a.width / 2 - w / 2), Math.max(margen, ancho - margen - w));
-    setPos({ top, left });
-    c.focus({ preventScroll: true });
-  }, [ancla]);
+    setPos((p) => (p && p.top === top && p.left === left ? p : { top, left }));
+    return true;
+  };
+  useLayoutEffect(() => {
+    colocar.current();
+  }, []);
+  // El foco entra cuando ya se ve (un elemento invisible no recibe el foco): el lector lee la palabra y qué es.
+  const visto = pos != null;
+  useEffect(() => {
+    if (visto) caja.current?.focus({ preventScroll: true });
+  }, [visto]);
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
@@ -724,9 +747,10 @@ function ExplicaPalabra({
       if (caja.current?.contains(t) || ancla.current?.contains(t)) return;
       cerrar.current(false);
     };
+    // Al desplazar (o girar el teléfono), el recuadro sigue a la palabra; si la palabra sale de la pantalla, se cierra.
     const mover = (e: Event) => {
       if (caja.current?.contains(e.target as Node)) return;
-      cerrar.current(false);
+      if (!colocar.current()) cerrar.current(false);
     };
     window.addEventListener("keydown", tecla, true);
     document.addEventListener("pointerdown", toque, true);
