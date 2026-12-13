@@ -284,7 +284,7 @@ ok("4.14 si quitó la comida, no revive", !("2026-12-08|once" in (conservarAlime
 ok("4.15 no cambia lo que recibe", JSON.stringify(planViejo) === JSON.stringify(planEsquema2(planGuardado)));
 
 const TABLA = tablaReponer({ conservarItemsPlan, conservarAlimentosPlan, esNoSeCompra: esAguaDeLaCasa });
-igual("4.16 la tabla: qué se repone y desde qué esquema", TABLA.map((f) => `${f.coleccion}<${f.esquema}`), ["recetas<2", "plan<2", "recetas<3", "plan<3"]);
+igual("4.16 la tabla: qué se repone y desde qué esquema", TABLA.map((f) => `${f.coleccion}<${f.esquema}`), ["recetas<2", "plan<2", "recetas<3", "plan<3", "ajustes<4"]);
 ok("4.17 esquema 3 (al día): no se repone nada", reponerSegunEsquema(TABLA, "recetas", 3, guardadas, llegan) === llegan && reponerSegunEsquema(TABLA, "plan", 3, planGuardado, planViejo) === planViejo);
 ok("4.18 esquema 2: se repone «No se compra»", (reponerSegunEsquema(TABLA, "recetas", 2, guardadas, llegan) as Receta[])[0].ingredientes[1].categoria === NO_SE_COMPRA);
 igual("4.19 esquema 2: se repone el alimento del plan", reponerSegunEsquema(TABLA, "plan", 2, planGuardado, planViejo), planGuardado);
@@ -345,7 +345,7 @@ await caso("5", async () => {
   const repo = new RepositorioNube(sesion);
   await repo.cargar();
   await repo.guardar("recetas", [json(POROTOS), json(VIEJA)]);
-  ok("5.1 el equipo al día manda esquema 3", enviados.at(-1)?.cuerpo?.esquema === 3 && enviados.at(-1)?.status === 200, enviados.at(-1));
+  ok("5.1 el equipo al día manda su esquema (4 desde «No es un alimento»)", enviados.at(-1)?.cuerpo?.esquema === 4 && enviados.at(-1)?.status === 200, enviados.at(-1));
   const v1 = await equipo2("recetas", recetas2, (rs) => rs.map((r) => (r.id === VIEJA.id ? { ...r, nombre: "Sopaipillas pasadas" } : r)));
   const g1 = await leer("recetas");
   ok("5.2 el equipo publicado guarda otra receta (200)", v1.status === 200 && g1.datos[1].nombre === "Sopaipillas pasadas", v1.status);
@@ -372,7 +372,7 @@ await caso("5", async () => {
 
   // El plan con alimentos (lo guardará la etapa siguiente; aquí se escribe directo, como lo haría).
   await repo.guardar("plan", json(planGuardado));
-  ok("5.9 el plan con alimentos se guarda con esquema 3", enviados.at(-1)?.cuerpo?.esquema === 3 && mismo((await leer("plan")).datos, planGuardado));
+  ok("5.9 el plan con alimentos se guarda con el esquema al día", enviados.at(-1)?.cuerpo?.esquema === 4 && mismo((await leer("plan")).datos, planGuardado));
   const p1 = await equipo2("plan", plan2, (p) => ({ ...p, "2026-12-10|cena": { recetaId: VIEJA.id, porciones: 4 } }));
   const gp = (await leer("plan")).datos;
   ok("5.10 el equipo publicado agrega una cena (200) y los alimentos siguen", p1.status === 200 && gp["2026-12-10|cena"]?.recetaId === VIEJA.id && mismo(gp["2026-12-08|almuerzo"], planGuardado["2026-12-08|almuerzo"]), gp);
@@ -482,7 +482,7 @@ await caso("7", async () => {
   ok("7.3 reemplazar todo de un equipo viejo: el agua y el hielo siguen en «No se compra»", viejoTodo.status === 200 && mismo(gr.ingredientes.map((i: Ingrediente) => i.categoria), r1.ingredientes.map((i) => i.categoria)), gr.ingredientes);
   ok("7.4 …y la once de puro té conserva su alimento", gp["2026-12-08|once"]?.alimentoId === "ali_te", gp["2026-12-08|once"]);
   await repo.reemplazarTodo({ ...estadoEjemplo(), recetas: [json(POROTOS)] });
-  ok("7.5 el equipo al día manda el esquema al reemplazar todo", enviados.at(-1)?.ruta === "/api/datos" && enviados.at(-1)?.cuerpo?.esquema === 3, enviados.at(-1)?.cuerpo && Object.keys(enviados.at(-1)!.cuerpo!));
+  ok("7.5 el equipo al día manda el esquema al reemplazar todo", enviados.at(-1)?.ruta === "/api/datos" && enviados.at(-1)?.cuerpo?.esquema === 4, enviados.at(-1)?.cuerpo && Object.keys(enviados.at(-1)!.cuerpo!));
 
   // D7: el tope es en bytes y la app dice «demasiado grande», no «sin conexión».
   const pesada = [{ ...json(POROTOS), id: "rec_pesada", pasos: ["ñ".repeat(C.MAX_COLECCION / 2 + 1000)] }];

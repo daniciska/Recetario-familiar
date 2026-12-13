@@ -95,18 +95,34 @@ export function conservarNoSeCompra(previas: unknown, entrantes: unknown, esNoSe
   });
 }
 
+// ---------- Esquema 4: «No es un alimento» en los ajustes ----------
+//
+// Lo marcado «No es un alimento» va en los ajustes de la familia (`textosIgnorados`). El normalizar de los equipos
+// anteriores (también la versión publicada el 12 y 13 dic 2026, que manda el esquema 3) arma los ajustes campo por
+// campo y lo descarta: al cambiar el PIN, el nombre o el tema lo borrarían (y el aviso de lo escrito a mano volvería
+// a ofrecer todo). Un equipo viejo no puede ponerlo ni quitarlo, así que si falta y estaba, se repone tal cual.
+
+export const CAMPOS_AJUSTES_NUEVOS = ["textosIgnorados"] as const;
+
+export function conservarAjustesNuevos(previo: unknown, entrante: unknown): unknown {
+  if (!esObj(previo) || !esObj(entrante)) return entrante;
+  let out: Obj | null = null;
+  for (const k of CAMPOS_AJUSTES_NUEVOS) if (!(k in entrante) && previo[k] !== undefined) (out ??= { ...entrante })[k] = previo[k];
+  return out ?? entrante;
+}
+
 // ---------- Tabla: qué se repone según el esquema del equipo que guarda ----------
 //
 // Cada fila: la colección, el esquema que la trajo (los equipos con un esquema MENOR no la conocen) y la
 // función que repone (lo guardado, lo que llega) → lo que se guarda. Se aplican en orden, todas las que
-// correspondan: un equipo sin esquema (versión anterior a las recetas dictadas) recibe también las del 3.
+// correspondan: un equipo sin esquema (versión anterior a las recetas dictadas) recibe también las del 3 y el 4.
 // Sólo se aplica si el equipo partió de la versión guardada (si no, el guardado igual termina en 409).
 // La colección `alimentos` y `glosario` (esquema 3) no necesitan fila: los equipos anteriores no las leen ni las
 // guardan, y su «reemplazar todo» sólo reemplaza las colecciones que trae.
 
 export type Reponer = (previo: unknown, entrante: unknown) => unknown;
 export interface FilaReponer {
-  coleccion: "recetas" | "plan";
+  coleccion: "recetas" | "plan" | "ajustes";
   esquema: number;
   que: string;
   reponer: Reponer;
@@ -119,8 +135,12 @@ export function tablaReponer(f: { conservarItemsPlan: Reponer; conservarAlimento
     { coleccion: "plan", esquema: 2, que: "los espacios 2.º en adelante de cada comida", reponer: f.conservarItemsPlan },
     { coleccion: "recetas", esquema: 3, que: "la categoría «No se compra»", reponer: (p, e) => conservarNoSeCompra(p, e, f.esNoSeCompra) },
     { coleccion: "plan", esquema: 3, que: "el alimento de la casa de cada espacio", reponer: f.conservarAlimentosPlan },
+    { coleccion: "ajustes", esquema: 4, que: "lo marcado «No es un alimento»", reponer: conservarAjustesNuevos },
   ];
 }
+
+/** Las colecciones que tienen algo que reponer (las demás se guardan tal cual llegan). */
+export const COLECCIONES_REPONER = ["recetas", "plan", "ajustes"] as const;
 
 /** Aplica las filas que corresponden a un equipo con `esquema` (0 si no lo manda). */
 export function reponerSegunEsquema(tabla: FilaReponer[], coleccion: string, esquema: number, previo: unknown, entrante: unknown): unknown {

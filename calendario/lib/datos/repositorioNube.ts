@@ -25,8 +25,10 @@ const COMPLETO_CADA = 30 * 60_000;
  * su normalizar descarta (netlify/functions/api-datos.mts y la tabla de servidor/conservar.ts). Con 3, lo que
  * llega se guarda tal cual (un equipo al día sí puede borrar una duda, vaciar un espacio o cambiar la
  * categoría a propósito). El 3 también deja previstos los alimentos de la casa y las palabras de la familia.
+ * El 4 (Alimentos de la casa, 13 dic 2026) suma «No es un alimento» en los ajustes (`textosIgnorados`), que la
+ * versión publicada con el 3 descarta al guardar los ajustes: a ésa el servidor se lo repone.
  */
-const ESQUEMA = 3;
+const ESQUEMA = 4;
 
 export class RepositorioNube implements Repositorio {
   private copia = new RepositorioLocal();
