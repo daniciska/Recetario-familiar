@@ -475,6 +475,70 @@ Lo que falta (no bloquea):
 - **Falta:** que la familia lo pruebe en el celular y en la pared, y publicarlo cuando lo pida (servidor y página
   juntos, como siempre).
 
+### Hecho (sin publicar) · Verificación final de Alimentos y Palabras (13 dic 2026)
+La última revisión de las verificadoras (no habrá otra) encontró 12 cosas. Todas quedaron arregladas, cada una con su
+caso en las pruebas del repositorio, y se repitieron sus sondas contra la compilación final:
+- **Grave · una receta que pide un alimento en su envase.** «Galletas» de la colación (paquetes de 6) y una torta con
+  «1 paquete de galletas» salían en dos líneas, y después de comprar, la del alimento volvía a pedir lo ya comprado.
+  Ahora lo que una receta pide en el envase de un alimento que está en el menú suma en la línea del alimento
+  («Galletas 3 paquetes · Colación ×5 (2 c/u) · Torta de galletas», 16 en total), y lo comprado o pendiente en ese
+  envase se descuenta de ella (`envaseDeAlimento`, `generarLista`). Sin el alimento en el menú, la receta sale como
+  antes (`pruebas/alimentos/lista.test.ts` §10, A1–A3).
+- **Media · doble toque en un alimento del editor del menú.** Lo ponía en dos espacios y la lista lo contaba doble.
+  Ahora un segundo toque sobre lo mismo antes de 600 ms no cuenta (`DOBLE_TOQUE_MS`, `AsignarComida`;
+  `pantallas.e2e.mjs` 6c2 y 6c3).
+- **Media · lo escrito a mano con el nombre de una línea.** «Yogur» escrito junto al alimento Yogur desaparecía de la
+  lista. Ahora se anota en esa línea, «Colación ×3 (escrito a mano, sin cantidad)» (`ESCRITO_A_MANO`), sin sumarle
+  nada (`lista.test.ts` §11, G1 y T4). Es la única diferencia con la lista publicada cuando no hay alimentos.
+- **Menores de Alimentos** (`pruebas/alimentos/logica.test.ts` §10):
+  - Al convertir lo escrito, una comida de puro texto toma las porciones de la última de su tipo (antes quedaba con
+    las de toda la familia, que nunca se veían).
+  - Una tabulación dentro del texto separa palabras (`claveTexto`): «Usar en 2 comidas» ya no convierte 0.
+  - Lo que es sólo emoji o signos («🍎») no se ofrece en el aviso.
+  - El Café de la lista sugerida va «al gusto».
+- **Grave · «un pocillo y medio».** Con «un pocillo» definida valía ½ taza en vez de ¾, y una receta ya guardada
+  pedía menos en la lista. Ahora `medidaEn` suma «y medio», «y un cuarto» y «y tres cuartos» (`Y_PARTE` y
+  `SUMA_PARTE`, exportadas de `lib/cantidades.ts`). Si después viene otra cantidad que no entiende, no adivina y deja lo
+  de Gemini o de la tabla general. Probado en la lógica, en el servidor (`normalizarReceta`) y en *Generar lista*:
+  150 g con y sin la palabra (`pruebas/palabras/logica.test.ts` §8).
+- **Menores de Palabras:**
+  - «pa'l» y «ají (de color)» se subrayan y miden: los signos entre las partes no importan, y el paréntesis va
+    subrayado con la palabra.
+  - Con «un chorrito» y «chorrito» definidas las dos, cada texto usa la suya.
+  - La sub-pestaña de las recetas lleva 🍲, y el 📖 queda sólo para Palabras.
+- **Recorridos en el navegador al día.** El buscador del Menú dice «🔎 Buscar receta o alimento…» (`varias.e2e.mjs`,
+  `recetas/navegador.e2e.mjs`). `regalones/navegador.e2e.mjs --viejo` sirve con la versión publicada, que ya conoce
+  los regalones, y también con una anterior (`VIEJO_CONOCE`).
+
+Decisión (la familia la puede cambiar): **el Café de la lista sugerida va «al gusto».** Con 1 cdta. por persona la
+lista pedía «⅔ taza», que no sirve para comprar. Así sale sin cantidad, parte desmarcado y dice de qué comidas viene. Si
+la familia prefiere, se le pone cantidad o un envase («frasco» o «paquete» con «trae») desde Alimentos.
+
+Verificación final, contra la compilación de este commit:
+- **Sondas de las verificadoras:** `sonda-lista` 17 OK, `sonda-textos` 4 OK, `sonda-logica` 33 OK. `sonda-ymedio` da
+  ¾ taza y 150 g con y sin la palabra. Las de navegador: Alimentos 32 OK, con el doble toque 1d; Palabras 27 OK, con
+  S1 en ≈ ¾ taza y 250 g con y sin la palabra; dictar 14 OK. Ninguna MAL.
+- **Pruebas:** `npx tsc --noEmit` sin errores. `pruebas/correr.sh`: 55 grupos, 5718 OK, 0 MAL; entre ellos
+  `alimentos/logica` 104, `lista` 72 y `palabras/logica` 100. `npm run build` OK.
+- **Recorridos con la versión publicada como `--viejo`:**
+  - `alimentos/pantallas.e2e.mjs` 107 OK
+  - `alimentos/navegador.e2e.mjs` 52 OK
+  - `palabras/navegador.e2e.mjs` 105 OK
+  - `regalones/navegador.e2e.mjs` 77 OK
+- **Recorridos sin `--viejo`:** `varias/varias.e2e.mjs` 90 OK y `recetas/importar.e2e.mjs` 44 OK; `recetas/navegador.e2e.mjs` (en curso).
+- **Píxeles:** con los datos de ejemplo en «Usar sólo en este equipo», Calendario, Tareas, Familia y Compras de la
+  pared son iguales a la versión publicada (1280 × 800 y 800 × 1280, de día y de noche). Menú (el emoji de cada
+  alimento) y Recetas (las sub-pestañas) cambian a propósito, revisados en las capturas.
+
+Lo que queda (no bloquea):
+- Una receta que pide un alimento en un envase **sin** «trae» («Galletas 1 paquete», si la familia le quitó el
+  «Cada paquete trae») sigue en una línea aparte: no hay cómo pasar paquetes a galletas.
+- Un texto que es sólo un emoji no se puede convertir desde el aviso; si es un alimento, se crea con «＋ Alimento».
+- Dos toques sobre lo mismo en menos de 600 ms cuentan como uno. Para ponerlo en dos espacios se toca otra vez un
+  momento después.
+- Lo pendiente de cada parte está en sus secciones de arriba. **Falta:** que la familia lo pruebe en el celular y en
+  la pared, y publicarlo cuando lo pida (servidor y página juntos, como siempre).
+
 ### Fase 5 · Fotos en la pared
 - Álbum en Supabase Storage; se suben desde el iPhone (app web en la pantalla de inicio). Opcional: leer un álbum
   compartido de iCloud con "sitio web público" (no oficial, puede romperse).
