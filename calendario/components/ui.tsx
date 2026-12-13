@@ -280,6 +280,71 @@ export function Segmentos<T extends string>({
   );
 }
 
+/**
+ * Sub-pestañas de una vista (Recetas: «📖 Recetas · 6», «🥛 Alimentos · 17», y después «📖 Palabras»). En el celular
+ * van a todo el ancho, del mismo ancho cada una; si no cabe el nombre con la cuenta (320 px con tres), la cuenta pasa
+ * abajo y el emoji se esconde (consulta de contenedor), sin cortar el nombre.
+ */
+export function SubPestanas<T extends string>({
+  opciones,
+  valor,
+  alCambiar,
+  etiqueta,
+  className,
+}: {
+  opciones: { valor: T; nombre: string; emoji: string; n: number; controla?: string }[];
+  valor: T;
+  alCambiar: (v: T) => void;
+  etiqueta: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={etiqueta}
+      className={cx("@container inline-flex shrink-0 gap-1 rounded-2xl bg-superficie-2 p-1 cel:flex cel:w-full cel:gap-0.5 cel:rounded-xl cel:p-0.5", className)}
+    >
+      {opciones.map((o) => {
+        const activa = o.valor === valor;
+        return (
+          <button
+            key={o.valor}
+            type="button"
+            role="tab"
+            id={`pestana-${o.valor}`}
+            aria-selected={activa}
+            aria-controls={o.controla}
+            tabIndex={activa ? 0 : -1}
+            onClick={() => alCambiar(o.valor)}
+            onKeyDown={(e) => {
+              // Flechas: la pestaña de al lado (como las pestañas de un sistema).
+              const i = opciones.findIndex((x) => x.valor === valor);
+              const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : -2;
+              if (j < -1) return;
+              const sig = opciones[(j + opciones.length) % opciones.length];
+              e.preventDefault();
+              alCambiar(sig.valor);
+              document.getElementById(`pestana-${sig.valor}`)?.focus();
+            }}
+            className={cx(
+              "flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-1.5 rounded-xl px-4 text-lg font-bold leading-tight transition cel:flex-1 cel:gap-x-1 cel:rounded-[0.625rem] cel:px-1.5 cel:py-1 cel:text-[0.9375rem]",
+              activa ? "bg-superficie text-tinta shadow-sm" : "text-tinta-suave",
+            )}
+          >
+            <span className="whitespace-nowrap">
+              <span aria-hidden className="mr-1.5 cel:mr-1 cel:@max-[22rem]:hidden">
+                {o.emoji}
+              </span>
+              {o.nombre}
+            </span>
+            <span className="num whitespace-nowrap font-bold text-tinta-suave">· {o.n}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Contador({
   valor,
   alCambiar,

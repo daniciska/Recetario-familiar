@@ -17,7 +17,18 @@ import {
   textosSinCantidad,
   type LineaGenerada,
 } from "@/lib/compras";
-import { alimentosDe, itemDesdeTexto, mapaAlimentos, porcionesIniciales } from "@/lib/alimentos";
+import {
+  alimentoPorNombre,
+  alimentosDe,
+  buscarAlimentos,
+  itemDeAlimento,
+  itemDesdeTexto,
+  mapaAlimentos,
+  masUsados,
+  nuevoAlimento,
+  porcionesIniciales,
+  textoTotal,
+} from "@/lib/alimentos";
 import {
   ESPACIOS_COMIDA,
   TIPOS_COMIDA,
@@ -41,6 +52,7 @@ import { MAX_PORCIONES } from "@/lib/varias";
 import { useIrAHoyEnMovil } from "@/lib/hooks";
 import { Boton, BotonIcono, Casilla, Contador, Entrada, Modal, TextoQueCabe, cx } from "./ui";
 import { FotoReceta, RecetaDetalle } from "./VistaRecetas";
+import { EditorAlimento, TEXTOS_ALIMENTOS } from "./VistaAlimentos";
 
 /**
  * Lo que copió un «Repetir» en la semana de `lunes`. `final` es lo que copió el intento que quedó guardado
@@ -303,7 +315,7 @@ export default function VistaComidas({ hoy, alIrACompras }: { hoy: string; alIrA
         ))}
       </div>
 
-      {celda && <AsignarComida {...celda} alCerrar={() => setCelda(null)} />}
+      {celda && <AsignarComida {...celda} hoy={hoy} alCerrar={() => setCelda(null)} />}
       {generando && (
         <GenerarLista
           lunes={generando}
@@ -580,14 +592,47 @@ const alimentoQueSeCompra = (x: ItemComida, alimentos: Map<string, Alimento>) =>
 
 // ---------- Elegir qué se come ----------
 
-const textoLibre = (x: ItemComida | null | undefined) => (x && !x.recetaId ? (x.texto ?? "") : "");
+const textoLibre = (x: ItemComida | null | undefined) => (x && !x.recetaId && !x.alimentoId ? (x.texto ?? "") : "");
+
+/** Hasta cuántos espacios puede tener una comida (el mismo tope de normalizar: MAX_ITEMS_COMIDA). */
+const MAX_ESPACIOS = 12;
+/** «Más usados en la colación»: el nombre de la comida con su artículo. */
+const CON_ARTICULO: Record<TipoComida, string> = {
+  desayuno: "el desayuno",
+  colacion: "la colación",
+  almuerzo: "el almuerzo",
+  once: "la once",
+  cena: "la cena",
+};
+/** En el desayuno, la colación y la once se ofrecen primero los alimentos; en el almuerzo y la cena, las recetas. */
+const ALIMENTOS_PRIMERO = new Set<TipoComida>(["desayuno", "colacion", "once"]);
+
+/** Los textos del editor del menú (también los usan las pruebas en el navegador). */
+export const TEXTOS_ASIGNAR = {
+  buscar: "Buscar receta o alimento",
+  buscarEjemplo: "🔎 Buscar receta o alimento…",
+  masUsados: (tipo: TipoComida) => `Más usados en ${CON_ARTICULO[tipo]}`,
+  todos: "Todos los alimentos ›",
+  soloMasUsados: "‹ Sólo los más usados",
+  todosTitulo: "Todos los alimentos",
+  alimentos: "🥛 Alimentos",
+  recetas: "📖 Recetas",
+  nada: (q: string) => `No hay recetas ni alimentos con «${q}».`,
+  comoTexto: "Ponerlo como texto",
+  escribe: "…o escribe algo (no va a la lista)",
+  otroItem: "＋ Otro ítem",
+  sinRecetas: "Todavía no hay recetas. Créalas en la pestaña Recetas.",
+};
 
 /**
  * Lo que se come en una comida, espacio por espacio (ver ESPACIOS_COMIDA): se elige un espacio arriba
- * y se llena abajo con una receta o con texto libre. Cada cambio se guarda al tiro y pasa al espacio
+ * y se llena abajo con un alimento de la casa, una receta o texto libre. Un solo buscador («Buscar receta o
+ * alimento…») con dos grupos; sin escribir, «Más usados» (lib/alimentos.ts, masUsados) y «Todos los alimentos ›».
+ * Si no encuentra nada, «＋ Agregar «Kiwi» a los alimentos» (abre el editor de alimentos y lo pone al guardar) o
+ * «Ponerlo como texto». «＋ Otro ítem» suma un espacio (hasta 12). Cada cambio se guarda al tiro y pasa al espacio
  * vacío que sigue; cuando no queda ninguno vacío, se cierra (con un solo espacio, como antes).
  */
-function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoComida; alCerrar: () => void }) {
+function AsignarComida({ fecha, tipo, hoy, alCerrar }: { fecha: string; tipo: TipoComida; hoy: string; alCerrar: () => void }) {
   const { estado, actualizar } = useDatos();
   const { proteger } = useCandado();
   const clave = claveComida(fecha, tipo);
@@ -595,7 +640,10 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
   const recetas = useMemo(() => new Map(estado.recetas.map((r) => [r.id, r])), [estado.recetas]);
   const catalogo = alimentosDe(estado);
   const alimentos = useMemo(() => mapaAlimentos(alimentosDe({ alimentos: estado.alimentos })), [estado.alimentos]);
-  const items = itemsVisibles(actual, tipo, recetas, alimentos);
+  // «＋ Otro ítem»: cuántos espacios mostrar como mínimo (los de más quedan vacíos hasta que se llenen).
+  const [minimo, setMinimo] = useState(0);
+  const guardados = itemsVisibles(actual, tipo, recetas, alimentos);
+  const items = guardados.length >= minimo ? guardados : [...guardados, ...Array<null>(minimo - guardados.length).fill(null)];
   const espacios = ESPACIOS_COMIDA[tipo];
   const tamFamilia = Math.max(1, estado.miembros.length);
   // Una comida nueva parte con las porciones de la última de su tipo (la colación suele ser para menos).
@@ -607,6 +655,9 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
   const [busqueda, setBusqueda] = useState("");
   const [texto, setTexto] = useState(() => textoLibre(items[primerVacio]));
   const [verReceta, setVerReceta] = useState<Receta | null>(null);
+  const [verTodos, setVerTodos] = useState(false);
+  // «＋ Agregar «Kiwi» a los alimentos»: el editor de alimentos, y al guardar se pone en el espacio elegido.
+  const [creando, setCreando] = useState<Alimento | null>(null);
   const listaRef = useRef<HTMLDivElement>(null);
   const elegirRef = useRef<HTMLDivElement>(null);
   const t = TIPOS_COMIDA.find((x) => x.id === tipo)!;
@@ -620,6 +671,7 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
     setElegido(i);
     setTexto(textoLibre(items[i]));
     setBusqueda("");
+    setVerTodos(false);
     if (mostrarAbajo) elegirRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
@@ -652,14 +704,101 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
     alCerrar();
   };
 
-  const q = sinTildes(busqueda);
+  const q = busqueda.trim();
+  const qSin = sinTildes(busqueda);
   const filtradas = estado.recetas
-    .filter((r) => sinTildes(r.nombre).includes(q))
+    .filter((r) => sinTildes(r.nombre).includes(qSin))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  const atajosItem = espacio?.atajos ?? [];
+  // Sin escribir: los más usados en este tipo de comida, ordenados por lo que se espera en el espacio (o todos).
+  const aliVisibles = q ? buscarAlimentos(catalogo, q) : verTodos ? buscarAlimentos(catalogo, "") : masUsados(estado.plan, catalogo, tipo, { hoy, espacio: sel });
+  const nada = !!q && !aliVisibles.length && !filtradas.length;
+  const paraCrear = q ? nuevoAlimento(q) : null;
+  // Los atajos de texto que quedan («Pan con palta», «Fruta», «Ensalada»): los que se llaman como un alimento ya
+  // están arriba, como alimento.
+  const atajosItem = (espacio?.atajos ?? []).filter((a) => !alimentoPorNombre(catalogo, a));
   const atajosTodo = atajosComida(tipo);
+  const actualSel = items[sel];
 
   if (verReceta) return <RecetaDetalle receta={verReceta} alCerrar={() => setVerReceta(null)} porcionesIniciales={porciones} />;
+  if (creando)
+    return (
+      <EditorAlimento
+        key={creando.id}
+        inicial={creando}
+        nuevo
+        alCerrar={() => setCreando(null)}
+        alGuardado={(a) => {
+          setCreando(null);
+          setBusqueda("");
+          ponerEn(sel, itemDeAlimento(a));
+        }}
+      />
+    );
+
+  const chipAlimento = (a: Alimento) => {
+    const puesto = !!actualSel && !actualSel.recetaId && actualSel.alimentoId === a.id;
+    return (
+      <button
+        key={a.id}
+        type="button"
+        aria-pressed={puesto}
+        onClick={() => ponerEn(sel, itemDeAlimento(a))}
+        className={cx(
+          "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full px-4 text-base font-bold transition active:scale-95 cel:px-3",
+          puesto ? "bg-acento text-acento-tinta" : "bg-superficie-2",
+        )}
+      >
+        <span aria-hidden className="shrink-0 text-xl leading-none">
+          {a.emoji || "🍽️"}
+        </span>
+        <span className="min-w-0 truncate">{a.nombre}</span>
+      </button>
+    );
+  };
+
+  const titulo = (texto: string) => <h4 className="mb-1.5 text-base font-bold text-tinta-suave cel:mb-1 cel:text-sm">{texto}</h4>;
+  const bloqueAlimentos =
+    (aliVisibles.length > 0 || (!q && catalogo.length > 0)) && (
+      <div key="alimentos">
+        {titulo(q ? TEXTOS_ASIGNAR.alimentos : verTodos ? TEXTOS_ASIGNAR.todosTitulo : TEXTOS_ASIGNAR.masUsados(tipo))}
+        <div className="flex flex-wrap gap-2">
+          {aliVisibles.map(chipAlimento)}
+          {!q && (
+            <button
+              type="button"
+              aria-expanded={verTodos}
+              onClick={() => setVerTodos((v) => !v)}
+              className="inline-flex min-h-11 items-center rounded-full border-2 border-borde px-4 text-base font-bold text-acento transition active:scale-95 cel:px-3"
+            >
+              {verTodos ? TEXTOS_ASIGNAR.soloMasUsados : TEXTOS_ASIGNAR.todos}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  const bloqueRecetas = (filtradas.length > 0 || !q) && (
+    <div key="recetas">
+      {(q || ALIMENTOS_PRIMERO.has(tipo)) && filtradas.length > 0 && titulo(TEXTOS_ASIGNAR.recetas)}
+      {/* Celular: baldosas de 3 columnas (unas 9 recetas por pantalla). */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 cel:grid-cols-3 cel:gap-1.5">
+        {filtradas.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            onClick={() => ponerEn(sel, { recetaId: r.id })}
+            className={cx(
+              "flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl border-[3px] bg-superficie p-2 text-center transition active:scale-95 cel:min-h-20 cel:gap-0.5 cel:rounded-xl cel:border-2 cel:p-1.5",
+              actualSel?.recetaId === r.id ? "border-acento" : "border-borde",
+            )}
+          >
+            <FotoReceta receta={r} className="size-12 text-4xl cel:size-9 cel:text-[1.75rem]" />
+            <span className="text-lg font-extrabold leading-tight cel:line-clamp-2 cel:text-sm cel:break-words">{r.nombre}</span>
+          </button>
+        ))}
+        {filtradas.length === 0 && <p className="col-span-full py-4 text-center text-lg text-tinta-suave">{TEXTOS_ASIGNAR.sinRecetas}</p>}
+      </div>
+    </div>
+  );
 
   return (
     <Modal
@@ -696,59 +835,82 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
               item={x}
               recetas={recetas}
               alimentos={alimentos}
+              porciones={porciones}
               elegido={i === sel && !unSolo}
               alElegir={() => seleccionar(i, true)}
               alVaciar={() => ponerEn(i, null)}
               alVer={(r) => setVerReceta(r)}
             />
           ))}
+          {items.length < MAX_ESPACIOS && !entera && (
+            <button
+              type="button"
+              onClick={() => {
+                const i = items.length;
+                setMinimo(i + 1);
+                setElegido(i);
+                setTexto("");
+                setBusqueda("");
+                setVerTodos(false);
+                setTimeout(() => elegirRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0);
+              }}
+              className="flex min-h-16 items-center justify-center rounded-2xl border-[3px] border-dashed border-borde px-3 text-lg font-bold text-tinta-suave transition active:scale-[0.98] cel:min-h-12 cel:rounded-xl cel:border-2 cel:text-base"
+            >
+              {TEXTOS_ASIGNAR.otroItem}
+            </button>
+          )}
         </div>
 
-        <div ref={elegirRef} className="scroll-mt-2">
+        <div ref={elegirRef} className="scroll-mt-2 space-y-4 cel:space-y-3">
           {!unSolo && (
-            <h3 className="mb-2 text-xl font-extrabold cel:mb-1.5 cel:text-[1.0625rem]">
+            <h3 className="text-xl font-extrabold cel:text-[1.0625rem]">
               Para {espacio?.nombre ? `«${espacio.nombre}»` : `el ítem ${sel + 1}`}
               {espacio && !espacio.nombre && <span className="font-bold text-tinta-suave"> · p. ej. {espacio.ejemplo.toLowerCase()}</span>}
             </h3>
           )}
-          <Entrada placeholder="🔎 Buscar receta…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
-          {/* Celular: baldosas de 3 columnas (unas 9 recetas por pantalla). */}
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 cel:mt-2 cel:grid-cols-3 cel:gap-1.5">
-            {filtradas.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => ponerEn(sel, { recetaId: r.id })}
-                className={cx(
-                  "flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl border-[3px] bg-superficie p-2 text-center transition active:scale-95 cel:min-h-20 cel:gap-0.5 cel:rounded-xl cel:border-2 cel:p-1.5",
-                  items[sel]?.recetaId === r.id ? "border-acento" : "border-borde",
+          <Entrada
+            type="search"
+            aria-label={TEXTOS_ASIGNAR.buscar}
+            placeholder={TEXTOS_ASIGNAR.buscarEjemplo}
+            enterKeyHint="search"
+            autoComplete="off"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+          {nada ? (
+            <div className="rounded-2xl bg-superficie-2 p-3">
+              <p className="text-lg text-tinta-suave cel:text-base">{TEXTOS_ASIGNAR.nada(q)}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {paraCrear && (
+                  <Boton variante="primario" onClick={() => proteger(() => setCreando(nuevoAlimento(q)))}>
+                    {TEXTOS_ALIMENTOS.agregar(paraCrear.nombre)}
+                  </Boton>
                 )}
-              >
-                <FotoReceta receta={r} className="size-12 text-4xl cel:size-9 cel:text-[1.75rem]" />
-                <span className="text-lg font-extrabold leading-tight cel:line-clamp-2 cel:text-sm cel:break-words">{r.nombre}</span>
-              </button>
-            ))}
-            {filtradas.length === 0 && (
-              <p className="col-span-full py-4 text-center text-lg text-tinta-suave">
-                No hay recetas con ese nombre. Créala en la pestaña Recetas.
-              </p>
-            )}
-          </div>
+                <Boton className="bg-superficie" onClick={() => ponerEn(sel, itemDesdeTexto(q, catalogo))}>
+                  {TEXTOS_ASIGNAR.comoTexto}
+                </Boton>
+              </div>
+            </div>
+          ) : ALIMENTOS_PRIMERO.has(tipo) ? (
+            [bloqueAlimentos, bloqueRecetas]
+          ) : (
+            [bloqueRecetas, bloqueAlimentos]
+          )}
         </div>
 
         <div>
-          <span className="mb-1.5 block text-base font-bold text-tinta-suave cel:mb-1 cel:text-sm">…o escribe algo sin receta</span>
-          <div className="mb-2 flex flex-wrap gap-2">
+          <span className="mb-1.5 block text-base font-bold text-tinta-suave cel:mb-1 cel:text-sm">{TEXTOS_ASIGNAR.escribe}</span>
+          <div className="mb-2 flex flex-wrap gap-2 empty:hidden">
             {/* Con un solo espacio, ponerlo o poner la comida entera es lo mismo: van todos juntos. */}
             {(unSolo ? [...new Set([...atajosItem, ...atajosTodo])] : atajosItem).map((a) => (
               <button
                 key={a}
                 type="button"
-                // Si es el nombre de un alimento («Plátano»), va el alimento (suma a la lista).
+                // Si es el nombre de un alimento, va el alimento (suma a la lista).
                 onClick={() => (unSolo ? ponerTodo({ ...itemDesdeTexto(a, catalogo), porciones }) : ponerEn(sel, itemDesdeTexto(a, catalogo)))}
                 className={cx(
                   "min-h-11 rounded-full px-4 text-base font-bold",
-                  items[sel] && !items[sel]!.recetaId && items[sel]!.texto === a ? "bg-acento text-acento-tinta" : "bg-superficie-2",
+                  actualSel && !actualSel.recetaId && !actualSel.alimentoId && actualSel.texto === a ? "bg-acento text-acento-tinta" : "bg-superficie-2",
                 )}
               >
                 {a}
@@ -763,7 +925,12 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
               if (texto.trim()) ponerEn(sel, itemDesdeTexto(texto, catalogo));
             }}
           >
-            <Entrada value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={`Ej.: ${espacio?.ejemplo ?? "Completos"}`} />
+            <Entrada
+              value={texto}
+              aria-label="Escribe algo sin receta"
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder={`Ej.: ${espacio?.ejemplo ?? "Completos"}`}
+            />
             <Boton type="submit" variante="primario" disabled={!texto.trim()}>
               Poner
             </Boton>
@@ -795,13 +962,14 @@ function AsignarComida({ fecha, tipo, alCerrar }: { fecha: string; tipo: TipoCom
   );
 }
 
-/** Un espacio de la comida en el editor: tocarlo lo elige para llenarlo abajo. */
+/** Un espacio de la comida en el editor: tocarlo lo elige para llenarlo abajo. Con un alimento, «2 en total». */
 function EspacioFila({
   etiqueta,
   ejemplo,
   item,
   recetas,
   alimentos,
+  porciones,
   elegido,
   alElegir,
   alVaciar,
@@ -812,12 +980,14 @@ function EspacioFila({
   item: ItemComida | null;
   recetas: Map<string, Receta>;
   alimentos: Map<string, Alimento>;
+  porciones: number;
   elegido: boolean;
   alElegir: () => void;
   alVaciar: () => void;
   alVer: (r: Receta) => void;
 }) {
   const r = item?.recetaId ? recetas.get(item.recetaId) : undefined;
+  const a = r ? undefined : alimentoDe(item, alimentos);
   return (
     <div
       className={cx(
@@ -830,13 +1000,17 @@ function EspacioFila({
           <FotoReceta receta={r} className="size-10 text-3xl cel:size-8 cel:text-2xl" />
         ) : (
           <span aria-hidden className={cx("w-10 shrink-0 text-center text-2xl cel:w-8 cel:text-xl", !item && "text-borde")}>
-            {item ? alimentoDe(item, alimentos)?.emoji || "🍴" : "＋"}
+            {item ? a?.emoji || "🍴" : "＋"}
           </span>
         )}
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block text-sm font-extrabold uppercase text-tinta-suave cel:text-xs">{etiqueta}</span>
-          <span className={cx("block truncate text-lg", item ? "font-extrabold" : "text-tinta-suave")}>
-            {item ? nombreItem(item, recetas, alimentos) : ejemplo ? `Ej.: ${ejemplo}` : "Vacío"}
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className={cx("min-w-0 truncate text-lg", item ? "font-extrabold" : "text-tinta-suave")}>
+              {item ? nombreItem(item, recetas, alimentos) : ejemplo ? `Ej.: ${ejemplo}` : "Vacío"}
+            </span>
+            {/* Lo que va a la lista por esta comida: las porciones × lo de una persona. */}
+            {a && <span className="num shrink-0 whitespace-nowrap text-base font-bold text-tinta-suave cel:text-sm">· {textoTotal(a, porciones)}</span>}
           </span>
         </span>
       </button>

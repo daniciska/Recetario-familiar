@@ -7,6 +7,7 @@ import type { Ingrediente, Receta, Unidad } from "@/lib/datos/tipos";
 import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, quitarComprasDeReceta, textoCantidad } from "@/lib/compras";
 import { leerCantidad, redondeoCocina, textoParaEditar } from "@/lib/cantidades";
 import { itemsLlenos, quitarRecetaDelPlan } from "@/lib/comidas";
+import { alimentosDe } from "@/lib/alimentos";
 import { hoy, lunesDe } from "@/lib/fechas";
 import {
   buscarRecetas,
@@ -44,7 +45,8 @@ import VariasRecetas from "./VariasRecetas";
 import { FRACCIONES_BOTONES, verFracciones } from "./fracciones";
 import { AvisoDictados, ModalDictados } from "./Dictados";
 import { OriginalReceta, mensajeNube } from "./Escuchar";
-import { AreaTexto, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Selector, Vacio, cx } from "./ui";
+import { ListaAlimentos, TEXTOS_ALIMENTOS, useEdicionAlimentos } from "./VistaAlimentos";
+import { AreaTexto, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Selector, SubPestanas, Vacio, cx } from "./ui";
 
 export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" | "emoji" | "nombre">; className?: string }) {
   if (receta.foto)
@@ -60,10 +62,24 @@ export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" 
 // `revision`: el borrador de una receta dictada (Receta ya tiene un campo `dictado`, por eso otro nombre).
 type Editando = Receta | "nueva" | { revision: DictadoPublico };
 
+/**
+ * Las sub-pestañas de Recetas: las recetas y los 🥛 Alimentos de la casa (la etapa de Palabras de la familia suma
+ * la tercera). La elegida se recuerda mientras la app está abierta (al volver a la pestaña Recetas).
+ */
+type SubRecetas = "recetas" | "alimentos";
+let subElegida: SubRecetas = "recetas";
+
 export default function VistaRecetas() {
   const { estado, actualizar, nube, actual } = useDatos();
   const { proteger } = useCandado();
   const dictados = useDictados(true);
+  const [sub, setSubEstado] = useState<SubRecetas>(subElegida);
+  const setSub = (s: SubRecetas) => {
+    subElegida = s;
+    setSubEstado(s);
+  };
+  const ali = useEdicionAlimentos();
+  const [busquedaAli, setBusquedaAli] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [viendo, setViendo] = useState<Receta | null>(null);
   const [editando, setEditando] = useState<Editando | null>(null);
@@ -124,35 +140,70 @@ export default function VistaRecetas() {
 
   return (
     <section className="flex h-full flex-col gap-3 cel:gap-2">
-      {/* Celular y pared vertical: título, 🎙️ y ＋ en una fila; el buscador debajo, a todo el ancho (al lado de los
-          botones quedaba de 40 px y no se leía lo buscado). Pared horizontal: todo en una fila. */}
+      {/* Título y botones en una fila; debajo, las sub-pestañas (Recetas · Alimentos) y el buscador: en la pared,
+          uno al lado del otro; en el celular, las pestañas a todo el ancho y el buscador debajo, también a todo el
+          ancho (al lado de los botones quedaba de 40 px y no se leía lo buscado). */}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 font-display text-2xl font-semibold md:text-3xl cel:text-[1.375rem]">Recetario</h1>
-        <Entrada
-          type="search"
-          aria-label={TEXTOS_RECETAS.buscar}
-          className="max-w-sm flex-1 max-lg:order-last max-lg:max-w-none max-lg:basis-full"
-          placeholder={TEXTOS_RECETAS.buscarEjemplo}
-          enterKeyHint="search"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-        />
         <div className="ml-auto flex gap-2">
-          <Boton onClick={() => proteger(() => setDictando(true))}>
-            <span className="sm:hidden">{TEXTOS.botonDictarCorto}</span>
-            <span className="hidden sm:inline">{TEXTOS.botonDictar}</span>
-          </Boton>
-          <Boton onClick={() => proteger(() => setImportando(true))} aria-label={TEXTOS_IMPORTAR.boton} title={TEXTOS_IMPORTAR.boton}>
-            <span className="lg:hidden">{TEXTOS_IMPORTAR.botonCorto}</span>
-            <span className="hidden lg:inline">{TEXTOS_IMPORTAR.boton}</span>
-          </Boton>
-          <Boton variante="primario" onClick={() => proteger(() => setEditando("nueva"))}>
-            ＋ Receta
-          </Boton>
+          {sub === "recetas" ? (
+            <>
+              <Boton onClick={() => proteger(() => setDictando(true))}>
+                <span className="sm:hidden">{TEXTOS.botonDictarCorto}</span>
+                <span className="hidden sm:inline">{TEXTOS.botonDictar}</span>
+              </Boton>
+              <Boton onClick={() => proteger(() => setImportando(true))} aria-label={TEXTOS_IMPORTAR.boton} title={TEXTOS_IMPORTAR.boton}>
+                <span className="lg:hidden">{TEXTOS_IMPORTAR.botonCorto}</span>
+                <span className="hidden lg:inline">{TEXTOS_IMPORTAR.boton}</span>
+              </Boton>
+              <Boton variante="primario" onClick={() => proteger(() => setEditando("nueva"))}>
+                ＋ Receta
+              </Boton>
+            </>
+          ) : (
+            <Boton variante="primario" onClick={() => proteger(() => ali.nuevo())}>
+              {TEXTOS_ALIMENTOS.nuevo}
+            </Boton>
+          )}
+        </div>
+        <div className="flex basis-full flex-wrap items-center gap-2">
+          <SubPestanas
+            etiqueta="Qué ver en el Recetario"
+            valor={sub}
+            alCambiar={setSub}
+            opciones={[
+              { valor: "recetas", nombre: "Recetas", emoji: "📖", n: estado.recetas.length, controla: "panel-recetas" },
+              { valor: "alimentos", nombre: TEXTOS_ALIMENTOS.pestana, emoji: "🥛", n: alimentosDe(estado).length, controla: "panel-alimentos" },
+            ]}
+          />
+          {sub === "recetas" ? (
+            <Entrada
+              key="buscar-recetas"
+              type="search"
+              aria-label={TEXTOS_RECETAS.buscar}
+              className="min-w-64 flex-1 md:max-w-md cel:min-w-0 cel:basis-full"
+              placeholder={TEXTOS_RECETAS.buscarEjemplo}
+              enterKeyHint="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+            />
+          ) : (
+            <Entrada
+              key="buscar-alimentos"
+              type="search"
+              aria-label={TEXTOS_ALIMENTOS.buscar}
+              className="min-w-64 flex-1 md:max-w-md cel:min-w-0 cel:basis-full"
+              placeholder={TEXTOS_ALIMENTOS.buscarEjemplo}
+              enterKeyHint="search"
+              value={busquedaAli}
+              onChange={(e) => setBusquedaAli(e.target.value)}
+            />
+          )}
         </div>
       </div>
 
-      <AvisoDictados d={dictados} alAbrir={() => setVerDictados(true)} />
+      {sub === "recetas" && <AvisoDictados d={dictados} alAbrir={() => setVerDictados(true)} />}
+      {ali.aviso}
       {aviso && (
         <div
           role="status"
@@ -178,42 +229,48 @@ export default function VistaRecetas() {
         </div>
       )}
 
-      <div className="desliza min-h-0 flex-1 overflow-y-auto">
-        {lista.length === 0 ? (
-          <Vacio emoji="📖" texto={busqueda.trim() ? TEXTOS_RECETAS.sinResultados(busqueda.trim()) : TEXTOS.vacio}>
-            {!busqueda && <Boton onClick={() => proteger(() => setVarias(true))}>{TEXTOS_VARIAS.botonVacio}</Boton>}
-          </Vacio>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 cel:gap-2.5">
-            {lista.map(({ receta: r, lleva }) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setViendo(r)}
-                className="flex flex-col overflow-hidden rounded-3xl bg-superficie text-left shadow-sm transition active:scale-[0.98]"
-              >
-                <div className="flex aspect-[4/3] items-center justify-center bg-superficie-2 cel:aspect-[3/2]">
-                  <FotoReceta receta={r} className={r.foto ? "size-full rounded-none" : "text-7xl"} />
-                </div>
-                <div className="p-3 cel:px-2.5 cel:py-2">
-                  <div className="text-xl font-extrabold leading-tight cel:text-[1.0625rem]">{r.nombre}</div>
-                  <div className="mt-1 text-base font-bold text-tinta-suave cel:mt-0.5 cel:text-[0.8125rem]">
-                    👥 {r.porciones}
-                    {r.tiempoMin ? ` · ⏱ ${r.tiempoMin} min` : ""} · {r.ingredientes.length} ingr.
-                    {r.dictado ? (r.dictado.fuente ? " · 📥" : " · 🎙️") : ""}
+      {sub === "alimentos" ? (
+        <div id="panel-alimentos" role="tabpanel" aria-labelledby="pestana-alimentos" className="desliza min-h-0 flex-1 overflow-y-auto">
+          <ListaAlimentos busqueda={busquedaAli} ali={ali} />
+        </div>
+      ) : (
+        <div id="panel-recetas" role="tabpanel" aria-labelledby="pestana-recetas" className="desliza min-h-0 flex-1 overflow-y-auto">
+          {lista.length === 0 ? (
+            <Vacio emoji="📖" texto={busqueda.trim() ? TEXTOS_RECETAS.sinResultados(busqueda.trim()) : TEXTOS.vacio}>
+              {!busqueda && <Boton onClick={() => proteger(() => setVarias(true))}>{TEXTOS_VARIAS.botonVacio}</Boton>}
+            </Vacio>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 cel:gap-2.5">
+              {lista.map(({ receta: r, lleva }) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setViendo(r)}
+                  className="flex flex-col overflow-hidden rounded-3xl bg-superficie text-left shadow-sm transition active:scale-[0.98]"
+                >
+                  <div className="flex aspect-[4/3] items-center justify-center bg-superficie-2 cel:aspect-[3/2]">
+                    <FotoReceta receta={r} className={r.foto ? "size-full rounded-none" : "text-7xl"} />
                   </div>
-                  {/* Encontrada por un ingrediente: cuál. */}
-                  {lleva && (
-                    <div className="mt-1 line-clamp-2 text-base font-bold text-acento cel:mt-0.5 cel:text-[0.8125rem]">
-                      {TEXTOS_RECETAS.lleva(lleva)}
+                  <div className="p-3 cel:px-2.5 cel:py-2">
+                    <div className="text-xl font-extrabold leading-tight cel:text-[1.0625rem]">{r.nombre}</div>
+                    <div className="mt-1 text-base font-bold text-tinta-suave cel:mt-0.5 cel:text-[0.8125rem]">
+                      👥 {r.porciones}
+                      {r.tiempoMin ? ` · ⏱ ${r.tiempoMin} min` : ""} · {r.ingredientes.length} ingr.
+                      {r.dictado ? (r.dictado.fuente ? " · 📥" : " · 🎙️") : ""}
                     </div>
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+                    {/* Encontrada por un ingrediente: cuál. */}
+                    {lleva && (
+                      <div className="mt-1 line-clamp-2 text-base font-bold text-acento cel:mt-0.5 cel:text-[0.8125rem]">
+                        {TEXTOS_RECETAS.lleva(lleva)}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {viendo && (
         <RecetaDetalle
@@ -270,6 +327,7 @@ export default function VistaRecetas() {
           }}
         />
       )}
+      {ali.modales}
     </section>
   );
 }
