@@ -388,8 +388,8 @@ piden, «Lo de siempre» en Compras.
 
 ### Hecho (sin publicar) · Pantallas de Alimentos de la casa (13 dic 2026)
 Parte 2 de 3, probada y documentada (README → 🥛 Alimentos de la casa → «Pantallas»):
-- **Recetas con sub-pestañas** «📖 Recetas · 6» / «🥛 Alimentos · 17» (`SubPestanas`, `components/ui.tsx`; caben
-  tres a 320 px, sin emoji, para «📖 Palabras · N»). Lista por categoría, editor (íconos sugeridos, ¼ ⅓ ½ ⅔ ¾ junto al
+- **Recetas con sub-pestañas** «🍲 Recetas · 6» / «🥛 Alimentos · 17» (`SubPestanas`, `components/ui.tsx`; caben
+  tres a 320 px, sin emoji, con «📖 Palabras · N»; desde la verificación final la de recetas lleva 🍲 y no 📖). Lista por categoría, editor (íconos sugeridos, ¼ ⅓ ½ ⅔ ¾ junto al
   teclado, «Se compra en», «🚰 No va a la lista», cómo queda para la familia), borrar con «Está en N comidas»,
   renombrar cambia el menú; con PIN en la pared (`useCandado`), sin PIN en el teléfono
   (`components/VistaAlimentos.tsx`).
@@ -419,8 +419,8 @@ a lo publicado (1280 × 800 y 800 × 1280, de día y de noche); Menú (emoji en 
 a propósito.
 
 Quedó para después (no bloquea):
-- En *Generar lista*, las 4 cdtas. del Café del desayuno salen como «1 ⅓ cdas.» (la suma está bien, se lee raro):
-  ver si conviene dejarlas en cucharaditas.
+- ~~En *Generar lista*, las cdtas. del Café salen como «1 ⅓ cdas.» o «⅔ taza»~~: resuelto en la verificación final, el
+  Café de la lista sugerida va «al gusto» (ver *Verificación final de Alimentos y Palabras*).
 - En la pared vertical (800 × 1280) el texto de ayuda del buscador de Recetas se corta un poco.
 - Un equipo con la versión publicada no tiene el buscador de alimentos en el menú (escribe texto; el aviso lo ofrece
   convertir después).

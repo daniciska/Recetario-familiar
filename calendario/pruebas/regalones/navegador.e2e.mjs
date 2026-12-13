@@ -2,26 +2,28 @@
 //
 // Un servidor en este mismo proceso sirve la app compilada (out/) y /api/* con las funciones reales de
 // netlify/functions (Blobs en memoria, por los ganchos de pruebas/registrar.mjs, con demoras al azar para que
-// los guardados de dos equipos se crucen). Con --viejo, otro puerto sirve una versión ANTERIOR A LOS REGALONES (su
-// out/) con la MISMA nube: es «el equipo que todavía no recarga». Desde el 13 dic 2026 la versión publicada ya
-// conoce los regalones, así que --viejo tiene que ser una compilación de antes (p. ej. la del 12 dic 2026); con la
-// publicada fallan, como corresponde, las 7 revisiones que suponen que el viejo no los conoce.
+// los guardados de dos equipos se crucen). Con --viejo, otro puerto sirve otra versión compilada (su out/) con la
+// MISMA nube: es «el equipo que todavía no recarga». Si esa versión es anterior a los regalones (como la del 12 dic
+// 2026), se revisa que no los conozca ni los borre; si ya los conoce (la publicada el 13 dic 2026, que los trae), se
+// revisa que marque y desmarque con energía como un equipo más y que su respaldo los conserve. Se sabe cuál es
+// buscando «Regalones» en sus archivos (`VIEJO_CONOCE`).
 //
 // Recorre: la pared marca las tareas de Sofía mientras el celular marca las de Tomás, al mismo tiempo; el festejo
 // «⚡ +energía para …»; «Quien pueda» sin estrellas pregunta quién la hizo (y sin regalones no pregunta, como
 // antes); desmarcar a la vez en los dos; un equipo desmarca mientras otro (sin haberlo visto) marca la misma tarea;
-// la energía igual en los dos equipos y en la nube. Con --viejo: el
+// la energía igual en los dos equipos y en la nube. Con --viejo (anterior a los regalones): el
 // equipo viejo marca y desmarca tareas y carga un respaldo sin regalones, y los regalones y su energía siguen
-// en la nube (lo que marca el viejo no da energía hasta que recargue: límite de la transición, ver README).
+// en la nube (lo que marca el viejo no da energía hasta que recargue: límite de la transición, ver README). Con
+// --viejo que ya los conoce: lo que marca da energía y su respaldo (con regalones y energía) los deja iguales.
 // Y los arreglos de la última verificación: doble toque y borrar sin energía colgando, sin red no festeja ni guarda,
 // y adoptar sin red no deja un regalón fantasma (familia de antes, sin «regalones» ni «energia» en la nube).
 //
 // Desde calendario/, con out/ recién compilado:
 //   npm run build && node --experimental-transform-types --no-warnings --import ./pruebas/registrar.mjs \
-//     pruebas/regalones/navegador.e2e.mjs [--puerto 8980] [--viejo <out de una versión sin regalones>] [--capturas <carpeta>]
+//     pruebas/regalones/navegador.e2e.mjs [--puerto 8980] [--viejo <out de otra versión>] [--capturas <carpeta>]
 // Usa --puerto y el siguiente (el viejo). Necesita Playwright. Imprime OK/MAL y sale con 1 si hubo algún MAL.
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -50,6 +52,18 @@ if (VIEJO && !existsSync(join(VIEJO, "index.html"))) {
   console.log(`--viejo ${VIEJO}: no hay index.html ahí.`);
   process.exit(1);
 }
+/** ¿La versión de --viejo ya conoce los regalones? (la publicada el 13 dic 2026 sí; la del 12 dic, no). */
+function conoceRegalones(dir) {
+  const chunks = join(dir, "_next", "static", "chunks");
+  if (!existsSync(chunks)) return false;
+  const ver = (d) =>
+    readdirSync(d, { withFileTypes: true }).some((e) =>
+      e.isDirectory() ? ver(join(d, e.name)) : e.name.endsWith(".js") && readFileSync(join(d, e.name), "utf8").includes("Regalones"),
+    );
+  return ver(chunks);
+}
+const VIEJO_CONOCE = VIEJO ? conoceRegalones(VIEJO) : false;
+if (VIEJO) console.log(`   --viejo ${VIEJO}: ${VIEJO_CONOCE ? "ya conoce los regalones" : "anterior a los regalones"}`);
 // Se sirve una copia (el build de otra prueba puede reescribir out/ mientras ésta corre).
 const OUT = mkdtempSync(join(tmpdir(), "regalones-out-"));
 cpSync(join(RAIZ, "out"), OUT, { recursive: true });
@@ -380,8 +394,61 @@ await caso("familia sin regalones: todo como antes", async () => {
   abiertos.splice(abiertos.indexOf(E), 1);
 });
 
-// ---------- 4. El equipo con la versión publicada (no conoce los regalones) ----------
-if (PUBLICADA) {
+// ---------- 4. El equipo con otra versión (--viejo) ----------
+if (PUBLICADA && VIEJO_CONOCE) {
+  // La versión publicada el 13 dic 2026 ya trae los regalones: es un equipo más (marca con energía) que no recargó.
+  await caso("equipo con la versión publicada (ya conoce los regalones): marca, desmarca y carga su respaldo", async () => {
+    const antes = await nube(["regalones", "energia"]);
+    const viejo = await abrir("iphone", { base: PUBLICADA.base, nombre: "Celular sin recargar" });
+    await pestana(viejo.page, "Tareas");
+    // Marca «Poner la mesa» (de Sofía) y desmarca «Hacer la cama», que la pared había marcado: los dos con energía.
+    await botonTarea(viejo.page, "Poner la mesa").click();
+    await viejo.page.waitForTimeout(700);
+    await botonTarea(viejo.page, "Hacer la cama").click();
+    await viejo.page.waitForTimeout(700);
+    await foto(viejo, "viejo-tareas");
+    const N = await nube();
+    ok("la publicada guardó sus tareas (mesa hecha, cama no)", (N.tareas.find((t) => t.id === "t-mesa")?.hechas ?? []).length === 1 && (N.tareas.find((t) => t.id === "t-cama")?.hechas ?? []).length === 0, N.tareas.filter((t) => t.miembroId === sofia.id).map((t) => [t.id, t.hechas]));
+    ok("los regalones siguen en la nube", JSON.stringify(N.regalones) === JSON.stringify(antes.regalones), N.regalones);
+    // Sofía: lápices, plantas y mesa (la publicada da energía) → 3. Estrellas: 2 + 2 (mesa) − 1 (cama) = 3.
+    await revisarTodos("versión publicada", 3, 2, [3, 2]);
+
+    // Su respaldo trae los regalones y la energía (los conoce): cargarlo para todos los deja iguales.
+    const suyas = await viejo.page.evaluate(() => {
+      const r = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k.startsWith("calendario-familiar:v1:")) r[k.slice("calendario-familiar:v1:".length)] = JSON.parse(localStorage.getItem(k));
+      }
+      return r;
+    });
+    ok("la publicada tiene los regalones y la energía en su copia", Array.isArray(suyas.regalones) && Array.isArray(suyas.energia), Object.keys(suyas));
+    const archivo = join(CAPTURAS, "respaldo-publicada.json");
+    writeFileSync(archivo, JSON.stringify(suyas, null, 2));
+    const N1b = await nube();
+    await pestana(viejo.page, "Familia");
+    await viejo.page.locator('input[type="file"]').setInputFiles(archivo);
+    const si = viejo.page.getByRole("button", { name: /Sí, cargar para todos/ });
+    ok("la publicada pide confirmar la carga para todos", await ver(si, 5000));
+    await si.click();
+    ok("la publicada cargó el respaldo", await ver(viejo.page.getByText("Respaldo cargado"), 8000));
+    const N2 = await nube();
+    ok("después de su respaldo los regalones siguen iguales en la nube", JSON.stringify(N2.regalones) === JSON.stringify(N1b.regalones), N2.regalones);
+    ok("… y la energía también", JSON.stringify(energiaVigente(N2.energia ?? [], N2.tareas ?? [])) === JSON.stringify(energiaVigente(N1b.energia ?? [], N1b.tareas ?? [])), { antes: N1b.energia, despues: N2.energia });
+    ok("versión publicada: sin errores en la consola", viejo.errores.length === 0, viejo.errores);
+    await viejo.ctx.close();
+    abiertos.splice(abiertos.indexOf(viejo), 1);
+
+    await pared.page.reload();
+    await pared.page.waitForFunction(() => !/Cargando…/.test(document.body.innerText) && document.body.innerText.length > 40, null, { timeout: 20000 });
+    await revisarTodos("después del respaldo de la publicada", 3, 2, [3, 2]);
+    // Al volver a marcar en un equipo nuevo, «Hacer la cama» da energía otra vez (una sola).
+    await pestana(pared.page, "Tareas");
+    await marcarEnFila(pared, ["Hacer la cama"]);
+    await foto(pared, "pared-cama-otra-vez");
+    await revisarTodos("cama otra vez", 4, 2, [4, 2]);
+  });
+} else if (PUBLICADA) {
   await caso("equipo viejo: marca, desmarca y carga un respaldo sin borrar los regalones", async () => {
     const antes = await nube(["regalones", "energia"]);
     const viejo = await abrir("iphone", { base: PUBLICADA.base, nombre: "Celular sin recargar" });
