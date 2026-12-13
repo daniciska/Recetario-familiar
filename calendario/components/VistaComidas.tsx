@@ -30,6 +30,7 @@ import {
   porcionesIniciales,
   textoTotal,
 } from "@/lib/alimentos";
+import { glosarioDe } from "@/lib/glosario";
 import {
   ESPACIOS_COMIDA,
   TIPOS_COMIDA,
@@ -1036,7 +1037,8 @@ function EspacioFila({
 function GenerarLista({ lunes, alCerrar, alEnviar }: { lunes: string; alCerrar: () => void; alEnviar: () => void }) {
   const { estado, actualizar } = useDatos();
   // Se calcula una vez al abrir: descuenta lo que ya está en el carro de esta semana. Con los alimentos de la casa.
-  const [lineas] = useState(() => generarLista(estado.plan, estado.recetas, lunes, estado.compras, alimentosDe(estado)));
+  // 📖 Las medidas de la casa («un chorrito» = 2 cda) en vez de las de siempre (sin palabras, la lista de antes).
+  const [lineas] = useState(() => generarLista(estado.plan, estado.recetas, lunes, estado.compras, alimentosDe(estado), glosarioDe(estado)));
   // Lo escrito a mano en el menú («Fruta picada»): aparte, sin cantidad y desmarcado.
   const [escritos] = useState(() => textosSinCantidad(estado.plan, lunes, alimentosDe(estado), estado.compras, lineas));
   const todas = useMemo(() => [...lineas, ...escritos], [lineas, escritos]);

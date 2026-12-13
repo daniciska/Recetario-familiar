@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useDatos } from "@/lib/store";
 import { useCandado } from "@/lib/candado";
-import type { Ingrediente, Receta, Unidad } from "@/lib/datos/tipos";
+import type { Ingrediente, PalabraFamilia, Receta, Unidad } from "@/lib/datos/tipos";
 import { CATEGORIAS_INGREDIENTE, UNIDADES, adivinarCategoriaIngrediente, escalar, quitarComprasDeReceta, textoCantidad } from "@/lib/compras";
 import { leerCantidad, redondeoCocina, textoParaEditar } from "@/lib/cantidades";
 import { itemsLlenos, quitarRecetaDelPlan } from "@/lib/comidas";
 import { alimentosDe } from "@/lib/alimentos";
+import { conMedidaDeLaCasa, esMedida, glosarioDe, medidaEn, tienePalabras } from "@/lib/glosario";
 import { hoy, lunesDe } from "@/lib/fechas";
 import {
   buscarRecetas,
@@ -46,6 +47,7 @@ import { FRACCIONES_BOTONES, verFracciones } from "./fracciones";
 import { AvisoDictados, ModalDictados } from "./Dictados";
 import { OriginalReceta, mensajeNube } from "./Escuchar";
 import { ListaAlimentos, TEXTOS_ALIMENTOS, useEdicionAlimentos } from "./VistaAlimentos";
+import { AvisoPalabras, ConPalabras, EditorPalabra, ListaPalabras, SugerenciasPalabras, TEXTOS_PALABRAS, palabraNueva, useEdicionPalabras } from "./VistaPalabras";
 import { AreaTexto, Boton, BotonIcono, Campo, Casilla, Contador, Entrada, Modal, Selector, SubPestanas, Vacio, cx } from "./ui";
 
 export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" | "emoji" | "nombre">; className?: string }) {
@@ -63,10 +65,10 @@ export function FotoReceta({ receta, className }: { receta: Pick<Receta, "foto" 
 type Editando = Receta | "nueva" | { revision: DictadoPublico };
 
 /**
- * Las sub-pestañas de Recetas: las recetas y los 🥛 Alimentos de la casa (la etapa de Palabras de la familia suma
- * la tercera). La elegida se recuerda mientras la app está abierta (al volver a la pestaña Recetas).
+ * Las sub-pestañas de Recetas: las recetas, los 🥛 Alimentos de la casa y las 📖 Palabras de la familia. La elegida
+ * se recuerda mientras la app está abierta (al volver a la pestaña Recetas).
  */
-type SubRecetas = "recetas" | "alimentos";
+type SubRecetas = "recetas" | "alimentos" | "palabras";
 let subElegida: SubRecetas = "recetas";
 
 export default function VistaRecetas() {
@@ -80,6 +82,8 @@ export default function VistaRecetas() {
   };
   const ali = useEdicionAlimentos();
   const [busquedaAli, setBusquedaAli] = useState("");
+  const pal = useEdicionPalabras();
+  const [busquedaPal, setBusquedaPal] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [viendo, setViendo] = useState<Receta | null>(null);
   const [editando, setEditando] = useState<Editando | null>(null);
@@ -160,9 +164,13 @@ export default function VistaRecetas() {
                 ＋ Receta
               </Boton>
             </>
-          ) : (
+          ) : sub === "alimentos" ? (
             <Boton variante="primario" onClick={() => proteger(() => ali.nuevo())}>
               {TEXTOS_ALIMENTOS.nuevo}
+            </Boton>
+          ) : (
+            <Boton variante="primario" onClick={() => proteger(() => pal.nuevo())}>
+              {TEXTOS_PALABRAS.nuevo}
             </Boton>
           )}
         </div>
@@ -174,6 +182,7 @@ export default function VistaRecetas() {
             opciones={[
               { valor: "recetas", nombre: "Recetas", emoji: "📖", n: estado.recetas.length, controla: "panel-recetas" },
               { valor: "alimentos", nombre: TEXTOS_ALIMENTOS.pestana, emoji: "🥛", n: alimentosDe(estado).length, controla: "panel-alimentos" },
+              { valor: "palabras", nombre: TEXTOS_PALABRAS.pestana, emoji: "📖", n: glosarioDe(estado).length, controla: "panel-palabras" },
             ]}
           />
           {sub === "recetas" ? (
@@ -187,7 +196,7 @@ export default function VistaRecetas() {
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
             />
-          ) : (
+          ) : sub === "alimentos" ? (
             <Entrada
               key="buscar-alimentos"
               type="search"
@@ -198,12 +207,24 @@ export default function VistaRecetas() {
               value={busquedaAli}
               onChange={(e) => setBusquedaAli(e.target.value)}
             />
+          ) : (
+            <Entrada
+              key="buscar-palabras"
+              type="search"
+              aria-label={TEXTOS_PALABRAS.buscar}
+              className="min-w-64 flex-1 md:max-w-md cel:min-w-0 cel:basis-full"
+              placeholder={TEXTOS_PALABRAS.buscarEjemplo}
+              enterKeyHint="search"
+              value={busquedaPal}
+              onChange={(e) => setBusquedaPal(e.target.value)}
+            />
           )}
         </div>
       </div>
 
       {sub === "recetas" && <AvisoDictados d={dictados} alAbrir={() => setVerDictados(true)} />}
       {ali.aviso}
+      <AvisoPalabras pal={pal} />
       {aviso && (
         <div
           role="status"
@@ -232,6 +253,10 @@ export default function VistaRecetas() {
       {sub === "alimentos" ? (
         <div id="panel-alimentos" role="tabpanel" aria-labelledby="pestana-alimentos" className="desliza min-h-0 flex-1 overflow-y-auto">
           <ListaAlimentos busqueda={busquedaAli} ali={ali} />
+        </div>
+      ) : sub === "palabras" ? (
+        <div id="panel-palabras" role="tabpanel" aria-labelledby="pestana-palabras" className="desliza min-h-0 flex-1 overflow-y-auto">
+          <ListaPalabras busqueda={busquedaPal} pal={pal} />
         </div>
       ) : (
         <div id="panel-recetas" role="tabpanel" aria-labelledby="pestana-recetas" className="desliza min-h-0 flex-1 overflow-y-auto">
@@ -328,6 +353,7 @@ export default function VistaRecetas() {
         />
       )}
       {ali.modales}
+      {pal.modales}
     </section>
   );
 }
@@ -381,10 +407,21 @@ export function RecetaDetalle({
   /** Ya no está en el recetario (la borraron en otro equipo): se dice y no se edita. */
   borrada?: boolean;
 }) {
-  const { nube } = useDatos();
+  const { nube, estado } = useDatos();
   const [porciones, setPorciones] = useState(porcionesIniciales ?? receta.porciones);
   const [hechos, setHechos] = useState<Set<number>>(new Set());
   const alEditar = borrada ? undefined : editar;
+  // 📖 Las palabras de la familia: subrayadas al leer (tocar una dice qué es) y sus medidas («un chorrito» = 2 cda)
+  // en vez de la medida de siempre, en las cantidades estimadas que se dijeron así. Sin palabras, todo como antes.
+  const palabras = glosarioDe(estado);
+  const medidas = palabras.filter(esMedida);
+  const cambiarHecho = (n: number) =>
+    setHechos((s) => {
+      const x = new Set(s);
+      if (x.has(n)) x.delete(n);
+      else x.add(n);
+      return x;
+    });
   // Un paso vacío (sólo espacios) no se muestra como un número sin texto.
   const pasos = receta.pasos.map((p, n) => ({ p: p.trim(), n })).filter((x) => x.p);
   return (
@@ -429,7 +466,8 @@ export function RecetaDetalle({
           </div>
           <h3 className="mb-2 text-lg font-extrabold uppercase text-acento cel:mb-1 cel:text-[0.8125rem] cel:tracking-wide">Ingredientes</h3>
           <ul className="space-y-1.5">
-            {receta.ingredientes.map((i) => {
+            {receta.ingredientes.map((original) => {
+              const i = medidas.length ? conMedidaDeLaCasa(original, medidas) : original;
               const cant = escalar(i.cantidad, receta, porciones);
               // En sus propias porciones, lo que dice la receta, exacto; al cambiarlas, a una medida de cocina.
               const mostrar = cant == null ? null : porciones === receta.porciones ? cant : redondeoCocina(cant, i.unidad, i.nombre);
@@ -440,9 +478,18 @@ export function RecetaDetalle({
                     {cant == null && i.unidad !== "al gusto" ? "" : conAprox(textoCantidad(mostrar, i.unidad), i.estimado === true && cant != null)}
                   </span>
                   <span className="min-w-0">
-                    {i.nombre}
-                    {i.nota && <span className="text-tinta-suave"> — {i.nota}</span>}
-                    {i.comoLoDijo && <span className="block text-base text-tinta-suave">{textosDe(receta.dictado?.fuente).dijoDetalle(i.comoLoDijo)}</span>}
+                    <ConPalabras texto={i.nombre} palabras={palabras} />
+                    {i.nota && (
+                      <span className="text-tinta-suave">
+                        {" "}
+                        — <ConPalabras texto={i.nota} palabras={palabras} />
+                      </span>
+                    )}
+                    {i.comoLoDijo && (
+                      <span className="block text-base text-tinta-suave">
+                        <ConPalabras texto={textosDe(receta.dictado?.fuente).dijoDetalle(i.comoLoDijo)} palabras={palabras} />
+                      </span>
+                    )}
                   </span>
                 </li>
               );
@@ -469,34 +516,60 @@ export function RecetaDetalle({
             </div>
           )}
           <ol className="space-y-2" aria-label={pasos.length ? `Preparación. ${TEXTOS_RECETAS.pasoHecho}` : undefined}>
-            {pasos.map(({ p, n }, k) => (
-              <li key={n}>
-                <button
-                  type="button"
-                  aria-pressed={hechos.has(n)}
-                  onClick={() =>
-                    setHechos((s) => {
-                      const x = new Set(s);
-                      if (x.has(n)) x.delete(n);
-                      else x.add(n);
-                      return x;
-                    })
-                  }
-                  className={cx(
-                    "flex w-full gap-3 rounded-2xl bg-superficie-2 p-3 text-left text-xl leading-snug transition cel:gap-2.5 cel:rounded-xl cel:p-2.5 cel:text-[1.0625rem]",
-                    hechos.has(n) && "opacity-45 line-through",
+            {pasos.map(({ p, n }, k) => {
+              const clase = cx(
+                "flex w-full gap-3 rounded-2xl bg-superficie-2 p-3 text-left text-xl leading-snug transition cel:gap-2.5 cel:rounded-xl cel:p-2.5 cel:text-[1.0625rem]",
+                hechos.has(n) && "opacity-45 line-through",
+              );
+              const numero = (
+                <span className="num flex size-9 shrink-0 items-center justify-center rounded-full bg-acento font-extrabold text-acento-tinta cel:size-7 cel:text-sm">
+                  <span className="sr-only">{TEXTOS_RECETAS.paso(k + 1)}</span>
+                  <span aria-hidden>{k + 1}</span>
+                </span>
+              );
+              return (
+                <li key={n}>
+                  {palabras.length && tienePalabras(p, palabras) ? (
+                    // Con palabras subrayadas (botones dentro del texto) el paso no puede ser un botón: el número es
+                    // el botón de «hecho» (44 px de toque, ocupa lo mismo que antes) y tocar el resto del paso
+                    // también lo tacha, salvo en una palabra o en lo que dice qué es.
+                    <div
+                      className={clase}
+                      onClick={(e) => {
+                        if ((e.target as Element).closest("[data-en-linea],[data-explica]")) return;
+                        cambiarHecho(n);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={hechos.has(n)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          cambiarHecho(n);
+                        }}
+                        className="-m-1 flex size-11 shrink-0 items-start justify-center rounded-full pt-1 cel:-m-2 cel:pt-2"
+                      >
+                        {numero}
+                      </button>
+                      <span>
+                        <ConPalabras texto={p} palabras={palabras} />
+                      </span>
+                    </div>
+                  ) : (
+                    <button type="button" aria-pressed={hechos.has(n)} onClick={() => cambiarHecho(n)} className={clase}>
+                      {numero}
+                      <span>{p}</span>
+                    </button>
                   )}
-                >
-                  <span className="num flex size-9 shrink-0 items-center justify-center rounded-full bg-acento font-extrabold text-acento-tinta cel:size-7 cel:text-sm">
-                    <span className="sr-only">{TEXTOS_RECETAS.paso(k + 1)}</span>
-                    <span aria-hidden>{k + 1}</span>
-                  </span>
-                  <span>{p}</span>
-                </button>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ol>
-          {receta.nota && <p className="mt-4 whitespace-pre-line rounded-2xl bg-acento-suave p-3 text-lg">💡 {receta.nota}</p>}
+          {receta.nota && (
+            <p className="mt-4 whitespace-pre-line rounded-2xl bg-acento-suave p-3 text-lg">
+              💡 <ConPalabras texto={receta.nota} palabras={palabras} />
+            </p>
+          )}
           {!!receta.dudas?.length && (
             <div className="mt-4 rounded-2xl bg-acento-suave p-3">
               <h3 className="mb-1 text-lg font-extrabold">{TEXTOS.porConfirmar}</h3>
@@ -645,6 +718,9 @@ function EditorReceta({
   const [errores, setErrores] = useState<Record<string, string>>({});
   /** El ingrediente cuya cantidad se está escribiendo: muestra los botones ¼ ⅓ ½ ⅔ ¾. */
   const [fraccionesDe, setFraccionesDe] = useState<string | null>(null);
+  /** 📖 «＋ Agregar a Palabras» de una sugerencia de Gemini: el editor de la palabra (en vez de esta ventana, un rato). */
+  const [agregarPalabra, setAgregarPalabra] = useState<PalabraFamilia | null>(null);
+  const medidasCasa = glosarioDe(estado).filter(esMedida);
   const hayErrores = r.ingredientes.some((i) => errores[i.id] && i.unidad !== "al gusto");
   // Una revisión de dictado queda guardada en el equipo con cada cambio: cerrarla no pierde nada.
   const hayCambios = !dictado && (hayErrores || hayCambiosReceta(inicio.r, r));
@@ -1000,6 +1076,10 @@ function EditorReceta({
     </>
   );
 
+  // La revisión sigue guardada en el equipo y vuelve igual al cerrar el editor de la palabra.
+  if (agregarPalabra)
+    return <EditorPalabra key={agregarPalabra.id} inicial={agregarPalabra} nuevo alCerrar={() => setAgregarPalabra(null)} alGuardado={() => setAgregarPalabra(null)} />;
+
   return (
     // Tocar afuera, Escape o ✕ con cambios sin guardar pregunta antes de cerrar (una revisión de dictado no: queda
     // guardada en el equipo). En la pared, la fila de ingredientes necesita más ancho (unidad y categoría enteras).
@@ -1021,6 +1101,7 @@ function EditorReceta({
                 ))}
               </ul>
             )}
+            <SugerenciasPalabras sugeridas={dictado.palabras} alAgregar={(s) => proteger(() => setAgregarPalabra(palabraNueva(s)))} />
             <OriginalReceta dictadoId={dictado.id} fuente={dictado.fuente} enlace={dictado.enlace} texto={dictado.transcripcion} />
           </div>
         )}
@@ -1340,6 +1421,16 @@ function EditorReceta({
                         </label>
                       )}
                       {revisar[i.id] && <span className="basis-full text-base font-bold text-red-700 noche:text-red-300">⚠ {revisar[i.id]}</span>}
+                      {(() => {
+                        // 📖 Dicho con una medida de la casa: lo que vale al leerla y en la lista de compras.
+                        const casa = i.estimado && i.cantidad != null && medidasCasa.length ? medidaEn(i.comoLoDijo, medidasCasa) : null;
+                        if (!casa || (Math.abs(casa.cantidad - (i.cantidad ?? 0)) < 1e-9 && casa.unidad === i.unidad)) return null;
+                        return (
+                          <span className="basis-full text-base font-bold text-tinta-suave">
+                            🥄 {TEXTOS_PALABRAS.medidaEnReceta(casa.palabra.palabra, textoCantidad(casa.palabra.cantidad ?? null, casa.palabra.unidad ?? "unidad"), textoCantidad(casa.cantidad, casa.unidad))}
+                          </span>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
