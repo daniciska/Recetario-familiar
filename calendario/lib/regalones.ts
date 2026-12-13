@@ -326,6 +326,33 @@ export function textoCarino(animal: AnimalRegalon, nombre: string, vez = 0): str
 /** El mensaje cuando duerme y lo tocan (de noche no se despierta: es normal). */
 export const textoCarinoDurmiendo = (nombre: string): string => `${nombre} sonríe dormido… 💤`;
 
+// ---------- La energía que vale ----------
+
+/**
+ * Los movimientos que valen: los de tareas que siguen hechas. Así, si dos toques casi juntos (o dos equipos) dejan la
+ * tarea desmarcada pero su energía guardada, no cuenta; y si un equipo con la versión anterior desmarca una tarea,
+ * su energía deja de contar aunque ese equipo no la conozca. Si no se puede saber, vale: la tarea ya no existe
+ * (borrar una tarea o «Limpiar hechas» no quita la energía ganada), cambió de una vez a repetida (o al revés) después
+ * de ese día, o el día ya salió de su historial (`hechas` guarda las últimas 60 fechas).
+ */
+export function energiaVigente(energia: readonly MovimientoEnergia[], tareas: readonly Tarea[] | undefined): MovimientoEnergia[] {
+  if (!tareas?.length || !energia.length) return energia as MovimientoEnergia[];
+  const porId = new Map(tareas.map((t) => [t.id, t]));
+  return energia.filter((m) => {
+    if (!m.ref) return true; // el resumen de las antiguas
+    const i = m.ref.indexOf("|");
+    const t = porId.get(i < 0 ? m.ref : m.ref.slice(0, i));
+    if (!t) return true;
+    const unaVez = !t.repetir || t.repetir === "nunca";
+    if (i < 0) return unaVez ? t.hecha : true;
+    if (unaVez) return true;
+    const fecha = m.ref.slice(i + 1);
+    const hechas = t.hechas ?? [];
+    if (hechas.includes(fecha)) return true;
+    return hechas.length >= 60 && fecha < hechas[0]; // ya salió del historial: no se sabe
+  });
+}
+
 // ---------- Todo junto, para las pantallas ----------
 
 export interface EstadoRegalon {
@@ -349,12 +376,17 @@ export interface EstadoRegalon {
   siguiente: Siguiente | null;
 }
 
+/**
+ * Todo lo del regalón ahora, a partir de lo guardado: la energía (de las tareas que siguen hechas: energiaVigente),
+ * el nivel, si duerme, el ánimo y su frase, las tareas de hoy y las totales, la etapa y los detalles ganados.
+ */
 export function estadoRegalon(
   regalon: Regalon,
-  energia: readonly MovimientoEnergia[],
-  ajustes: Pick<Ajustes, "nocheDesde" | "nocheHasta">,
+  estado: { energia?: readonly MovimientoEnergia[]; tareas?: readonly Tarea[]; ajustes: Pick<Ajustes, "nocheDesde" | "nocheHasta"> },
   ahora: number = Date.now(),
 ): EstadoRegalon {
+  const energia = energiaVigente(estado.energia ?? [], estado.tareas);
+  const ajustes = estado.ajustes;
   const dias = energiaPorDia(regalon, energia, ahora, 1);
   const e = dias[0].energia;
   const nivel = nivelDe(e);

@@ -63,7 +63,7 @@ export function useEstadoRegalon(miembroId: string | undefined, ahora?: number):
   const t = ahora ?? minuto;
   return useMemo(() => {
     const r = miembroId ? regalonesActivos(estado).find((x) => x.miembroId === miembroId) : undefined;
-    return r ? estadoRegalon(r, estado.energia ?? [], estado.ajustes, t) : null;
+    return r ? estadoRegalon(r, estado, t) : null;
   }, [estado, miembroId, t]);
 }
 

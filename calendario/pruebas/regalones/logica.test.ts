@@ -19,6 +19,7 @@ import {
   diaDe,
   energiaDe,
   energiaPorDia,
+  energiaVigente,
   esAnimal,
   esHoraDeDormir,
   estadoRegalon,
@@ -181,10 +182,10 @@ await caso("estado", () => {
   ok("a las 06:59 todavía duerme; a las 07:00 ya no", esHoraDeDormir(AJ, T("2026-12-12T06:59:00-03:00")) && !esHoraDeDormir(AJ, T("2026-12-12T07:00:00-03:00")));
   ok("de día no (11:00)", !esHoraDeDormir(AJ, T("2026-12-12T11:00:00-03:00")));
   ok("horario dentro del mismo día (13:00–15:00, siesta)", esHoraDeDormir({ nocheDesde: "13:00", nocheHasta: "15:00" }, T("2026-12-12T14:00:00-03:00")) && !esHoraDeDormir({ nocheDesde: "13:00", nocheHasta: "15:00" }, T("2026-12-12T16:00:00-03:00")));
-  const noche = estadoRegalon(PUDU, [], AJ, T("2026-12-20T21:30:00-03:00"));
+  const noche = estadoRegalon(PUDU, { energia: [], ajustes: AJ }, T("2026-12-20T21:30:00-03:00"));
   ok("de noche: ánimo «durmiendo», aparte del nivel (que sigue siendo «sin»)", noche.durmiendo && noche.animo === "durmiendo" && noche.nivel === "sin" && noche.energia === 0, noche);
   ok("dormir de noche se dice distinto que la falta de energía", noche.texto !== textoAnimo("sin", "Pudú") && /durmiendo/.test(noche.texto));
-  const dia = estadoRegalon(PUDU, [mov("sofi", "2026-12-01T12:00:00-03:00")], AJ, T("2026-12-01T12:30:00-03:00"));
+  const dia = estadoRegalon(PUDU, { energia: [mov("sofi", "2026-12-01T12:00:00-03:00")], ajustes: AJ }, T("2026-12-01T12:30:00-03:00"));
   ok("de día: el nivel", !dia.durmiendo && dia.animo === "bien" && dia.energia === 75 && dia.hoy === 1 && dia.tareas === 1 && dia.etapa.id === "cria", dia);
   const animos: Animo[] = ["lleno", "bien", "poca", "sin", "durmiendo"];
   const textos = [
@@ -239,6 +240,30 @@ await caso("activos", () => {
   ok("«Quien pueda» sin estrellas con regalones: pregunta", preguntarQuienHizo(quienPuedaSin, estado));
   ok("una tarea de alguien no pregunta", !preguntarQuienHizo({ miembroId: "sofi", estrellas: 2 }, estado));
   ok("sin integrantes no pregunta", !preguntarQuienHizo({ estrellas: 2 }, { miembros: [], regalones: [PUDU] }));
+});
+
+seccion("6b. La energía que vale (de tareas que siguen hechas)");
+await caso("vigente", () => {
+  const unaHecha: Tarea = { id: "u1", titulo: "a", hecha: true, creada: "x" };
+  const unaNo: Tarea = { id: "u2", titulo: "b", hecha: false, creada: "x" };
+  const rep: Tarea = { id: "r1", titulo: "c", hecha: false, creada: "x", repetir: "diaria", hechas: ["2026-12-11", "2026-12-12"] };
+  const llena: Tarea = { id: "r2", titulo: "d", hecha: false, creada: "x", repetir: "diaria", hechas: Array.from({ length: 60 }, (_, i) => sumarDias("2026-10-01", i)) };
+  const l: MovimientoEnergia[] = [
+    { id: "a", miembroId: "sofi", fecha: "2026-12-12T10:00:00-03:00", ref: "u1" }, // de una vez, hecha: vale
+    { id: "b", miembroId: "sofi", fecha: "2026-12-12T10:00:00-03:00", ref: "u2" }, // de una vez, desmarcada: no
+    { id: "c", miembroId: "sofi", fecha: "2026-12-12T10:00:00-03:00", ref: "r1|2026-12-12" }, // repetida, hecha ese día: vale
+    { id: "d", miembroId: "sofi", fecha: "2026-12-10T10:00:00-03:00", ref: "r1|2026-12-10" }, // repetida, no hecha ese día: no
+    { id: "e", miembroId: "sofi", fecha: "2026-12-12T10:00:00-03:00", ref: "borrada" }, // la tarea ya no existe: vale
+    { id: "f", miembroId: "sofi", fecha: "2026-12-12T10:00:00-03:00", ref: "u1|2026-12-01" }, // era repetida y ahora es de una vez: vale
+    { id: "g", miembroId: "sofi", fecha: "2026-12-12T10:00:00-03:00", ref: "r1" }, // era de una vez y ahora se repite: vale
+    { id: "h", miembroId: "sofi", fecha: "2026-09-20T10:00:00-03:00", ref: "r2|2026-09-20" }, // salió del historial (60 fechas): vale
+    { id: "i", miembroId: "sofi", fecha: "2026-10-05T10:00:00-03:00", ref: "r2|2026-10-05" }, // dentro del historial y hecha: vale
+    { id: "j", miembroId: "sofi", fecha: "2026-09-20T10:00:00-03:00", n: 5 }, // resumen: vale
+  ];
+  igual("vale lo de tareas hechas, borradas o que no se pueden revisar; no lo de tareas desmarcadas", energiaVigente(l, [unaHecha, unaNo, rep, llena]).map((m) => m.id), ["a", "c", "e", "f", "g", "h", "i", "j"]);
+  ok("sin tareas (no se sabe): todo vale", energiaVigente(l, undefined).length === l.length);
+  const est = estadoRegalon(PUDU, { energia: [{ id: "x", miembroId: "sofi", fecha: "2026-12-12T10:00:00-03:00", ref: "u2" }], tareas: [unaNo], ajustes: AJ }, T("2026-12-12T11:00:00-03:00"));
+  ok("estadoRegalon usa sólo la que vale (una tarea desmarcada en un equipo con la versión anterior no da energía)", est.hoy === 0 && est.tareas === 0, est);
 });
 
 seccion("7. Cambios en las colecciones");
