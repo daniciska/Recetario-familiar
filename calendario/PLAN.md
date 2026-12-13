@@ -500,10 +500,11 @@ regalones (y hoy no hay pantalla para adoptar uno) la app es igual a la publicad
 - Probado: `pruebas/regalones/logica.test.ts` (136: energía, baja, tope, deshacer, una vez ↔ repetida, medianoche de
   Santiago y cambios de hora de 2026, «Quien pueda» con y sin regalones, toques cruzados), `pruebas/regalones/datos.test.ts` (52:
   normalizar, respaldo, familia nueva, `api-datos.mts` de verdad con dos equipos guardando a la vez y el cliente
-  viejo), `pruebas/regalones/navegador.e2e.mjs` (58, manual: pared y celular marcando a la vez las tareas de dos
+  viejo), `pruebas/regalones/navegador.e2e.mjs` (64, manual: pared y celular marcando a la vez las tareas de dos
   niños con la nube local, energía igual en los dos y en la nube; familia sin regalones como antes; la versión
-  publicada de verdad marca, desmarca y carga un respaldo y los regalones y su energía siguen). `correr.sh`
-  entero. Calendario, Tareas, Familia, Compras, Menú y Recetas de la pared (1280×800 y 800×1280, de día y de noche,
+  publicada de verdad marca, desmarca y carga un respaldo y los regalones y su energía siguen; la pared desmarca
+  mientras el celular, sin haberlo visto, marca la misma tarea). `correr.sh`
+  entero (46 suites, 5162 OK). Calendario, Tareas, Familia, Compras, Menú y Recetas de la pared (1280×800 y 800×1280, de día y de noche,
   «Usar sólo en este equipo») idénticos píxel a píxel a la versión publicada (28 de 28; ojo: la publicada misma
   varía en 1 de luz unos 20 píxeles de la esquina del botón de pantalla completa en Tareas a 800×1280, de una
   captura a otra).

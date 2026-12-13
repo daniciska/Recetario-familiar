@@ -7,7 +7,8 @@
 //
 // Recorre: la pared marca las tareas de Sofía mientras el celular marca las de Tomás, al mismo tiempo; el festejo
 // «⚡ +energía para …»; «Quien pueda» sin estrellas pregunta quién la hizo (y sin regalones no pregunta, como
-// antes); desmarcar a la vez en los dos; la energía igual en los dos equipos y en la nube. Con --viejo: el
+// antes); desmarcar a la vez en los dos; un equipo desmarca mientras otro (sin haberlo visto) marca la misma tarea;
+// la energía igual en los dos equipos y en la nube. Con --viejo: el
 // equipo viejo marca y desmarca tareas y carga un respaldo sin regalones, y los regalones y su energía siguen
 // en la nube (lo que marca el viejo no da energía hasta que recargue: límite de la transición, ver README).
 //
@@ -158,6 +159,7 @@ const TAREAS = [
   tarea("t-mesa", "Poner la mesa", sofia.id, 2),
   tarea("t-plantas", "Regar las plantas", sofia.id, 0),
   tarea("t-lapices", "Ordenar los lápices", sofia.id, 1, "nunca"),
+  tarea("t-juguetes", "Guardar los juguetes", sofia.id, 0), // para los toques cruzados (al final)
   tarea("t-tender", "Tender su cama", tomas.id, 1),
   tarea("t-basura", "Sacar la basura", tomas.id, 2, "nunca"),
   tarea("t-perro", "Darle agua al perro", undefined, 0),
@@ -435,6 +437,30 @@ if (PUBLICADA) {
 } else {
   console.log("   (sin --viejo: no se prueba el equipo con la versión publicada)");
 }
+
+// ---------- 5. Toques cruzados: la pared desmarca mientras el celular (sin ver eso todavía) marca la misma tarea ----------
+await caso("toques cruzados en la misma tarea", async () => {
+  await pestana(pared.page, "Tareas");
+  await pestana(cel.page, "Tareas");
+  const antes = resumen(await nube());
+  // La pared la marca; el celular no se entera (no revisa la nube hasta que vuelve a la app o pasan ~20 s).
+  await marcarEnFila(pared, ["Guardar los juguetes"], 900);
+  const vistaCel = (await copia(cel.page)).tareas.find((t) => t.id === "t-juguetes");
+  const cruzado = (vistaCel?.hechas ?? []).length === 0;
+  ok("el celular todavía la ve sin marcar (así los toques se cruzan de verdad)", cruzado, vistaCel);
+  // A la vez: la pared la desmarca y el celular la marca.
+  await Promise.all([marcarEnFila(pared, ["Guardar los juguetes"], 900), (async () => (await esperar(30), marcarEnFila(cel, ["Guardar los juguetes"], 900)))()]);
+  await esperar(500);
+  const N = await nube();
+  const hecha = (N.tareas.find((t) => t.id === "t-juguetes")?.hechas ?? []).length === 1;
+  const ref = N.tareas.find((t) => t.id === "t-juguetes") ? `t-juguetes|${N.tareas.find((t) => t.id === "t-juguetes").hechas?.[0] ?? ""}` : "";
+  const deJuguetes = (N.energia ?? []).filter((m) => m.ref?.startsWith("t-juguetes|"));
+  console.log(`   quedó ${hecha ? "hecha" : "sin marcar"}; ${deJuguetes.length} movimiento(s) de energía guardado(s) para ella`);
+  const vale = energiaVigente(N.energia ?? [], N.tareas).filter((m) => m.ref?.startsWith("t-juguetes|"));
+  ok(hecha ? "quedó hecha y tiene su energía (una)" : "quedó sin marcar y su energía no vale", hecha ? vale.length === 1 && vale[0].ref === ref : vale.length === 0, { hecha, vale, deJuguetes });
+  const nS = antes.Bellotita.hoy + (hecha ? 1 : 0);
+  await revisarTodos("toques cruzados", nS, antes.Darwin.hoy);
+});
 
 for (const E of [pared, cel]) ok(`${E.nombre}: sin errores en la consola`, E.errores.length === 0, E.errores);
 await navegador.close();
