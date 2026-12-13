@@ -652,7 +652,11 @@ export function DibujoRegalon({ animal, etapa, detalles = [], animo, carino, gan
       data-animo={animo}
     >
       <FondoLugar fondo={s.fondo} noche={p.noche} />
-      {p.cama && <Cama />}
+      {p.cama && (
+        <g data-pieza="cama">
+          <Cama />
+        </g>
+      )}
       <ellipse cx={60} cy={105} rx={p.pose === "acostado" ? 30 : 23} ry={3.4} className="reg-sombra" />
       <g key={carino ?? (gana ? "gana" : "quieto")} className={cx("reg-animal", reaccion)}>
         <g transform={k === 1 ? undefined : `translate(60 104) scale(${k}) translate(-60 -104)`}>
@@ -660,15 +664,31 @@ export function DibujoRegalon({ animal, etapa, detalles = [], animo, carino, gan
             {s.detras?.(etapa)}
             <g transform={tCuerpo}>
               {s.cuerpo(etapa, p.pose)}
-              {p.bufanda && <Bufanda {...s.cuello} />}
+              {p.bufanda && (
+                <g data-pieza="bufanda">
+                  <Bufanda {...s.cuello} />
+                </g>
+              )}
             </g>
             <g transform={tCabeza}>
               <g className="reg-cabeza" transform={kc === 1 ? undefined : `translate(${hx} ${hy}) scale(${kc}) translate(${-hx} ${-hy})`}>
                 {s.cabeza(etapa)}
                 <Cara c={s.cara} ojos={p.ojos} boca={p.boca} />
-                {p.gorroLana && <GorroLana {...s.coronilla} />}
-                {p.gorroDormir && <GorroDormir {...s.coronilla} />}
-                {p.copihue && <Copihue {...s.flor} />}
+                {p.gorroLana && (
+                  <g data-pieza="gorro">
+                    <GorroLana {...s.coronilla} />
+                  </g>
+                )}
+                {p.gorroDormir && (
+                  <g data-pieza="gorro-dormir">
+                    <GorroDormir {...s.coronilla} />
+                  </g>
+                )}
+                {p.copihue && (
+                  <g data-pieza="copihue">
+                    <Copihue {...s.flor} />
+                  </g>
+                )}
               </g>
             </g>
           </g>

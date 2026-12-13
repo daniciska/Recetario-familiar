@@ -1,4 +1,4 @@
-// 🐾 Regalones: qué se dibuja en cada momento (puro, sin React). components/Regalon.tsx lo pinta en SVG.
+// 🐾 Regalones: qué se dibuja en cada momento (puro, sin React). components/RegalonDibujo.tsx lo pinta en SVG.
 //
 // El dibujo NUNCA está triste: con poca energía tiene los ojos entrecerrados y bosteza; sin energía descansa acostado
 // en su camita de musgo, con los ojos cerrados (dormido de día); de noche duerme sentado con gorro de dormir, luna y
