@@ -553,6 +553,25 @@ export function dejarDeIgnorar(ajustes: Ajustes, texto: string): Ajustes {
 
 // ---------- Para mostrar ----------
 
+/**
+ * El nombre de un alimento nuevo escrito en un buscador («kiwi» → «Kiwi»): limpio y con la primera letra en mayúscula,
+ * como los de la lista sugerida. Sólo la primera; «iPad» o «Té» quedan como están. "" si no sirve como nombre.
+ */
+export function nombreDesdeBusqueda(q: string): string {
+  const limpio = limpiarNombre(q);
+  const [primera = "", ...resto] = limpio;
+  return /\p{Ll}/u.test(primera) && !/\p{Lu}/u.test(resto[0] ?? "") ? primera.toLocaleUpperCase("es-CL") + resto.join("") : limpio;
+}
+
+/** «Yogur · 3, Manzana · 2, Pan · 1…»: los primeros `n` de lo escrito a mano (con «…» si hay más). */
+export const resumenTextos = (textos: Pick<TextoLibre, "texto" | "n">[], n = 3): string =>
+  textos.length
+    ? textos
+        .slice(0, n)
+        .map((t) => `${t.texto} · ${t.n}`)
+        .join(", ") + (textos.length > n ? "…" : ".")
+    : "";
+
 /** «½ taza», «1», «20 g», «al gusto»: lo de una persona. */
 export const textoPorPersona = (a: Pick<Alimento, "porPersona" | "unidad">): string =>
   a.unidad === "al gusto" || a.porPersona == null ? "al gusto" : textoCantidad(a.porPersona, a.unidad);

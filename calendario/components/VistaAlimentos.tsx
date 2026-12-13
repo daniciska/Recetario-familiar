@@ -27,10 +27,12 @@ import {
   ignorarTexto,
   limpiarNombre,
   mismoNombre,
+  nombreDesdeBusqueda,
   nuevoAlimento,
   problemaAlimento,
   renombrarEnPlan,
   resumenAlimento,
+  resumenTextos,
   textoPorPersona,
   textoTotal,
   textosLibres,
@@ -58,6 +60,8 @@ export const TEXTOS_ALIMENTOS = {
   convertir: "Convertir en alimento",
   usar: (nombre: string) => `Usar «${nombre}»`,
   noEsAlimento: "No es un alimento",
+  revisar: "Revisar",
+  ocultar: "Ocultar",
   verTodos: (n: number) => `Ver los ${n}`,
   verMenos: "Ver menos",
   ignorado: (t: string) => `«${t}» ya no aparece aquí.`,
@@ -238,51 +242,77 @@ export function ListaAlimentos({ busqueda, ali }: { busqueda: string; ali: Edici
   const q = busqueda.trim();
   const grupos = agruparPorCategoria(buscarAlimentos(catalogo, q));
   const textos = q ? [] : textosLibres(estado.plan, catalogo, { desde: desdeTextos(), ignorados: estado.ajustes.textosIgnorados });
+  const [abierto, setAbierto] = useState(false);
   const [verTodos, setVerTodos] = useState(false);
-  const MOSTRAR = 3;
+  const MOSTRAR = 5;
   const visibles = verTodos ? textos : textos.slice(0, MOSTRAR);
   const nombreDe = (id?: string) => (id ? catalogo.find((a) => a.id === id)?.nombre : undefined);
 
   return (
     <div className="space-y-3 cel:space-y-2.5">
       {textos.length > 0 && (
-        <section aria-labelledby="aviso-escritos" className="rounded-3xl bg-acento-suave p-4 cel:rounded-2xl cel:px-3 cel:py-2.5">
-          <h2 id="aviso-escritos" className="text-xl font-extrabold leading-snug cel:text-base">
-            ✍️ {TEXTOS_ALIMENTOS.avisoTitulo}
-          </h2>
-          <p className="text-base text-tinta-suave cel:text-sm">{TEXTOS_ALIMENTOS.avisoAyuda}</p>
-          <ul className="mt-2 divide-y divide-borde">
-            {visibles.map((t) => {
-              const existente = nombreDe(t.alimentoId);
-              return (
-                <li key={t.clave} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 cel:gap-x-2">
-                  <span className="min-w-0 flex-[1_1_10rem] break-words text-xl font-extrabold cel:text-[1.0625rem]">
-                    {t.texto}{" "}
-                    <span className="num font-bold text-tinta-suave" aria-label={`, en ${t.n} ${t.n === 1 ? "comida" : "comidas"}`}>
-                      · {t.n}
-                    </span>
-                  </span>
-                  <span className="flex flex-wrap gap-2">
-                    <Boton variante="primario" onClick={() => proteger(() => ali.convertir(t))}>
-                      {existente ? TEXTOS_ALIMENTOS.usar(existente) : TEXTOS_ALIMENTOS.convertir}
-                    </Boton>
-                    <Boton className="bg-superficie" onClick={() => proteger(() => void ali.ignorar(t))}>
-                      {TEXTOS_ALIMENTOS.noEsAlimento}
-                    </Boton>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          {textos.length > MOSTRAR && (
-            <button
-              type="button"
-              aria-expanded={verTodos}
-              onClick={() => setVerTodos((v) => !v)}
-              className="mt-1 inline-flex min-h-11 items-center rounded-xl px-1 text-lg font-bold text-acento cel:text-[0.9375rem]"
+        <section aria-labelledby="aviso-escritos" className="rounded-3xl bg-acento-suave px-4 py-2 cel:rounded-2xl cel:px-3 cel:py-1.5">
+          {/* Cerrado: una frase con los primeros y «Revisar» (no tapa la lista de alimentos). */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 cel:gap-x-2">
+            <p id="aviso-escritos" className="min-w-0 flex-[1_1_16rem] py-1 text-lg leading-snug cel:flex-[1_1_12rem] cel:text-[0.9375rem]">
+              <span aria-hidden>✍️ </span>
+              <span className="font-bold">{TEXTOS_ALIMENTOS.avisoTitulo}:</span> {resumenTextos(textos)}
+            </p>
+            <Boton
+              variante={abierto ? "fantasma" : "primario"}
+              aria-expanded={abierto}
+              aria-controls="aviso-escritos-lista"
+              className="shrink-0 cel:ml-auto"
+              onClick={() => setAbierto((v) => !v)}
             >
-              {verTodos ? TEXTOS_ALIMENTOS.verMenos : TEXTOS_ALIMENTOS.verTodos(textos.length)}
-            </button>
+              {abierto ? TEXTOS_ALIMENTOS.ocultar : TEXTOS_ALIMENTOS.revisar}
+            </Boton>
+          </div>
+          {abierto && (
+            <div id="aviso-escritos-lista" className="pb-1">
+              <p className="text-base text-tinta-suave cel:text-sm">{TEXTOS_ALIMENTOS.avisoAyuda}</p>
+              <ul className="mt-1 divide-y divide-borde">
+                {visibles.map((t) => {
+                  const existente = nombreDe(t.alimentoId);
+                  return (
+                    <li key={t.clave} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 cel:gap-x-2 cel:py-1.5">
+                      <span className="min-w-0 flex-[1_1_10rem] break-words text-xl font-extrabold cel:text-[1.0625rem]">
+                        {t.texto}{" "}
+                        <span className="num font-bold text-tinta-suave" aria-label={`, en ${t.n} ${t.n === 1 ? "comida" : "comidas"}`}>
+                          · {t.n}
+                        </span>
+                      </span>
+                      {/* Celular: los dos botones lado a lado (el texto se corta en dos líneas dentro del botón). */}
+                      <span className="flex flex-wrap gap-2 cel:grid cel:w-full cel:grid-cols-2">
+                        <Boton
+                          variante="primario"
+                          className="cel:px-2! cel:text-center cel:text-[0.9375rem] cel:leading-tight"
+                          onClick={() => proteger(() => ali.convertir(t))}
+                        >
+                          {existente ? TEXTOS_ALIMENTOS.usar(existente) : TEXTOS_ALIMENTOS.convertir}
+                        </Boton>
+                        <Boton
+                          className="bg-superficie cel:px-2! cel:text-center cel:text-[0.9375rem] cel:leading-tight"
+                          onClick={() => proteger(() => void ali.ignorar(t))}
+                        >
+                          {TEXTOS_ALIMENTOS.noEsAlimento}
+                        </Boton>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {textos.length > MOSTRAR && (
+                <button
+                  type="button"
+                  aria-expanded={verTodos}
+                  onClick={() => setVerTodos((v) => !v)}
+                  className="inline-flex min-h-11 items-center rounded-xl px-1 text-lg font-bold text-acento cel:text-[0.9375rem]"
+                >
+                  {verTodos ? TEXTOS_ALIMENTOS.verMenos : TEXTOS_ALIMENTOS.verTodos(textos.length)}
+                </button>
+              )}
+            </div>
           )}
         </section>
       )}
@@ -310,9 +340,9 @@ export function ListaAlimentos({ busqueda, ali }: { busqueda: string; ali: Edici
         </Vacio>
       ) : grupos.length === 0 ? (
         <Vacio emoji="🔎" texto={TEXTOS_ALIMENTOS.sinResultados(q)}>
-          {limpiarNombre(q) && (
-            <Boton variante="primario" onClick={() => proteger(() => ali.nuevo(q))}>
-              {TEXTOS_ALIMENTOS.agregar(limpiarNombre(q))}
+          {nombreDesdeBusqueda(q) && (
+            <Boton variante="primario" onClick={() => proteger(() => ali.nuevo(nombreDesdeBusqueda(q)))}>
+              {TEXTOS_ALIMENTOS.agregar(nombreDesdeBusqueda(q))}
             </Boton>
           )}
         </Vacio>

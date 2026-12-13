@@ -25,6 +25,7 @@ import {
   itemDesdeTexto,
   mapaAlimentos,
   masUsados,
+  nombreDesdeBusqueda,
   nuevoAlimento,
   porcionesIniciales,
   textoTotal,
@@ -712,7 +713,7 @@ function AsignarComida({ fecha, tipo, hoy, alCerrar }: { fecha: string; tipo: Ti
   // Sin escribir: los más usados en este tipo de comida, ordenados por lo que se espera en el espacio (o todos).
   const aliVisibles = q ? buscarAlimentos(catalogo, q) : verTodos ? buscarAlimentos(catalogo, "") : masUsados(estado.plan, catalogo, tipo, { hoy, espacio: sel });
   const nada = !!q && !aliVisibles.length && !filtradas.length;
-  const paraCrear = q ? nuevoAlimento(q) : null;
+  const paraCrear = q ? nuevoAlimento(nombreDesdeBusqueda(q)) : null;
   // Los atajos de texto que quedan («Pan con palta», «Fruta», «Ensalada»): los que se llaman como un alimento ya
   // están arriba, como alimento.
   const atajosItem = (espacio?.atajos ?? []).filter((a) => !alimentoPorNombre(catalogo, a));
@@ -882,7 +883,7 @@ function AsignarComida({ fecha, tipo, hoy, alCerrar }: { fecha: string; tipo: Ti
               <p className="text-lg text-tinta-suave cel:text-base">{TEXTOS_ASIGNAR.nada(q)}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {paraCrear && (
-                  <Boton variante="primario" onClick={() => proteger(() => setCreando(nuevoAlimento(q)))}>
+                  <Boton variante="primario" onClick={() => proteger(() => setCreando(nuevoAlimento(nombreDesdeBusqueda(q))))}>
                     {TEXTOS_ALIMENTOS.agregar(paraCrear.nombre)}
                   </Boton>
                 )}
