@@ -676,7 +676,9 @@ await caso("8. iPhone sin red: el editor avisa y no se cierra", async () => {
   await p.waitForTimeout(500);
   await ed.getByRole("button", { name: "Guardar", exact: true }).click();
   const N = await nubeHasta((N) => Math.abs((N.glosario.find((x) => x.palabra === "un pocillo")?.cantidad ?? 0) - 1 / 3) < 0.01);
-  ok("8c con red: guarda (⅓ de taza) y se cierra", Math.abs((N.glosario.find((x) => x.palabra === "un pocillo")?.cantidad ?? 0) - 1 / 3) < 0.01 && !(await ver(ed, 2000)), { pocillo: N.glosario.find((x) => x.palabra === "un pocillo"), abierto: await ed.isVisible(), alerta: await ed.getByRole("alert").innerText().catch(() => "") });
+  // La nube puede tenerlo antes de que la respuesta llegue al teléfono: se espera a que el editor se cierre.
+  const cerrado = await ed.waitFor({ state: "hidden", timeout: 10000 }).then(() => true, () => false);
+  ok("8c con red: guarda (⅓ de taza) y se cierra", Math.abs((N.glosario.find((x) => x.palabra === "un pocillo")?.cantidad ?? 0) - 1 / 3) < 0.01 && cerrado, { pocillo: N.glosario.find((x) => x.palabra === "un pocillo"), abierto: await ed.isVisible(), alerta: await ed.getByRole("alert").innerText().catch(() => "") });
   // Sin red, «＋ Agregar» de la lista para partir avisa.
   await p.getByRole("button", { name: /Ver \d+ palabras/ }).click();
   await cel.ctx.setOffline(true);

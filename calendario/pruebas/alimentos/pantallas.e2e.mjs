@@ -335,7 +335,7 @@ await caso("1. iPhone: Recetas → Alimentos", async () => {
   await pestana(p, "Recetas");
   const tabs = p.getByRole("tab");
   const nombres = (await tabs.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-  ok("1a dos sub-pestañas: «Recetas · 6» y «Alimentos · 17»", nombres.length === 2 && /Recetas · 6$/.test(nombres[0]) && /Alimentos · 17$/.test(nombres[1]), nombres);
+  ok("1a sub-pestañas: «Recetas · 6», «Alimentos · 17» y (desde Palabras de la familia) «Palabras · 0»", nombres.length === 3 && /Recetas · 6$/.test(nombres[0]) && /Alimentos · 17$/.test(nombres[1]) && /Palabras · 0$/.test(nombres[2]), nombres);
   ok("1b el grupo de pestañas tiene nombre para el lector", (await p.getByRole("tablist").getAttribute("aria-label")) === "Qué ver en el Recetario");
   await p.getByRole("tab", { name: /Alimentos/ }).click();
   await p.waitForTimeout(300);

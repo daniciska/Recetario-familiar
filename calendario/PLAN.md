@@ -457,9 +457,9 @@ Decisiones:
 
 Pruebas: `pruebas/palabras/logica.test.ts` (85), `gemini.test.ts` (54, con el simulador), `datos.test.ts` (40: respaldo
 viejo y nuevo, familia nueva, ejemplo, *Generar lista* idéntica sin medidas, `api-datos.mts` de verdad con dos equipos,
-doble toque y la versión publicada) y `navegador.e2e.mjs` (manual, RESULTADO_E2E con `--viejo`: iPhone 390 × 844 desde
+doble toque y la versión publicada) y `navegador.e2e.mjs` (manual, 105 OK con `--viejo`: iPhone 390 × 844 desde
 el ícono, Android 360 × 800, 320 × 568 de noche, pared 1280 × 800 y 800 × 1280 a la vez contra la nube local, el
-simulador de Gemini, PIN, sin red, 409, datos raros o enormes y el equipo publicado de verdad). RESULTADO_CORRER.
+simulador de Gemini, PIN, sin red, 409, datos raros o enormes y el equipo publicado de verdad). `pruebas/correr.sh`: 55 grupos, 5681 OK, 0 MAL; `alimentos/pantallas.e2e.mjs` (105 OK) y `recetas/importar.e2e.mjs` (44 OK) siguen pasando.
 Calendario, Tareas, Familia y Compras de la pared iguales píxel a píxel a lo publicado (1280 × 800 y 800 × 1280, de día
 y de noche); Menú y Recetas cambian a propósito.
 
