@@ -14,8 +14,9 @@ Gemini «ok»). Los equipos que tenían la app abierta toman la versión nueva a
 Publicado el 13 de diciembre de 2026: 🐾 Regalones (mascota virtual por niño, opcional y apagada por omisión). Revisado
 en el sitio publicado (iPhone y pared: sección en Familia, adoptar, tarjeta en Tareas y «⚡ +energía», sin errores y sin
 escribir en la nube). Cada equipo tiene que recargar una vez para que lo que marque le dé energía al regalón.
-En curso, sin publicar (13 dic 2026): 🥛 Alimentos de la casa, parte 1 de 3 (datos y lógica, hecha; ver «Hecho (sin
-publicar) · Alimentos de la casa»); siguen sus pantallas y después 📖 Palabras de la familia.
+En curso, sin publicar (13 dic 2026): 🥛 Alimentos de la casa, partes 1 (datos y lógica) y 2 (pantallas) de 3, hechas
+(ver «Hecho (sin publicar) · Alimentos de la casa» y «… · Pantallas de Alimentos de la casa»; suben el esquema a 4);
+sigue la parte 3, 📖 Palabras de la familia.
 
 ## Decisiones de la familia
 
@@ -361,9 +362,9 @@ Decisiones de modelo (y por qué):
   mayúsculas ni plural, `itemDesdeTexto`); lo demás queda como texto hasta «Convertir en alimento» (`convertirTexto`,
   en las comidas desde 4 semanas atrás donde está escrito igual, en un solo guardado del plan).
 - **«No es un alimento» va en `ajustes.textosIgnorados`** (de la familia, no del equipo): lo marcado en el celular
-  tampoco aparece en la pared. Hasta 200, de hasta 60 letras; *Empezar mi familia* no los hereda. Costo: un equipo
-  con la versión publicada que cambia algo de Familia los borra, y lo único que pasa es que esos textos vuelven a
-  aparecer en el aviso.
+  tampoco aparece en la pared. Hasta 200, de hasta 60 letras; *Empezar mi familia* no los hereda. La versión
+  publicada los borraba al cambiar algo de Familia: en la parte 2 se subió el esquema a 4 y el servidor los repone
+  (ver abajo).
 - **«No se compra» de un alimento es `noComprar`**, nunca la categoría (`normalizar` pasa la categoría «No se compra»
   a `noComprar` con una categoría de Compras): así hay una sola forma. Un alimento `noComprar` (el Agua) se salta en la
   lista y también los ingredientes de recetas con el mismo nombre (al pie «🚰 No van a la lista»).
@@ -373,36 +374,68 @@ Decisiones de modelo (y por qué):
   `necesario` («10 en total»); lo escrito a mano sale con `escritoEnMenu` (desmarcado, salvo que ya esté pendiente).
 - **Porciones de una comida nueva**: las de la última comida de ese tipo con receta o alimento (`porcionesIniciales`,
   sale del menú, sin datos nuevos); si no hay, cuántos son en la familia.
-- Sin subir el esquema (3): la versión publicada ya conserva `alimentoId` al guardar el menú (y el servidor se lo
-  repone a las de antes).
+- Sin subir el esquema en la parte 1 (3): la versión publicada ya conserva `alimentoId` al guardar el menú (y el
+  servidor se lo repone a las de antes). `textosIgnorados` lo subió a 4 en la parte 2.
 
 Pruebas: `pruebas/alimentos/logica.test.ts` (98), `lista.test.ts` (56), `datos.test.ts` (43) y
 `navegador.e2e.mjs` (manual: 52 con `--viejo`, la versión publicada de verdad; 31 sin él).
 
-Falta (partes 2 y 3):
-- **Pantallas de Alimentos** (diseño B, C y E): sub-pestañas «Recetas · N» / «Alimentos · N» en Recetas; lista por
-  categoría con `resumenAlimento`; editor (`nuevoAlimento`, `problemaAlimento`, `guardarAlimento`, emojis sugeridos,
-  cantidad con ¼ ½ ¾, «Se compra en», «No va a la lista»; al borrar, «Está en N comidas» con `usosAlimento`; al
-  renombrar, `renombrarEnPlan`), con PIN en la pared; en el Menú, «Buscar receta o alimento…» (`buscarAlimentos`),
-  «Más usados» (`masUsados`, reemplaza los atajos de texto), «Todos los alimentos ›», «＋ Agregar «Kiwi» a los
-  alimentos», «＋ Otro ítem» (hasta 12) y «2 en total» (`textoTotal`); el aviso de lo escrito a mano
-  (`textosLibres`, «Convertir en alimento», «No es un alimento»).
-- **📖 Palabras de la familia** (parte 3): la colección `glosario` sigue sin guardarse hasta que se use (partir de
-  `estado.glosario ?? []`).
-- Después, si la piden: «Lo de siempre» en Compras.
+La parte 2 (pantallas) está hecha (sección siguiente); falta la parte 3, **📖 Palabras de la familia**, y, si la
+piden, «Lo de siempre» en Compras.
 
-### Siguiente · Pantallas de Alimentos de la casa y Palabras de la familia (partes 2 y 3)
-Lo que dejan preparado las partes anteriores (no hay que volver a subir el esquema):
-- `Alimento` y `PalabraFamilia` (`lib/datos/tipos.ts`), con su normalizar; `ajustes.textosIgnorados`.
-- Un espacio del menú con un alimento se guarda como `{ alimentoId, texto: <nombre> }` (`itemDeAlimento`): **el nombre
-  va siempre en `texto`**, para que la versión publicada lo vea y el servidor pueda reponer el `alimentoId` si una de
-  antes guarda el menú sin cambiar ese texto (`conservarAlimentosPlan`, `lib/comidas.ts`).
-- Para editar el catálogo: `actualizar("alimentos", editarCatalogo((lista) => …))` (parte de la lista sugerida si no
-  hay nada guardado); para leerlo, `alimentosDe(estado)`. Todo lo que exporta `lib/alimentos.ts` está en README →
-  🥛 Alimentos de la casa → «Para las pantallas».
-- `glosario` sin guardar no existe (no se crea vacía): la pantalla parte de `estado.glosario ?? []`. *Empezar mi
-  familia* y *Volver a los datos de ejemplo* la dejan vacía a propósito; *Deshacer* (respaldo o ejemplo) la vuelve a
-  dejar vacía si antes no había.
+### Hecho (sin publicar) · Pantallas de Alimentos de la casa (13 dic 2026)
+Parte 2 de 3, probada y documentada (README → 🥛 Alimentos de la casa → «Pantallas»):
+- **Recetas con sub-pestañas** «📖 Recetas · 6» / «🥛 Alimentos · 17» (`SubPestanas`, `components/ui.tsx`; caben
+  tres a 320 px, sin emoji, para «📖 Palabras · N»). Lista por categoría, editor (íconos sugeridos, ¼ ⅓ ½ ⅔ ¾ junto al
+  teclado, «Se compra en», «🚰 No va a la lista», cómo queda para la familia), borrar con «Está en N comidas»,
+  renombrar cambia el menú; con PIN en la pared (`useCandado`), sin PIN en el teléfono
+  (`components/VistaAlimentos.tsx`).
+- **Lo escrito a mano**: aviso plegado con la frase «Yogur · 3, Manzana · 2…» y «Revisar»; «Convertir en alimento» (o
+  «Usar «Yogur»» si ya existe) en las comidas donde está escrito igual, en un solo guardado, y «No es un alimento» con
+  «↩ Deshacer». Nada se convierte solo.
+- **Editor de una comida del menú** (`AsignarComida`): un buscador para recetas y alimentos, «Más usados en …» y
+  «Todos los alimentos ›», alimentos primero en desayuno, colación y once; «＋ Agregar «Kiwi» a los alimentos» (lo crea
+  y lo pone) y «Ponerlo como texto»; «2 en total» en el espacio; porciones de la última de su tipo; «＋ Otro ítem» hasta
+  12; llenar el último espacio vacío cierra. *Generar lista* muestra los alimentos sumados y lo escrito a mano.
+- Lo nuevo escrito en un buscador o en el editor queda con mayúscula inicial (`nombreDesdeBusqueda`: «kiwi» → «Kiwi»;
+  «iPhone» y «McKay» no se tocan).
+
+Decisión: **esquema 4.** La versión publicada (manda `esquema: 3`) descarta `ajustes.textosIgnorados` al guardar los
+ajustes (su `normalizar` no lo conoce): lo marcado «No es un alimento» volvía al aviso cada vez que alguien cambiaba
+algo de Familia en un equipo sin recargar. Ahora los equipos al día mandan 4 y `api-datos.mts` repone
+`textosIgnorados` a los que mandan menos (o nada) cuando falta y estaba (`conservarAjustesNuevos`, fila `ajustes` de
+`tablaReponer` en `servidor/conservar.ts`); un equipo al día sí puede vaciarlo. *Reemplazar todo* no lo repone (es
+empezar de nuevo). **Se publica servidor y página juntos**, como siempre.
+
+Pruebas: `pruebas/alimentos/pantallas.test.ts` (41: nombre desde el buscador, frase del aviso, la fila nueva de la
+tabla y `api-datos.mts` de verdad con una copia del `normalizar` publicado) y `pantallas.e2e.mjs` (manual, 105 OK con
+`--viejo`: iPhone 390 × 844 desde el ícono, Android 360 × 800, 320 × 568 de noche, pared 1280 × 800 y 800 × 1280 a la
+vez contra la nube local, con PIN, sin red, choques 409 y el equipo publicado de verdad guardando menú y ajustes).
+`pruebas/correr.sh`: 52 grupos, 5500 OK, 0 MAL. Calendario, Tareas, Familia y Compras de la pared iguales píxel a píxel
+a lo publicado (1280 × 800 y 800 × 1280, de día y de noche); Menú (emoji en la celda) y Recetas (sub-pestañas) cambian
+a propósito.
+
+Quedó para después (no bloquea):
+- En *Generar lista*, las 4 cdtas. del Café del desayuno salen como «1 ⅓ cdas.» (la suma está bien, se lee raro):
+  ver si conviene dejarlas en cucharaditas.
+- En la pared vertical (800 × 1280) el texto de ayuda del buscador de Recetas se corta un poco.
+- Un equipo con la versión publicada no tiene el buscador de alimentos en el menú (escribe texto; el aviso lo ofrece
+  convertir después).
+- `pantallas.e2e.mjs` y `navegador.e2e.mjs` son manuales (necesitan Chromium y la versión publicada en una carpeta).
+- **Falta:** que la familia lo pruebe en el celular y en la pared.
+
+### Siguiente · Palabras de la familia (parte 3)
+Lo que dejan preparado las partes anteriores (el esquema 4 ya está; `glosario` es opcional, no hace falta subirlo):
+- `PalabraFamilia` (`lib/datos/tipos.ts`), con su normalizar. `glosario` sin guardar no existe (no se crea vacía): la
+  pantalla parte de `estado.glosario ?? []`. *Empezar mi familia* y *Volver a los datos de ejemplo* la dejan vacía a
+  propósito; *Deshacer* (respaldo o ejemplo) la vuelve a dejar vacía si antes no había.
+- Recetas ya tiene `SubPestanas` con lugar para una tercera, «📖 Palabras · N» (probado a 320 px).
+- Mismos patrones que Alimentos: editar con `actualizar` sobre lo último (409), PIN en la pared con `useCandado`,
+  `components/VistaAlimentos.tsx` como modelo de lista + editor + borrar con confirmación.
+- Del menú: un espacio con un alimento se guarda como `{ alimentoId, texto: <nombre> }` (`itemDeAlimento`), **el
+  nombre siempre en `texto`**; para el catálogo, `actualizar("alimentos", editarCatalogo((lista) => …))` y
+  `alimentosDe(estado)` (README → 🥛 Alimentos de la casa → «La lógica»).
+- Después, si la piden: «Lo de siempre» en Compras.
 
 ### Fase 5 · Fotos en la pared
 - Álbum en Supabase Storage; se suben desde el iPhone (app web en la pantalla de inicio). Opcional: leer un álbum
