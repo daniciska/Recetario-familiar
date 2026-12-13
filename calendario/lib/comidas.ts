@@ -1,4 +1,4 @@
-import type { ComidaPlanificada, ItemComida, PlanComidas, Receta, TipoComida } from "./datos/tipos";
+import type { Alimento, ComidaPlanificada, ItemComida, PlanComidas, Receta, TipoComida } from "./datos/tipos";
 import { sumarDias } from "./fechas";
 
 export const TIPOS_COMIDA: { id: TipoComida; nombre: string; emoji: string }[] = [
@@ -67,12 +67,14 @@ export function claveComida(fecha: string, tipo: string) {
 
 // ---------- Ítems de una comida ----------
 
+/**
+ * Un ítem lleno: con receta, texto o alimento de la casa. Un ítem con alimento se guarda siempre como
+ * `{ alimentoId, texto: <nombre> }` (ver itemDeAlimento en lib/alimentos.ts): así los equipos que no conocen los
+ * alimentos ven el nombre, y si el alimento se borra queda el texto.
+ */
 const lleno = (x: ItemComida | null | undefined): x is ItemComida => !!x && !!(x.recetaId || x.texto || x.alimentoId);
 
-/**
- * Sólo lo del ítem (sin las porciones ni los demás espacios de la comida). `alimentoId` (esquema 3, etapa
- * siguiente) se conserva aunque esta versión todavía no lo use.
- */
+/** Sólo lo del ítem (sin las porciones ni los demás espacios de la comida), con su alimento si tiene. */
 function soloItem(x: ItemComida): ItemComida {
   return {
     ...(x.recetaId ? { recetaId: x.recetaId } : {}),
@@ -93,13 +95,17 @@ export function itemsDe(c: ComidaPlanificada | undefined, tipo: TipoComida): (It
   return r;
 }
 
-/** Como `itemsDe`, pero una receta que ya no está en la biblioteca (y sin texto) cuenta como vacío. */
+/**
+ * Como `itemsDe`, pero una receta (o un alimento) que ya no está y no dejó texto cuenta como vacío. Con
+ * `alimentos`, un alimento que sigue en el catálogo se ve con su nombre de ahora.
+ */
 export function itemsVisibles(
   c: ComidaPlanificada | undefined,
   tipo: TipoComida,
   recetas: Map<string, Receta>,
+  alimentos?: Map<string, Alimento>,
 ): (ItemComida | null)[] {
-  return itemsDe(c, tipo).map((x) => (x && nombreItem(x, recetas) ? x : null));
+  return itemsDe(c, tipo).map((x) => (x && nombreItem(x, recetas, alimentos) ? x : null));
 }
 
 /** Los ítems llenos de una comida, en orden (para la lista de compras). */
@@ -250,43 +256,92 @@ export function quitarRecetaDelPlan(plan: PlanComidas, recetaId: string, histori
 
 // ---------- Para mostrar ----------
 
-export function nombreItem(x: ItemComida, recetas: Map<string, Receta>): string {
+/**
+ * El nombre de un ítem: el de su receta, o el de su alimento de la casa (con `alimentos`: el catálogo de ahora,
+ * por si cambió de nombre); si la receta o el alimento se borraron, el texto que quedó guardado.
+ */
+export function nombreItem(x: ItemComida, recetas: Map<string, Receta>, alimentos?: Map<string, Alimento>): string {
   if (x.recetaId) return recetas.get(x.recetaId)?.nombre ?? x.texto ?? "";
+  if (x.alimentoId) return alimentos?.get(x.alimentoId)?.nombre ?? x.texto ?? "";
   return x.texto ?? "";
 }
 
 /** Los nombres de lo que hay en la comida, en orden (sin los vacíos ni las recetas borradas). */
-export function nombresComida(c: ComidaPlanificada, recetas: Map<string, Receta>): string[] {
+export function nombresComida(c: ComidaPlanificada, recetas: Map<string, Receta>, alimentos?: Map<string, Alimento>): string[] {
   return itemsLlenos(c)
-    .map((x) => nombreItem(x, recetas))
+    .map((x) => nombreItem(x, recetas, alimentos))
     .filter(Boolean);
 }
 
 /** Todo lo de la comida en una línea: "Charquicán · Ensalada · Fruta". */
-export function nombreComida(c: ComidaPlanificada, recetas: Map<string, Receta>): string {
-  return nombresComida(c, recetas).join(" · ");
+export function nombreComida(c: ComidaPlanificada, recetas: Map<string, Receta>, alimentos?: Map<string, Alimento>): string {
+  return nombresComida(c, recetas, alimentos).join(" · ");
 }
 
 const comparable = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");
 
 /**
+ * Clave para comparar textos escritos a mano («Yogur», «yogur », «Yógur»): sin tildes, mayúsculas, espacios de
+ * sobra ni caracteres invisibles (los de formato, como el espacio de ancho cero, y los de control).
+ */
+export function claveTexto(t: string): string {
+  return t
+    .replace(/[\p{Cf}\p{Cc}]/gu, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * La comida es uno de los atajos para la comida entera («Sin colación», «Comemos fuera», «Delivery»):
- * sólo ese texto, en el primer espacio y sin receta. Se muestra sin espacios por llenar, y el editor
+ * sólo ese texto, en el primer espacio, sin receta ni alimento. Se muestra sin espacios por llenar, y el editor
  * la abre en el primer espacio. Con `recetas`, una receta borrada en otro espacio cuenta como vacío.
  */
-export function esComidaEntera(c: ComidaPlanificada | undefined, tipo: TipoComida, recetas?: Map<string, Receta>): boolean {
-  const [primero, ...resto] = recetas ? itemsVisibles(c, tipo, recetas) : itemsDe(c, tipo);
+export function esComidaEntera(
+  c: ComidaPlanificada | undefined,
+  tipo: TipoComida,
+  recetas?: Map<string, Receta>,
+  alimentos?: Map<string, Alimento>,
+): boolean {
+  const [primero, ...resto] = recetas ? itemsVisibles(c, tipo, recetas, alimentos) : itemsDe(c, tipo);
   if (!primero || primero.recetaId || primero.alimentoId || !primero.texto || resto.some(Boolean)) return false;
   const texto = comparable(primero.texto);
   return atajosComida(tipo).some((a) => comparable(a) === texto);
 }
 
-/** El emoji de la primera receta de la comida (undefined si no tiene recetas de la biblioteca). */
-export function emojiComida(c: ComidaPlanificada | undefined, recetas: Map<string, Receta>): string | undefined {
-  for (const x of itemsLlenos(c)) {
+/** Los atajos de comida entera de todas las comidas («Sobras», «Comemos fuera», «Sin colación»…), comparables. */
+const COMIDA_ENTERA = new Set([...atajosComida("almuerzo"), ...atajosComida("colacion")].map(claveTexto));
+/** Lo que es comer en otra parte o lo de otro día: «Sobras de porotos», «Donde la abuela 👵», «Comemos en la playa». */
+const OTRA_PARTE = /^(?:(?:sobras?|comemos|comimos|delivery|pedimos|sin colacion|cada uno|ayuno|nada)(?![a-z])|(?:donde|en casa de|almuerzo donde|cena donde|pedir) )/;
+
+/**
+ * ¿Es un texto que no es algo que se compre: uno de comida entera («Sobras», «Comemos fuera», «Sin colación», en
+ * cualquier espacio) o comer en otra parte («Sobras de porotos», «Donde la abuela»)? No va a «Escrito a mano» en
+ * Generar lista ni al aviso de Alimentos, y sólo con eso no se habilita «Lista».
+ */
+export function esTextoSinCompra(texto: string): boolean {
+  const k = claveTexto(texto);
+  return !k || COMIDA_ENTERA.has(k) || OTRA_PARTE.test(k);
+}
+
+/**
+ * El emoji de la primera receta de la comida (undefined si no tiene recetas de la biblioteca). Con `alimentos`,
+ * si no hay receta, el del primer alimento de la casa que siga en el catálogo (el Menú; el calendario y la barra
+ * de arriba no lo pasan: ahí el ícono de la comida es el de su receta o el de la comida).
+ */
+export function emojiComida(c: ComidaPlanificada | undefined, recetas: Map<string, Receta>, alimentos?: Map<string, Alimento>): string | undefined {
+  const llenos = itemsLlenos(c);
+  for (const x of llenos) {
     const r = x.recetaId ? recetas.get(x.recetaId) : undefined;
     if (r) return r.emoji || "🍽️";
   }
+  if (alimentos)
+    for (const x of llenos) {
+      const a = !x.recetaId && x.alimentoId ? alimentos.get(x.alimentoId) : undefined;
+      if (a) return a.emoji || "🍽️";
+    }
   return undefined;
 }
 

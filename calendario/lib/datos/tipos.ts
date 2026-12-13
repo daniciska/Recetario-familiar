@@ -120,9 +120,10 @@ export interface ItemComida {
   recetaId?: Id; // receta de la biblioteca
   texto?: string; // o algo libre: "Sobras", "Fruta", "Comemos donde la abuela"
   /**
-   * Un alimento de la casa (colección `alimentos`, etapa siguiente): se guarda junto con su nombre en `texto`,
-   * así los equipos que no lo conocen ven el texto. Previsto desde el esquema de datos 3: el normalizar lo
-   * conserva y el servidor se lo repone a los equipos anteriores (servidor/conservar.ts).
+   * Un alimento de la casa (colección `alimentos`, lib/alimentos.ts): se guarda SIEMPRE junto con su nombre en
+   * `texto` (`itemDeAlimento`), así los equipos que no lo conocen ven el nombre y, si el alimento se borra, queda
+   * escrito. Desde el esquema de datos 3: el normalizar lo conserva y el servidor se lo repone a los equipos
+   * anteriores (servidor/conservar.ts).
    */
   alimentoId?: Id;
 }
@@ -191,19 +192,26 @@ export interface MovimientoEstrellas {
 
 /**
  * Un alimento de la casa (plátano, yogur, leche): algo sin preparación que se pone en el menú y suma a la lista
- * de compras («por persona» × las porciones de la comida). Etapa siguiente: en el esquema de datos 3 sólo
- * está previsto (se lee, se conserva y viaja en los respaldos), sin pantallas.
+ * de compras («por persona» × las porciones de la comida). Colección `alimentos`; la lógica está en
+ * lib/alimentos.ts (catálogo, sugeridos, más usados, convertir lo escrito a mano) y en generarLista (lib/compras.ts).
  */
 export interface Alimento {
   id: Id;
-  nombre: string;
+  nombre: string; // 1–60 letras, sin caracteres invisibles
   emoji: string;
+  /** Dónde va en la lista. Nunca «No se compra»: eso es `noComprar` (el mismo «🚰 No se compra» de las recetas). */
   categoria: CategoriaCompra;
-  porPersona: number | null; // null = "al gusto"
+  porPersona: number | null; // por persona en una comida; null = "al gusto"
   unidad: Unidad;
-  /** Cómo se compra, si es distinto («l»; «paquete» que trae 6). */
+  /**
+   * Cómo se compra, si es distinto: `unidad` sola si es la misma medida en grande («l» para lo que va en tazas o ml,
+   * «kg» para g), o un envase con `trae` = cuántas `unidad` del alimento trae («paquete» que trae 6 galletas).
+   */
   compra?: { unidad: Unidad; trae?: number };
-  /** No va a la lista de compras (agua). */
+  /**
+   * «🚰 No se compra» (el agua): no va a la lista, y tampoco los ingredientes de las recetas que se llaman igual. Es
+   * lo mismo que la categoría «No se compra» de un ingrediente, dicho para toda la casa.
+   */
   noComprar?: true;
 }
 
@@ -266,6 +274,13 @@ export interface Ajustes {
   nocheDesde: string; // HH:mm
   nocheHasta: string; // HH:mm
   pin?: string; // huella del PIN de 4 dígitos para hacer cambios en la pantalla de la pared
+  /**
+   * Textos escritos a mano en el menú que la familia marcó «No es un alimento» (lib/alimentos.ts, `textosLibres`):
+   * ya no se ofrecen para convertirlos. Como se escribieron (≤ 60 letras, ≤ 200); se comparan con `claveTexto`.
+   * Sin valor = ninguno. La versión publicada antes (13 dic 2026) no lo conoce: si cambia los ajustes lo borra,
+   * y lo único que pasa es que esos textos vuelven a aparecer en el aviso.
+   */
+  textosIgnorados?: string[];
 }
 
 export interface EstadoApp {
@@ -280,8 +295,10 @@ export interface EstadoApp {
   premios: Premio[];
   estrellas: MovimientoEstrellas[];
   /**
-   * Colecciones de la etapa siguiente, previstas desde el esquema de datos 3. Sin valor = nunca se guardaron
-   * (o el respaldo no las traía): no se tocan al reemplazar todo.
+   * Colecciones opcionales, desde el esquema de datos 3. Sin valor = nunca se guardaron (o el respaldo no las
+   * traía): no se tocan al reemplazar todo. Los alimentos que nunca se guardaron son la lista sugerida
+   * (ALIMENTOS_BASE, con ids fijos): `normalizarGuardado` la pone al leer, para que todos los equipos vean el mismo
+   * catálogo; al primer cambio se guarda la lista entera (`editarCatalogo`, lib/alimentos.ts).
    */
   alimentos?: Alimento[];
   glosario?: PalabraFamilia[];
@@ -294,8 +311,9 @@ export interface EstadoApp {
 export const COLECCIONES_OPCIONALES = ["alimentos", "glosario", "regalones", "energia"] as const;
 
 /**
- * Las colecciones opcionales vacías: para «Empezar mi familia» y «Volver a los datos de ejemplo», que no deben
- * heredar las de este equipo (al reemplazar todo, una colección que no viene se conserva).
+ * Las colecciones opcionales vacías (al reemplazar todo, una colección que no viene se conserva). «Empezar mi
+ * familia» y «Volver a los datos de ejemplo» usan `opcionalesNuevas` (lib/familiaNueva.ts): éstas, pero con una
+ * copia nueva de los alimentos sugeridos.
  */
 export const opcionalesVacias = (): Required<Pick<EstadoApp, (typeof COLECCIONES_OPCIONALES)[number]>> => ({
   alimentos: [],
